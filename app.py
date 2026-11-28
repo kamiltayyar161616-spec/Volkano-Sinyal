@@ -584,6 +584,18 @@ def saglik_page():
     return render_template("saglik.html", d=saglik.get_page_data(), active_page="saglik")
 
 
+@app.route("/ucuz")
+def ucuz_page():
+    """28.11 ucuz oran botu canlı listesi (data/ucuz_liste.json, ucuz_bot.py yazar)"""
+    import json as _j
+    try:
+        d = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ucuz_liste.json")))
+    except Exception:
+        d = {"at": 0, "liste": []}
+    d["yas"] = int(time.time() - d.get("at", 0))
+    return render_template("ucuz.html", d=d)
+
+
 @app.route("/joe")
 def joe_page():
     return render_template("joe.html", d=joe.get_page_data(), active_page="joe")

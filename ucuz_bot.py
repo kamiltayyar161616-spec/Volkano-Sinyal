@@ -18,6 +18,9 @@ DB = os.path.join(KOK, "data", "ucuz_bot.db")
 TT = "/root/iddaa-bot/test_tum.jsonl"
 KASA0, TUTAR, ESIK, TUR_SN, DK_MAX = 2000.0, 50.0, 0.50, 30, 88
 MIN_ORAN = 1.25      # 28.11 kullanıcı: 1.25 altına düşmeden
+MS_AKTIF = False     # 28.11 kullanıcı: sadece Alt/Üst
+LISTE = os.path.join(KOK, "data", "ucuz_liste.json")      # SAHA /ucuz sayfası okur
+_liste = {}
 TR = timezone(timedelta(hours=3))
 S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "Referer": "https://www.7msport.com/"})
 SI = requests.Session(); SI.headers.update({"User-Agent": "Mozilla/5.0"})
@@ -95,6 +98,37 @@ def iddaa_oran(iid, st, sov, n):
     return None
 
 
+def iddaa_cizgiler(iid):
+    """iddaa canlı sayfasındaki açık Alt/Üst (st 14) çizgileri {çizgi: (üst, alt)}"""
+    try:
+        d = SI.get(f"https://sportsbookv2.iddaa.com/sportsbook/event/{iid}", timeout=10).json().get("data") or {}
+    except Exception:
+        return {}
+    out = {}
+    for m in d.get("m", []):
+        if str(m.get("st")) != "14" or m.get("s") != 1:
+            continue
+        try:
+            L = float(m.get("sov"))
+        except (TypeError, ValueError):
+            continue
+        o = {str(x.get("n")).strip(): x.get("odd") for x in m.get("o", [])}
+        try:
+            out[L] = (float(o.get("Üst") or 0) or None, float(o.get("Alt") or 0) or None)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def liste_yaz():
+    now = time.time()
+    for k in [k for k, v in _liste.items() if now - v["t"] > 180]:
+        del _liste[k]
+    tmp = LISTE + ".tmp"
+    json.dump({"at": int(now), "liste": sorted(_liste.values(), key=lambda v: v["r"])}, open(tmp, "w"), ensure_ascii=False)
+    os.replace(tmp, LISTE)
+
+
 _pos = [None]
 
 
@@ -143,7 +177,7 @@ def tur(c):
             continue
         if dk > DK_MAX or od <= 1:
             continue
-        if st == "4" and nn in ("1", "0", "2"):
+        if st == "4" and nn in ("1", "0", "2") and MS_AKTIF:
             H, _ = pin(mid)
             L = [r for r in H if (r[5], r[6]) == (g1, g2)]
             if not L:
@@ -177,6 +211,14 @@ def tur(c):
         if r > ESIK:
             continue
         mac = ad(mid)
+        if st == "14":
+            CZ = iddaa_cizgiler(iid)
+            g = g1 + g2
+            hedef = max(cz_s - 2, g + 0.5) if nn == "Üst" else None
+            cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
+            _liste[f"{iid}|{sinyal}"] = {"t": int(time.time()), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
+                                         "adil": round(1 / p, 2), "r": round(r, 3), "oneri": (f"Üst {hedef:g}" if hedef is not None else None),
+                                         "oneri_oran": (CZ.get(hedef) or (None, None))[0] if hedef is not None else None, "cizgiler": cizgiler}
         oyna = []
         if sinyal == "MS 2":
             oyna = [("MS", "MS 1", "4", None, "1")]
@@ -217,6 +259,10 @@ def tur(c):
             log(f"SANAL KUPON [{tur_}] {mac} | {dk:.0f}' {g1}-{g2} | sinyal: {sinyal} iddaa {od} · Pinnacle adil {1 / p:.2f} (r {r:.2f}) -> {bahis} @ {o2}"
                 + (f" (adil {1 / po:.2f}, değer {o2 * po:.2f})" if po else "") + f" · {TUTAR:.0f} TL")
     c.commit()
+    try:
+        liste_yaz()
+    except Exception as ex:
+        log("liste yazılamadı", ex)
     return len(son), yeni
 
 
@@ -237,7 +283,7 @@ def sonuclandir(c):
 
 def calis():
     c = db()
-    log(f"UCUZ ORAN BOTU SANAL başladı · kasa {KASA0:.0f} TL · {TUTAR:.0f} TL/kupon · r ≤ {ESIK} · Üst L -> Üst L-2 (+ L-3 karşılaştırma) · MS 2 -> MS 1 · MS 1 -> MS 2")
+    log(f"UCUZ ORAN BOTU başladı · SADECE ALT/ÜST · liste SAHA /ucuz · sanal kasa {KASA0:.0f} TL · r ≤ {ESIK} · Üst L -> Üst L-2 · min oran {MIN_ORAN}")
     n, son_s = 0, 0
     while True:
         t0 = time.time()
