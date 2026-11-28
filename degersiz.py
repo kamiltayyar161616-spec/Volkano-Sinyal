@@ -104,6 +104,61 @@ def gecmis():
         print(f"  {' · '.join(v for _, v in kom):58s} {fm(st[0])} | {fm(st[1])}")
 
 
+def ust_test():
+    """GEÇMİŞ: değersiz Üst sinyali (r ≤ 0.50) -> o anda (±90 sn, aynı skor) iddaa'daki Üst L-1 / L-2 / L-3 ve sinyal çizgisinin kendisi oynansaydı?
+    maç+çizgi+skor başına ilk sinyal, oran ≥ 1.25, 1 birim. Öğrenme %60 / sınama %40."""
+    import bisect
+    import gece_tarama as G
+    import canli_madenci as CM
+    H, Ht, O, Ot = G.yukle()
+    X = CM.hazirla(lambda d: d)
+    X.sort(key=lambda x: x["t"])
+    kes = X[int(len(X) * 0.6)]["t"]
+    U = defaultdict(list)
+    for x in X:
+        if x["pazar"] == "MS alt/üst" and x["n"] == "Üst" and x["L"] is not None:
+            U[(x["iid"], x["g1"], x["g2"])].append(x)
+    gor = set()
+    V = defaultdict(lambda: [[], []])
+    n_s = 0
+    for x in X:
+        if x["pazar"] != "MS alt/üst" or x["n"] != "Üst" or x["L"] is None or not x.get("mid"):
+            continue
+        mid, g = int(x["mid"]), x["g1"] + x["g2"]
+        if mid not in O or x["L"] <= g or abs(x["L"] * 2 - round(x["L"] * 2)) > 1e-9 or round(x["L"] * 2) % 2 == 0:
+            continue
+        key = (x["iid"], x["L"], x["g1"], x["g2"])
+        if key in gor:
+            continue
+        r0 = G.an(O[mid], Ot[mid], x["t"], x["g1"], x["g2"])
+        if not r0:
+            continue
+        try:
+            p = G.p_ust(r0[1], x["L"], g)
+        except Exception:
+            continue
+        if not 0.02 <= p <= 0.98 or x["odd"] * p > 0.50:
+            continue
+        gor.add(key); n_s += 1
+        d = int(x["t"] >= kes)
+        bd = "0-30'" if x["dk"] < 30 else "30-60'" if x["dk"] < 60 else "60-80'" if x["dk"] < 80 else "80'+"
+        Y = U[(x["iid"], x["g1"], x["g2"])]
+        for ad_, L in (("sinyal çizgisi", x["L"]), ("Üst L-1", x["L"] - 1), ("Üst L-2", x["L"] - 2), ("Üst L-3", x["L"] - 3)):
+            if L <= g:
+                continue
+            y = min((y for y in Y if abs(y["L"] - L) < 1e-9 and abs(y["t"] - x["t"]) <= 90), key=lambda y: abs(y["t"] - x["t"]), default=None)
+            if not y or y["odd"] < 1.25:
+                continue
+            for k in ((ad_,), (ad_, bd)):
+                V[k][d].append((y["odd"], bool(y["w"])))
+    print(f"\nGEÇMİŞ DEĞERSİZ ÜST SİNYALİ (r ≤ 0.50): {n_s} · öğrenme | sınama (oynanabilir n, tutan %, ort oran, ROI)")
+    fm = lambda L: (f"n={len(L):4d} %{100 * sum(w for _, w in L) / len(L):3.0f} o{sum(o for o, _ in L) / len(L):4.2f} "
+                    f"{100 * sum((o - 1) if w else -1 for o, w in L) / len(L):+6.1f}%") if L else "n=   0"
+    for k in sorted(V, key=lambda k: (k[0], k[1] if len(k) > 1 else "")):
+        a, b = V[k]
+        print(f"  {' · '.join(k):24s} {fm(a):38s} | {fm(b)}")
+
+
 def _get(u):
     try:
         return S.get(u, timeout=12).text
@@ -185,5 +240,7 @@ def canli(esik=None):
 if __name__ == "__main__":
     if (sys.argv[1:] or ["canli"])[0] == "gecmis":
         gecmis()
+    elif sys.argv[1:] and sys.argv[1] == "ust_test":
+        ust_test()
     else:
         canli(float(sys.argv[2]) if len(sys.argv) > 2 else None)
