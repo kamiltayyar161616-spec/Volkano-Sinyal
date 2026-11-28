@@ -111,7 +111,7 @@ def _get(u):
         return ""
 
 
-def canli():
+def canli(esik=None):
     now = time.time()
     son = {}
     with open(F, "rb") as f:
@@ -175,10 +175,15 @@ def canli():
         if 0.03 <= p <= 0.97:
             out.append((od * p, AD.get(m, m), x["dk"], f"{g1}-{g2}", ad, od, 1 / p, po))
     out.sort()
-    print(f"\nŞU AN EN DEĞERSİZ iddaa ORANLARI (r = iddaa × Pinnacle ihtimali; normal ~0.80) — {datetime.now(TR):%H:%M}")
-    for r, mac, dk, sk, ad, od, adil, po in out[:30]:
+    if esik is not None:
+        out = [z for z in out if z[0] <= esik]
+    print(f"\nŞU AN EN DEĞERSİZ iddaa ORANLARI (r = iddaa × Pinnacle ihtimali; normal ~0.80)" + (f" · r ≤ {esik} · {len(out)} oran" if esik is not None else "") + f" — {datetime.now(TR):%H:%M}")
+    for r, mac, dk, sk, ad, od, adil, po in (out if esik is not None else out[:30]):
         print(f"  r {r:.2f} · {str(mac)[:38]:38s} {float(dk):.0f}' {sk} · {ad:9s} iddaa {od:.2f} · Pinnacle adil {adil:.2f}" + (f" (Pinnacle {po})" if po else ""))
 
 
 if __name__ == "__main__":
-    (gecmis if (sys.argv[1:] or ["canli"])[0] == "gecmis" else canli)()
+    if (sys.argv[1:] or ["canli"])[0] == "gecmis":
+        gecmis()
+    else:
+        canli(float(sys.argv[2]) if len(sys.argv) > 2 else None)
