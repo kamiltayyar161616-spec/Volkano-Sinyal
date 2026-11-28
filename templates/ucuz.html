@@ -1,16 +1,15 @@
 <!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="15"><title>Ucuz Alt/Üst</title>
 <style>body{font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8e8;margin:0;padding:10px}h1{font-size:18px;margin:4px 0 2px}
-.k{background:#1a1d24;border-radius:10px;padding:10px;margin:8px 0;border-left:4px solid #f0a020}.m{font-weight:600;font-size:15px}
-.s{color:#9aa;font-size:13px;margin-top:2px}.o{font-size:16px;margin-top:6px}.o b{color:#4cd07d}.c{font-size:12px;color:#bbb;margin-top:6px}
-.c span{display:inline-block;background:#252a33;border-radius:6px;padding:2px 6px;margin:2px}.c span.h{background:#24503a;color:#fff}
-.u{color:#f66}</style></head><body>
-<h1>Ucuz Alt/Üst — iddaa, Pinnacle'ın yarısından ucuz (değer ≤ 0.50)</h1>
-<div class="s">Kural: Üst L ucuz → <b>Üst L−2</b> · min 1.25 · {{ d.liste|length }} sinyal · son güncelleme {{ d.yas }} sn önce{% if d.yas > 90 %} <span class="u">(bot çalışmıyor olabilir)</span>{% endif %} · sayfa 15 sn'de yenilenir</div>
+a{color:#8ab4f8}.k{background:#1a1d24;border-radius:10px;padding:10px;margin:8px 0;border-left:4px solid #f0a020}.m{font-weight:600;font-size:15px}
+.s{color:#9aa;font-size:13px;margin-top:2px}.o{font-size:17px;margin-top:6px}.o b{color:#f0a020}.c{font-size:12px;color:#bbb;margin-top:6px}
+.c span{display:inline-block;background:#252a33;border-radius:6px;padding:2px 6px;margin:2px}.u{color:#f66}</style></head><body>
+<h1>Değersiz Alt/Üst <span class="s"><a href="/">SAHA</a></span></h1>
+<div class="s">iddaa oranı × Pinnacle ihtimali ≤ 0.50 · {{ d.liste|length }} oran · {{ d.yas }} sn önce{% if d.yas > 90 %} <span class="u">(liste güncellenmiyor)</span>{% endif %} · 15 sn'de yenilenir</div>
 {% for x in d.liste %}
 <div class="k"><div class="m">{{ x.mac }}</div>
-<div class="s">{{ x.dk }}' · {{ x.skor }} · sinyal <b>{{ x.sinyal }}</b> iddaa {{ x.oran }} · Pinnacle adil {{ x.adil }} · değer {{ x.r }}</div>
-{% if x.oneri %}<div class="o">Öneri: <b>{{ x.oneri }}</b> {% if x.oneri_oran %}@ <b>{{ x.oneri_oran }}</b>{% if x.oneri_oran < 1.25 %} <span class="u">(1.25 altı)</span>{% endif %}{% else %}<span class="u">— iddaa bu çizgiyi açmamış</span>{% endif %}</div>{% endif %}
-<div class="c">iddaa Alt/Üst: {% for z in x.cizgiler %}<span class="{{ 'h' if x.oneri and z.c|string == x.oneri.split(' ')[1] }}">{{ z.c }} Ü {{ z.ust or '-' }} / A {{ z.alt or '-' }}</span>{% endfor %}</div></div>
+<div class="s">{{ x.dk }}' · skor {{ x.skor }}</div>
+<div class="o"><b>{{ x.sinyal }}</b> · iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ x.r }}</div>
+{% if x.cizgiler %}<div class="c">iddaa'daki Alt/Üst: {% for z in x.cizgiler %}<span>{{ z.c }} Ü {{ z.ust or '-' }} / A {{ z.alt or '-' }}</span>{% endfor %}</div>{% endif %}</div>
 {% else %}<div class="k">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
 </body></html>

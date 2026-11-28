@@ -19,6 +19,7 @@ TT = "/root/iddaa-bot/test_tum.jsonl"
 KASA0, TUTAR, ESIK, TUR_SN, DK_MAX = 2000.0, 50.0, 0.50, 30, 88
 MIN_ORAN = 1.25      # 28.11 kullanıcı: 1.25 altına düşmeden
 MS_AKTIF = False     # 28.11 kullanıcı: sadece Alt/Üst
+KUPON_AKTIF = False  # 28.11 kullanıcı: sanal kupon yok, sadece liste (manuel oynar)
 LISTE = os.path.join(KOK, "data", "ucuz_liste.json")      # SAHA /ucuz sayfası okur
 _liste = {}
 TR = timezone(timedelta(hours=3))
@@ -219,6 +220,8 @@ def tur(c):
             _liste[f"{iid}|{sinyal}"] = {"t": int(time.time()), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
                                          "adil": round(1 / p, 2), "r": round(r, 3), "oneri": (f"Üst {hedef:g}" if hedef is not None else None),
                                          "oneri_oran": (CZ.get(hedef) or (None, None))[0] if hedef is not None else None, "cizgiler": cizgiler}
+        if not KUPON_AKTIF:
+            continue
         oyna = []
         if sinyal == "MS 2":
             oyna = [("MS", "MS 1", "4", None, "1")]
@@ -283,7 +286,7 @@ def sonuclandir(c):
 
 def calis():
     c = db()
-    log(f"UCUZ ORAN BOTU başladı · SADECE ALT/ÜST · liste SAHA /ucuz · sanal kasa {KASA0:.0f} TL · r ≤ {ESIK} · Üst L -> Üst L-2 · min oran {MIN_ORAN}")
+    log(f"UCUZ ALT/ÜST LİSTESİ başladı · SAHA /ucuz · r ≤ {ESIK} · kupon yok")
     n, son_s = 0, 0
     while True:
         t0 = time.time()
