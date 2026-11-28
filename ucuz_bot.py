@@ -37,6 +37,8 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS kupon (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, sinyal_oran REAL, pin_adil REAL, r REAL, tur TEXT, bahis TEXT, cizgi REAL, oran REAL, tutar REAL, h INTEGER, a INTEGER, kaz INTEGER,
                  o_adil REAL, o_r REAL)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS iz (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
+                 sinyal TEXT, cz REAL, oran REAL, adil REAL, r REAL, cizgiler TEXT, h INTEGER, a INTEGER)""")
     c.execute("""CREATE TABLE IF NOT EXISTS gozlem (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, sinyal_oran REAL, pin_adil REAL, r REAL, neden TEXT)""")
     return c
@@ -217,6 +219,11 @@ def tur(c):
             g = g1 + g2
             hedef = max(cz_s - 2, g + 0.5) if nn == "Üst" else None
             cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
+            try:
+                c.execute("INSERT INTO iz VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", (f"{iid}|{sinyal}|{g1}-{g2}", int(time.time()), iid, mac, dk, g1, g2, sinyal, cz_s,
+                          od, round(1 / p, 2), round(r, 3), json.dumps({str(L): u for L, (u, a_) in CZ.items()})))
+            except sqlite3.IntegrityError:
+                pass
             _liste[f"{iid}|{sinyal}"] = {"t": int(time.time()), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
                                          "adil": round(1 / p, 2), "r": round(r, 3), "oneri": (f"Üst {hedef:g}" if hedef is not None else None),
                                          "oneri_oran": (CZ.get(hedef) or (None, None))[0] if hedef is not None else None, "cizgiler": cizgiler}
@@ -284,6 +291,45 @@ def sonuclandir(c):
     c.commit()
 
 
+OZET = os.path.join(KOK, "data", "ucuz_ozet.json")
+
+
+def ozet(c):
+    """iz tablosundaki sinyalleri sonuçlandır; değişkenler: sinyal çizgisinin kendisi, Üst L-1, L-2, L-3 (iddaa'nın o anki oranı ≥ 1.25)"""
+    import iddaa_skor
+    for key, iid in c.execute("SELECT key, iid FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall():
+        try:
+            r = iddaa_skor.sonuc(iid)
+        except Exception:
+            r = None
+        if r and r[0] is not None:
+            c.execute("UPDATE iz SET h=?, a=? WHERE key=?", (r[0], r[1], key))
+    c.commit()
+    V = {k: [0, 0, 0.0] for k in ("sinyal çizgisi", "Üst L-1", "Üst L-2", "Üst L-3")}
+    D = {}
+    n_s = n_b = 0
+    for sinyal, cz, g1, g2, dk, cj, h, a in c.execute("SELECT sinyal, cz, g1, g2, dk, cizgiler, h, a FROM iz WHERE sinyal LIKE 'Üst%'"):
+        n_s += 1
+        if h is None:
+            continue
+        n_b += 1
+        Cz = {float(k): v for k, v in json.loads(cj or "{}").items() if v}
+        top = h + a
+        for ad_, L in (("sinyal çizgisi", cz), ("Üst L-1", cz - 1), ("Üst L-2", cz - 2), ("Üst L-3", cz - 3)):
+            o = Cz.get(L)
+            if L <= g1 + g2 or not o or o < MIN_ORAN:
+                continue
+            w = top > L
+            V[ad_][0] += 1; V[ad_][1] += w; V[ad_][2] += (o - 1) if w else -1
+            bd = "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-80'" if dk < 80 else "80'+"
+            z = D.setdefault((ad_, bd), [0, 0, 0.0]); z[0] += 1; z[1] += w; z[2] += (o - 1) if w else -1
+    out = {"at": int(time.time()), "sinyal": n_s, "biten": n_b,
+           "v": [{"ad": k, "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0], 1) if v[0] else None} for k, v in V.items()],
+           "dk": [{"ad": k[0], "bant": k[1], "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0], 1) if v[0] else None} for k, v in sorted(D.items())]}
+    json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
+    return out
+
+
 def calis():
     c = db()
     log(f"UCUZ ALT/ÜST LİSTESİ başladı · SAHA /ucuz · r ≤ {ESIK} · kupon yok")
@@ -295,7 +341,7 @@ def calis():
             if n % 20 == 1:
                 log(f"iddaa kaydı {a} · yeni sanal kupon {k}")
             if time.time() - son_s > 600:
-                sonuclandir(c); son_s = time.time()
+                sonuclandir(c); ozet(c); son_s = time.time()
         except Exception as ex:
             log("HATA", type(ex).__name__, str(ex)[:200]); traceback.print_exc(); time.sleep(10)
         time.sleep(max(3, TUR_SN - (time.time() - t0)))
@@ -303,6 +349,12 @@ def calis():
 
 def rapor():
     c = db()
+    o = ozet(c)
+    print(f"DEĞERSİZ ÜST SİNYALLERİ: {o['sinyal']} · sonuçlanan {o['biten']}")
+    for v in o["v"]:
+        print(f"  {v['ad']:15s} oynanabilir {v['n']:3d} · tutan {v['tut']:3d} · ROI {v['roi'] if v['roi'] is not None else '-'}%")
+    for v in o["dk"]:
+        print(f"    {v['ad']:15s} {v['bant']:7s} n={v['n']:3d} tutan {v['tut']:3d} ROI {v['roi']}%")
     try:
         sonuclandir(c)
     except Exception as ex:

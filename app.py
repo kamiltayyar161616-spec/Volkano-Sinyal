@@ -593,6 +593,10 @@ def ucuz_page():
     except Exception:
         d = {"at": 0, "liste": []}
     d["yas"] = int(time.time() - d.get("at", 0))
+    try:
+        d["ozet"] = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ucuz_ozet.json")))
+    except Exception:
+        d["ozet"] = None
     return render_template("ucuz.html", d=d)
 
 

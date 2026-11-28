@@ -6,6 +6,9 @@ a{color:#8ab4f8}.k{background:#1a1d24;border-radius:10px;padding:10px;margin:8px
 .c span{display:inline-block;background:#252a33;border-radius:6px;padding:2px 6px;margin:2px}.u{color:#f66}</style></head><body>
 <h1>Değersiz Alt/Üst <span class="s"><a href="/">SAHA</a></span></h1>
 <div class="s">iddaa oranı × Pinnacle ihtimali ≤ 0.50 · {{ d.liste|length }} oran · {{ d.yas }} sn önce{% if d.yas > 90 %} <span class="u">(liste güncellenmiyor)</span>{% endif %} · 15 sn'de yenilenir</div>
+{% if d.ozet %}<div class="k" style="border-left-color:#4cd07d"><div class="m">Sinyallerin sonucu ({{ d.ozet.sinyal }} Üst sinyali · {{ d.ozet.biten }} sonuçlandı) — 1 birim, iddaa'nın o anki oranı, min 1.25</div>
+<div class="c">{% for v in d.ozet.v %}<span>{{ v.ad }}: {{ v.tut }}/{{ v.n }} · ROI {{ v.roi if v.roi is not none else '-' }}%</span>{% endfor %}</div>
+<div class="c">{% for v in d.ozet.dk %}<span>{{ v.ad }} {{ v.bant }}: {{ v.tut }}/{{ v.n }} · {{ v.roi }}%</span>{% endfor %}</div></div>{% endif %}
 {% for x in d.liste %}
 <div class="k"><div class="m">{{ x.mac }}</div>
 <div class="s">{{ x.dk }}' · skor {{ x.skor }}</div>
