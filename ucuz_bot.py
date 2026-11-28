@@ -1,6 +1,7 @@
 """UCUZ ORAN BOTU (28.11, kullanıcının kuponundan) — SANAL: bahis yapmaz. Kasa 2.000 TL, her kupon sabit 50 TL, sıfırdan başlar.
 Sinyal: canlıda iddaa bir seçeneği Pinnacle adil fiyatının yarısından ucuz veriyor (r = iddaa oranı × Pinnacle ihtimali ≤ 0.50).
 Oynanan (kullanıcının kuralı):
+  · oynanan oran en az 1.25 (kullanıcı)
   · Üst L ucuz      -> Üst (L-2)  [ör. 4-1'de Ü7.5 ucuz -> Ü5.5]; ayrıca karşılaştırma için Üst (L-3) ayrı sanal kupon ('Ü-3')
                        hedef çizgi en az +1 gol gerektirmeli (skor golü + 0.5 altına inmez)
   · MS 2 ucuz       -> MS 1      · MS 1 ucuz -> MS 2      · MS X / Alt ucuz -> sadece gözlem
@@ -16,6 +17,7 @@ import pin_canli as PC
 DB = os.path.join(KOK, "data", "ucuz_bot.db")
 TT = "/root/iddaa-bot/test_tum.jsonl"
 KASA0, TUTAR, ESIK, TUR_SN, DK_MAX = 2000.0, 50.0, 0.50, 30, 88
+MIN_ORAN = 1.25      # 28.11 kullanıcı: 1.25 altına düşmeden
 TR = timezone(timedelta(hours=3))
 S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "Referer": "https://www.7msport.com/"})
 SI = requests.Session(); SI.headers.update({"User-Agent": "Mozilla/5.0"})
@@ -29,7 +31,8 @@ def db():
     os.makedirs(os.path.dirname(DB), exist_ok=True)
     c = sqlite3.connect(DB, timeout=30)
     c.execute("""CREATE TABLE IF NOT EXISTS kupon (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
-                 sinyal TEXT, sinyal_oran REAL, pin_adil REAL, r REAL, tur TEXT, bahis TEXT, cizgi REAL, oran REAL, tutar REAL, h INTEGER, a INTEGER, kaz INTEGER)""")
+                 sinyal TEXT, sinyal_oran REAL, pin_adil REAL, r REAL, tur TEXT, bahis TEXT, cizgi REAL, oran REAL, tutar REAL, h INTEGER, a INTEGER, kaz INTEGER,
+                 o_adil REAL, o_r REAL)""")
     c.execute("""CREATE TABLE IF NOT EXISTS gozlem (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, sinyal_oran REAL, pin_adil REAL, r REAL, neden TEXT)""")
     return c
@@ -167,6 +170,10 @@ def tur(c):
         if not 0.02 <= p <= 0.98:
             continue
         r = od * p
+        if st == "4":
+            ivs = [q / sum(iv) for q in iv]
+        else:
+            lam_ = PC._lam(o[1], g1 + g2, o[2], o[3])
         if r > ESIK:
             continue
         mac = ad(mid)
@@ -192,17 +199,23 @@ def tur(c):
             if c.execute("SELECT 1 FROM kupon WHERE key=?", (key,)).fetchone():
                 continue
             o2 = iddaa_oran(iid, st2, cz2, n2)
-            if not o2 or o2 < 1.10:
+            try:
+                po = ivs[0 if n2 == "1" else 2] if st2 == "4" else 1 / PC._ust_adil(cz2, g1 + g2, lam_)
+            except Exception:
+                po = None
+            if not o2 or o2 < MIN_ORAN:
                 try:
                     c.execute("INSERT INTO gozlem VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (key, int(time.time()), iid, mac, dk, g1, g2, sinyal, od, round(1 / p, 2), round(r, 3),
-                                                                                     f"{bahis} oranı yok/kapalı" if not o2 else f"{bahis} oranı {o2} < 1.10"))
+                                                                                     f"{bahis} oranı yok/kapalı" if not o2 else f"{bahis} oranı {o2} < {MIN_ORAN}"))
                 except sqlite3.IntegrityError:
                     pass
                 continue
-            c.execute("INSERT INTO kupon VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)",
-                      (key, int(time.time()), iid, mid, mac, dk, g1, g2, sinyal, od, round(1 / p, 2), round(r, 3), tur_, bahis, cz2, o2, TUTAR))
+            c.execute("INSERT INTO kupon VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,?)",
+                      (key, int(time.time()), iid, mid, mac, dk, g1, g2, sinyal, od, round(1 / p, 2), round(r, 3), tur_, bahis, cz2, o2, TUTAR,
+                       round(1 / po, 2) if po else None, round(o2 * po, 3) if po else None))
             yeni += 1
-            log(f"SANAL KUPON [{tur_}] {mac} | {dk:.0f}' {g1}-{g2} | sinyal: {sinyal} iddaa {od} · Pinnacle adil {1 / p:.2f} (r {r:.2f}) -> {bahis} @ {o2} · {TUTAR:.0f} TL")
+            log(f"SANAL KUPON [{tur_}] {mac} | {dk:.0f}' {g1}-{g2} | sinyal: {sinyal} iddaa {od} · Pinnacle adil {1 / p:.2f} (r {r:.2f}) -> {bahis} @ {o2}"
+                + (f" (adil {1 / po:.2f}, değer {o2 * po:.2f})" if po else "") + f" · {TUTAR:.0f} TL")
     c.commit()
     return len(son), yeni
 
@@ -245,7 +258,7 @@ def rapor():
         sonuclandir(c)
     except Exception as ex:
         print("sonuç okunamadı:", ex)
-    K = c.execute("SELECT t, mac, dk, g1, g2, sinyal, sinyal_oran, pin_adil, r, tur, bahis, oran, tutar, h, a, kaz FROM kupon ORDER BY t").fetchall()
+    K = c.execute("SELECT t, mac, dk, g1, g2, sinyal, sinyal_oran, pin_adil, r, tur, bahis, oran, tutar, h, a, kaz, o_adil, o_r FROM kupon ORDER BY t").fetchall()
     for tur_ in ("Ü-2 + MS", "Ü-3"):
         L = [k for k in K if (k[9] == "Ü-3") == (tur_ == "Ü-3")]
         B = [k for k in L if k[15] is not None]
@@ -256,7 +269,7 @@ def rapor():
     print("-- kuponlar (son 30)")
     for k in K[-30:]:
         so = f"{k[13]}-{k[14]} {'✓' if k[15] else '✗'}" if k[15] is not None else "bekliyor"
-        print(f"  {datetime.fromtimestamp(k[0], TR):%d.%m %H:%M} [{k[9]}] {k[1][:30]:30s} {k[2]:.0f}' {k[3]}-{k[4]} sinyal {k[5]} {k[6]} (adil {k[7]}, r {k[8]}) -> {k[10]} @ {k[11]} | {so}")
+        print(f"  {datetime.fromtimestamp(k[0], TR):%d.%m %H:%M} [{k[9]}] {k[1][:30]:30s} {k[2]:.0f}' {k[3]}-{k[4]} sinyal {k[5]} {k[6]} (adil {k[7]}, r {k[8]}) -> {k[10]} @ {k[11]} (adil {k[16]}, değer {k[17]}) | {so}")
     G = c.execute("SELECT COUNT(*), SUM(neden LIKE '%oranı yok%') FROM gozlem").fetchone()
     print(f"-- gözlem (oynanmayan sinyal): {G[0]} · oynanacak oran kapalı/yok {G[1] or 0}")
 
