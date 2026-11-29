@@ -294,16 +294,65 @@ def sonuclandir(c):
 OZET = os.path.join(KOK, "data", "ucuz_ozet.json")
 
 
+def tt_tara(iidler):
+    """test_tum: iid -> mid, iid -> [(t, toplam gol)] (skor değişimleri)"""
+    MID, SK = {}, {}
+    if not iidler or not os.path.exists(TT):
+        return MID, SK
+    for l in open(TT, errors="ignore"):
+        if '"iid"' not in l:
+            continue
+        try:
+            x = json.loads(l)
+        except ValueError:
+            continue
+        i = x.get("iid")
+        if i not in iidler:
+            continue
+        if x.get("mid"):
+            MID[i] = int(x["mid"])
+        try:
+            g = int(x["g1"]) + int(x["g2"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        L = SK.setdefault(i, [])
+        if not L or L[-1][1] != g:
+            L.append((x["t"], g))
+    return MID, SK
+
+
 def ozet(c):
     """iz tablosundaki sinyalleri sonuçlandır; değişkenler: sinyal çizgisinin kendisi, Üst L-1, L-2, L-3 (iddaa'nın o anki oranı ≥ 1.25)"""
     import iddaa_skor
-    for key, iid in c.execute("SELECT key, iid FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall():
+    import canli_madenci as CM
+    try:
+        c.execute("ALTER TABLE iz ADD COLUMN gol_sn INTEGER")
+    except sqlite3.OperationalError:
+        pass
+    bek = c.execute("SELECT key, iid, t FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall()
+    gsz = c.execute("SELECT key, iid, t, g1, g2 FROM iz WHERE gol_sn IS NULL").fetchall()
+    MID, SK = tt_tara({r[1] for r in bek} | {r[1] for r in gsz})
+    for key, iid, t in bek:
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
             r = None
+        if (not r or r[0] is None) and MID.get(iid) and time.time() - t > 3 * 3600:
+            try:
+                r = CM._m7_sonuc(MID[iid])                     # 29.11: iddaa sonucu yoksa 7M
+            except Exception:
+                r = None
         if r and r[0] is not None:
             c.execute("UPDATE iz SET h=?, a=? WHERE key=?", (r[0], r[1], key))
+    for key, iid, t, g1, g2 in gsz:                           # 29.11: sinyalden sonra iddaa'da skor kaç sn sonra değişti (gol)
+        L = SK.get(iid)
+        if not L:
+            continue
+        gs = next((tt for tt, g in L if tt > t and g != g1 + g2), None)
+        if gs is not None:
+            c.execute("UPDATE iz SET gol_sn=? WHERE key=?", (int(gs - t), key))
+        elif time.time() - t > 3 * 3600:
+            c.execute("UPDATE iz SET gol_sn=-1 WHERE key=?", (key,))   # gol gelmedi
     c.commit()
     VAR = ("sinyal çizgisi", "Üst L-1", "Üst L-2", "Üst L-3")
     BAND = ("0-30'", "30-60'", "60-80'", "80'+")
@@ -316,6 +365,7 @@ def ozet(c):
         k = (row[10], row[3], row[4])
         if k not in TEK or row[2] > TEK[k][2]:
             TEK[k] = row
+    GS = {k: v for k, v in c.execute("SELECT key, gol_sn FROM iz")}
     for mac, sinyal, cz, g1, g2, dk, cj, h, a, t, _iid in sorted(TEK.values(), key=lambda r: r[9]):
         n_s += 1
         if h is None:
@@ -346,10 +396,11 @@ def ozet(c):
 def tum(c):
     """Bütün sinyaller: maç+skor grupları; her grupta kaçıncı dakikada hangi çizgiler ucuz göründü, aynı anda kaç sinyal, sonuç"""
     G = {}
-    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a in c.execute(
-            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a FROM iz ORDER BY t"):
+    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn in c.execute(
+            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn FROM iz ORDER BY t"):
         G.setdefault((iid, g1, g2), {"mac": mac, "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
             {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r,
+             "gol": (None if gsn is None else "gol yok" if gsn < 0 else f"gol +{gsn} sn"),
              "tut": (h + a > cz) if h is not None and cz is not None and sinyal.startswith("Üst") else
                     (h + a < cz) if h is not None and cz is not None and sinyal.startswith("Alt") else None})
     out = []
@@ -416,7 +467,7 @@ def tum_yaz():
         print(f"\n{g['t']} {g['mac']} · skor {g['skor']} · {len(g['s'])} sinyal · aynı anda en çok {g['ayni_an_max']} · son {g['son'] or 'bekliyor'}")
         for x in g["s"]:
             print(f"   {x['t'][6:]} {x['dk']:3d}' {x['sinyal']:9s} iddaa {x['oran']:<6} adil {x['adil']:<6} değer {x['r']:.2f}"
-                  + (" ✓" if x["tut"] else " ✗" if x["tut"] is False else ""))
+                  + (" ✓" if x["tut"] else " ✗" if x["tut"] is False else "") + (f" · {x['gol']}" if x["gol"] else ""))
 
 
 if __name__ == "__main__":

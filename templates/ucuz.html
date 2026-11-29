@@ -39,7 +39,7 @@ td.top{background:#1f232c}
 <h2>Bütün sinyaller — {{ d.ozet.tum_n }} sinyal · {{ d.ozet.tum|length }} maç/skor</h2>
 <div class="kart">{% for g in d.ozet.tum %}<div class="sat" style="display:block">
 <div class="mac" style="font-size:13.5px">{{ g.mac }} <span class="alt">· skor {{ g.skor }} · {{ g.s|length }} sinyal · aynı anda en çok {{ g.ayni_an_max }} · son {{ g.son or 'bekliyor' }}</span></div>
-{% for x in g.s %}<div class="alt" style="color:#c9ced8">{{ x.t[6:] }} · {{ x.dk }}' · <b>{{ x.sinyal }}</b> iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ '%.2f'|format(x.r) }}{% if x.tut %} <span class="ok">✓</span>{% elif x.tut == false %} <span class="no">✗</span>{% endif %}</div>{% endfor %}
+{% for x in g.s %}<div class="alt" style="color:#c9ced8">{{ x.t[6:] }} · {{ x.dk }}' · <b>{{ x.sinyal }}</b> iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ '%.2f'|format(x.r) }}{% if x.tut %} <span class="ok">✓</span>{% elif x.tut == false %} <span class="no">✗</span>{% endif %}{% if x.gol %} · <span style="color:{{ '#ff6b6b' if 'sn' in x.gol and x.gol.split('+')[1].split(' ')[0]|int <= 60 else '#8b93a1' }}">{{ x.gol }}</span>{% endif %}</div>{% endfor %}
 </div>{% endfor %}</div>
 {% endif %}
 </body></html>
