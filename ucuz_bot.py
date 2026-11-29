@@ -355,7 +355,7 @@ def ozet(c):
             c.execute("UPDATE iz SET gol_sn=-1 WHERE key=?", (key,))   # gol gelmedi
     c.commit()
     VAR = ("sinyal çizgisi", "Üst L-1", "Üst L-2", "Üst L-3", "skor +1 gol")
-    BAND = ("0-30'", "30-60'", "60-70'", "70-80'", "80'+")
+    BAND = ("0-30'", "30-60'", "60-70'", "70'+")
     T = {(v, b): [0, 0, 0.0] for v in VAR for b in BAND + ("TOPLAM",)}
     SON = []
     n_s = n_b = 0
@@ -372,7 +372,7 @@ def ozet(c):
             continue
         n_b += 1
         Cz = {float(k): v for k, v in json.loads(cj or "{}").items() if v}
-        bd = "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-70'" if dk < 70 else "70-80'" if dk < 80 else "80'+"
+        bd = "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-70'" if dk < 70 else "70'+"
         sat = {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M"), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal,
                "son": f"{h}-{a}", "v": []}
         for ad_, L in zip(VAR, (cz, cz - 1, cz - 2, cz - 3, g1 + g2 + 0.5)):
