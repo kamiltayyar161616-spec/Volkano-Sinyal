@@ -141,9 +141,9 @@ def ust_test():
             continue
         gor.add(key); n_s += 1
         d = int(x["t"] >= kes)
-        bd = "0-30'" if x["dk"] < 30 else "30-60'" if x["dk"] < 60 else "60-80'" if x["dk"] < 80 else "80'+"
+        bd = "0-30'" if x["dk"] < 30 else "30-60'" if x["dk"] < 60 else "60-70'" if x["dk"] < 70 else "70-80'" if x["dk"] < 80 else "80'+"
         Y = U[(x["iid"], x["g1"], x["g2"])]
-        for ad_, L in (("sinyal çizgisi", x["L"]), ("Üst L-1", x["L"] - 1), ("Üst L-2", x["L"] - 2), ("Üst L-3", x["L"] - 3)):
+        for ad_, L in (("sinyal çizgisi", x["L"]), ("Üst L-1", x["L"] - 1), ("Üst L-2", x["L"] - 2), ("Üst L-3", x["L"] - 3), ("skor +1 gol", g + 0.5)):
             if L <= g:
                 continue
             y = min((y for y in Y if abs(y["L"] - L) < 1e-9 and abs(y["t"] - x["t"]) <= 90), key=lambda y: abs(y["t"] - x["t"]), default=None)
