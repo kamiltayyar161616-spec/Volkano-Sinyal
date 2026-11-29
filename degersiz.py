@@ -137,7 +137,8 @@ def ust_test():
             p = G.p_ust(r0[1], x["L"], g)
         except Exception:
             continue
-        if not 0.02 <= p <= 0.98 or x["odd"] * p > 0.50:
+        rmax = float(os.environ.get("R_MAX", 0.50))
+        if not 0.02 <= p <= 0.98 or x["odd"] * p > rmax:
             continue
         gor.add(key); n_s += 1
         d = int(x["t"] >= kes)
@@ -149,9 +150,10 @@ def ust_test():
             y = min((y for y in Y if abs(y["L"] - L) < 1e-9 and abs(y["t"] - x["t"]) <= 90), key=lambda y: abs(y["t"] - x["t"]), default=None)
             if not y or y["odd"] < 1.25:
                 continue
-            for k in ((ad_,), (ad_, bd)):
+            ob = "o<1.5" if y["odd"] < 1.5 else "o1.5-2" if y["odd"] < 2 else "o2-3" if y["odd"] < 3 else "o3-5" if y["odd"] < 5 else "o5+"
+            for k in ((ad_,), (ad_, bd), (ad_, bd, ob)):
                 V[k][d].append((y["odd"], bool(y["w"])))
-    print(f"\nGEÇMİŞ DEĞERSİZ ÜST SİNYALİ (r ≤ 0.50): {n_s} · öğrenme | sınama (oynanabilir n, tutan %, ort oran, ROI)")
+    print(f"\nGEÇMİŞ DEĞERSİZ ÜST SİNYALİ (r ≤ {os.environ.get('R_MAX', '0.50')}): {n_s} · öğrenme | sınama (oynanabilir n, tutan %, ort oran, ROI)")
     fm = lambda L: (f"n={len(L):4d} %{100 * sum(w for _, w in L) / len(L):3.0f} o{sum(o for o, _ in L) / len(L):4.2f} "
                     f"{100 * sum((o - 1) if w else -1 for o, w in L) / len(L):+6.1f}%") if L else "n=   0"
     for k in sorted(V, key=lambda k: (k[0], k[1] if len(k) > 1 else "")):
