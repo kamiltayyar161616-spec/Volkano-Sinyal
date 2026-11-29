@@ -310,7 +310,13 @@ def ozet(c):
     T = {(v, b): [0, 0, 0.0] for v in VAR for b in BAND + ("TOPLAM",)}
     SON = []
     n_s = n_b = 0
-    for mac, sinyal, cz, g1, g2, dk, cj, h, a, t in c.execute("SELECT mac, sinyal, cz, g1, g2, dk, cizgiler, h, a, t FROM iz WHERE sinyal LIKE 'Üst%' ORDER BY t"):
+    # 29.11: maç+skor başına TEK sinyal — o skorda ucuz görülen en uzak (en yüksek) Üst çizgisi
+    TEK = {}
+    for row in c.execute("SELECT mac, sinyal, cz, g1, g2, dk, cizgiler, h, a, t, iid FROM iz WHERE sinyal LIKE 'Üst%' ORDER BY t"):
+        k = (row[10], row[3], row[4])
+        if k not in TEK or row[2] > TEK[k][2]:
+            TEK[k] = row
+    for mac, sinyal, cz, g1, g2, dk, cj, h, a, t, _iid in sorted(TEK.values(), key=lambda r: r[9]):
         n_s += 1
         if h is None:
             continue

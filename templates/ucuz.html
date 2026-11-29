@@ -25,7 +25,7 @@ td.top{background:#1f232c}
 {% else %}<div class="kart alt">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
 
 {% if d.ozet and d.ozet.tablo %}
-<h2>Rapor — {{ d.ozet.sinyal }} Üst sinyali · {{ d.ozet.biten }} sonuçlandı</h2>
+<h2>Rapor — {{ d.ozet.sinyal }} sinyal (maç+skor başına tek, en uzak ucuz çizgi) · {{ d.ozet.biten }} sonuçlandı</h2>
 <div class="kart"><div class="alt" style="margin-bottom:6px">Her hücre: tutan / oynanabilir · ROI (1 birim, sinyal anındaki iddaa oranı, en az 1.25)</div>
 <table><tr><th></th>{% for b in d.ozet.band %}<th>{{ b }}</th>{% endfor %}</tr>
 {% for v in d.ozet.var %}<tr><td class="ad">{{ v }}</td>
