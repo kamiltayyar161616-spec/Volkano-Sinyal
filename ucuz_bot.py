@@ -335,9 +335,32 @@ def ozet(c):
             sat["v"].append({"c": f"Ü{L:g}", "o": o, "w": bool(w)})
         SON.append(sat)
     hc = lambda z: {"n": z[0], "tut": z[1], "roi": round(100 * z[2] / z[0]) if z[0] else None}
-    out = {"at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"],
+    TUM = tum(c)
+    out = {"at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"], "tum": TUM,
+           "tum_n": sum(len(g["s"]) for g in TUM),
            "tablo": [[hc(T[(v, b)]) for b in BAND + ("TOPLAM",)] for v in VAR], "son": SON[-40:][::-1]}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
+    return out
+
+
+def tum(c):
+    """Bütün sinyaller: maç+skor grupları; her grupta kaçıncı dakikada hangi çizgiler ucuz göründü, aynı anda kaç sinyal, sonuç"""
+    G = {}
+    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a in c.execute(
+            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a FROM iz ORDER BY t"):
+        G.setdefault((iid, g1, g2), {"mac": mac, "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
+            {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r,
+             "tut": (h + a > cz) if h is not None and cz is not None and sinyal.startswith("Üst") else
+                    (h + a < cz) if h is not None and cz is not None and sinyal.startswith("Alt") else None})
+    out = []
+    for k, g in G.items():
+        anlar = {}
+        for x in g["s"]:
+            anlar.setdefault(x["ts"] // 60, []).append(x)
+        g["ayni_an_max"] = max(len(v) for v in anlar.values())
+        g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
+        out.append(g)
+    out.sort(key=lambda g: g["s"][0]["ts"], reverse=True)
     return out
 
 
@@ -385,5 +408,17 @@ def rapor():
     print(f"-- gözlem (oynanmayan sinyal): {G[0]} · oynanacak oran kapalı/yok {G[1] or 0}")
 
 
+def tum_yaz():
+    c = db()
+    G = tum(c)
+    print(f"BÜTÜN SİNYALLER: {sum(len(g['s']) for g in G)} sinyal · {len(G)} maç/skor grubu (en yeni üstte)")
+    for g in G:
+        print(f"\n{g['t']} {g['mac']} · skor {g['skor']} · {len(g['s'])} sinyal · aynı anda en çok {g['ayni_an_max']} · son {g['son'] or 'bekliyor'}")
+        for x in g["s"]:
+            print(f"   {x['t'][6:]} {x['dk']:3d}' {x['sinyal']:9s} iddaa {x['oran']:<6} adil {x['adil']:<6} değer {x['r']:.2f}"
+                  + (" ✓" if x["tut"] else " ✗" if x["tut"] is False else ""))
+
+
 if __name__ == "__main__":
-    calis() if (sys.argv[1:] or ["rapor"])[0] == "calis" else rapor()
+    ne = (sys.argv[1:] or ["rapor"])[0]
+    calis() if ne == "calis" else tum_yaz() if ne == "tum" else rapor()
