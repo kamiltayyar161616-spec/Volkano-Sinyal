@@ -1,18 +1,40 @@
 <!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="15"><title>Ucuz Alt/Üst</title>
-<style>body{font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8e8;margin:0;padding:10px}h1{font-size:18px;margin:4px 0 2px}
-a{color:#8ab4f8}.k{background:#1a1d24;border-radius:10px;padding:10px;margin:8px 0;border-left:4px solid #f0a020}.m{font-weight:600;font-size:15px}
-.s{color:#9aa;font-size:13px;margin-top:2px}.o{font-size:17px;margin-top:6px}.o b{color:#f0a020}.c{font-size:12px;color:#bbb;margin-top:6px}
-.c span{display:inline-block;background:#252a33;border-radius:6px;padding:2px 6px;margin:2px}.u{color:#f66}</style></head><body>
-<h1>Değersiz Alt/Üst <span class="s"><a href="/">SAHA</a></span></h1>
-<div class="s">iddaa oranı × Pinnacle ihtimali ≤ 0.50 · {{ d.liste|length }} oran · {{ d.yas }} sn önce{% if d.yas > 90 %} <span class="u">(liste güncellenmiyor)</span>{% endif %} · 15 sn'de yenilenir</div>
-{% if d.ozet %}<div class="k" style="border-left-color:#4cd07d"><div class="m">Sinyallerin sonucu ({{ d.ozet.sinyal }} Üst sinyali · {{ d.ozet.biten }} sonuçlandı) — 1 birim, iddaa'nın o anki oranı, min 1.25</div>
-<div class="c">{% for v in d.ozet.v %}<span>{{ v.ad }}: {{ v.tut }}/{{ v.n }} · ROI {{ v.roi if v.roi is not none else '-' }}%</span>{% endfor %}</div>
-<div class="c">{% for v in d.ozet.dk %}<span>{{ v.ad }} {{ v.bant }}: {{ v.tut }}/{{ v.n }} · {{ v.roi }}%</span>{% endfor %}</div></div>{% endif %}
+<meta http-equiv="refresh" content="20"><title>Değersiz Alt/Üst</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;background:#0f1115;color:#e6e6e6;margin:0;padding:12px;font-size:14px}
+h1{font-size:19px;margin:2px 0}h2{font-size:15px;margin:18px 0 6px;color:#cfd3da}a{color:#8ab4f8;text-decoration:none}
+.alt{color:#8b93a1;font-size:12.5px}.kart{background:#181b22;border-radius:12px;padding:12px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 4px;text-align:center;border-bottom:1px solid #262b35}
+th{color:#8b93a1;font-weight:500;font-size:12px}td.ad{text-align:left;font-weight:600;white-space:nowrap}
+.n{display:block;font-size:12px;color:#aeb5c2}.p{color:#3fcf7a;font-weight:700}.m{color:#ff6b6b;font-weight:700}.z{color:#6c7480}
+td.top{background:#1f232c}
+.sig{border-left:4px solid #f0a020}.mac{font-weight:650;font-size:15px}.ora{font-size:17px;margin-top:5px}.ora b{color:#f0a020}
+.cz{margin-top:7px}.cz span{display:inline-block;background:#242934;border-radius:6px;padding:3px 7px;margin:2px;font-size:12.5px}
+.sat{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #262b35;font-size:13px}
+.sat .sol{min-width:0}.sat .sag{text-align:right;white-space:nowrap}.ok{color:#3fcf7a}.no{color:#ff6b6b}.u{color:#ff6b6b}
+</style></head><body>
+<h1>Değersiz Alt/Üst <span class="alt">· <a href="/">SAHA</a></span></h1>
+<div class="alt">iddaa oranı × Pinnacle ihtimali ≤ 0.50 · güncelleme {{ d.yas }} sn önce{% if d.yas > 90 %} <span class="u">(bot çalışmıyor olabilir)</span>{% endif %} · 20 sn'de yenilenir</div>
+
+<h2>Canlı sinyaller ({{ d.liste|length }})</h2>
 {% for x in d.liste %}
-<div class="k"><div class="m">{{ x.mac }}</div>
-<div class="s">{{ x.dk }}' · skor {{ x.skor }}</div>
-<div class="o"><b>{{ x.sinyal }}</b> · iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ x.r }}</div>
-{% if x.cizgiler %}<div class="c">iddaa'daki Alt/Üst: {% for z in x.cizgiler %}<span>{{ z.c }} Ü {{ z.ust or '-' }} / A {{ z.alt or '-' }}</span>{% endfor %}</div>{% endif %}</div>
-{% else %}<div class="k">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
+<div class="kart sig"><div class="mac">{{ x.mac }}</div>
+<div class="alt">{{ x.dk }}' · skor {{ x.skor }}</div>
+<div class="ora"><b>{{ x.sinyal }}</b> · iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ x.r }}</div>
+{% if x.cizgiler %}<div class="cz">{% for z in x.cizgiler %}<span>{{ z.c }} · Ü {{ z.ust or '-' }} / A {{ z.alt or '-' }}</span>{% endfor %}</div>{% endif %}</div>
+{% else %}<div class="kart alt">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
+
+{% if d.ozet and d.ozet.tablo %}
+<h2>Rapor — {{ d.ozet.sinyal }} Üst sinyali · {{ d.ozet.biten }} sonuçlandı</h2>
+<div class="kart"><div class="alt" style="margin-bottom:6px">Her hücre: tutan / oynanabilir · ROI (1 birim, sinyal anındaki iddaa oranı, en az 1.25)</div>
+<table><tr><th></th>{% for b in d.ozet.band %}<th>{{ b }}</th>{% endfor %}</tr>
+{% for v in d.ozet.var %}<tr><td class="ad">{{ v }}</td>
+{% for z in d.ozet.tablo[loop.index0] %}<td class="{{ 'top' if loop.last }}">{% if z.n %}<span class="{{ 'p' if z.roi > 0 else 'm' }}">{{ '%+d'|format(z.roi) }}%</span><span class="n">{{ z.tut }}/{{ z.n }}</span>{% else %}<span class="z">–</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+<h2>Sonuçlanan sinyaller</h2>
+<div class="kart">{% for x in d.ozet.son %}<div class="sat"><div class="sol"><div class="mac" style="font-size:13.5px">{{ x.mac }}</div>
+<div class="alt">{{ x.t }} · {{ x.dk }}' {{ x.skor }} · sinyal {{ x.sinyal }} · son {{ x.son }}</div></div>
+<div class="sag">{% for z in x.v %}{% if z %}<div class="{{ 'ok' if z.w else 'no' }}">{{ z.c }} @{{ z.o }} {{ '✓' if z.w else '✗' }}</div>{% endif %}{% endfor %}</div></div>
+{% else %}<div class="alt">Henüz sonuçlanan yok.</div>{% endfor %}</div>
+{% endif %}
 </body></html>

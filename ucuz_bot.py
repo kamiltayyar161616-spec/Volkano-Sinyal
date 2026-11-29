@@ -305,27 +305,32 @@ def ozet(c):
         if r and r[0] is not None:
             c.execute("UPDATE iz SET h=?, a=? WHERE key=?", (r[0], r[1], key))
     c.commit()
-    V = {k: [0, 0, 0.0] for k in ("sinyal çizgisi", "Üst L-1", "Üst L-2", "Üst L-3")}
-    D = {}
+    VAR = ("sinyal çizgisi", "Üst L-1", "Üst L-2", "Üst L-3")
+    BAND = ("0-30'", "30-60'", "60-80'", "80'+")
+    T = {(v, b): [0, 0, 0.0] for v in VAR for b in BAND + ("TOPLAM",)}
+    SON = []
     n_s = n_b = 0
-    for sinyal, cz, g1, g2, dk, cj, h, a in c.execute("SELECT sinyal, cz, g1, g2, dk, cizgiler, h, a FROM iz WHERE sinyal LIKE 'Üst%'"):
+    for mac, sinyal, cz, g1, g2, dk, cj, h, a, t in c.execute("SELECT mac, sinyal, cz, g1, g2, dk, cizgiler, h, a, t FROM iz WHERE sinyal LIKE 'Üst%' ORDER BY t"):
         n_s += 1
         if h is None:
             continue
         n_b += 1
         Cz = {float(k): v for k, v in json.loads(cj or "{}").items() if v}
-        top = h + a
-        for ad_, L in (("sinyal çizgisi", cz), ("Üst L-1", cz - 1), ("Üst L-2", cz - 2), ("Üst L-3", cz - 3)):
+        bd = "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-80'" if dk < 80 else "80'+"
+        sat = {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M"), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal,
+               "son": f"{h}-{a}", "v": []}
+        for ad_, L in zip(VAR, (cz, cz - 1, cz - 2, cz - 3)):
             o = Cz.get(L)
             if L <= g1 + g2 or not o or o < MIN_ORAN:
-                continue
-            w = top > L
-            V[ad_][0] += 1; V[ad_][1] += w; V[ad_][2] += (o - 1) if w else -1
-            bd = "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-80'" if dk < 80 else "80'+"
-            z = D.setdefault((ad_, bd), [0, 0, 0.0]); z[0] += 1; z[1] += w; z[2] += (o - 1) if w else -1
-    out = {"at": int(time.time()), "sinyal": n_s, "biten": n_b,
-           "v": [{"ad": k, "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0], 1) if v[0] else None} for k, v in V.items()],
-           "dk": [{"ad": k[0], "bant": k[1], "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0], 1) if v[0] else None} for k, v in sorted(D.items())]}
+                sat["v"].append(None); continue
+            w = h + a > L
+            for k in ((ad_, bd), (ad_, "TOPLAM")):
+                z = T[k]; z[0] += 1; z[1] += w; z[2] += (o - 1) if w else -1
+            sat["v"].append({"c": f"Ü{L:g}", "o": o, "w": bool(w)})
+        SON.append(sat)
+    hc = lambda z: {"n": z[0], "tut": z[1], "roi": round(100 * z[2] / z[0]) if z[0] else None}
+    out = {"at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"],
+           "tablo": [[hc(T[(v, b)]) for b in BAND + ("TOPLAM",)] for v in VAR], "son": SON[-40:][::-1]}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
     return out
 
@@ -350,15 +355,14 @@ def calis():
 def rapor():
     c = db()
     o = ozet(c)
-    print(f"DEĞERSİZ ÜST SİNYALLERİ: {o['sinyal']} · sonuçlanan {o['biten']}")
-    for v in o["v"]:
-        print(f"  {v['ad']:15s} oynanabilir {v['n']:3d} · tutan {v['tut']:3d} · ROI {v['roi'] if v['roi'] is not None else '-'}%")
-    for v in o["dk"]:
-        print(f"    {v['ad']:15s} {v['bant']:7s} n={v['n']:3d} tutan {v['tut']:3d} ROI {v['roi']}%")
-    try:
-        sonuclandir(c)
-    except Exception as ex:
-        print("sonuç okunamadı:", ex)
+    print(f"DEĞERSİZ ÜST SİNYALLERİ: {o['sinyal']} · sonuçlanan {o['biten']}  (tutan/oynanabilir · ROI, iddaa'nın o anki oranı, min 1.25)")
+    print("  " + " " * 15 + "".join(f"{b:>16s}" for b in o["band"]))
+    for v, sat in zip(o["var"], o["tablo"]):
+        print("  " + f"{v:15s}" + "".join(f"{(str(z['tut']) + '/' + str(z['n']) + ' ' + (f'{z[chr(114)+chr(111)+chr(105)]:+d}%' if z['roi'] is not None else '')) if z['n'] else '-':>16s}" for z in sat))
+    print("-- son sonuçlanan sinyaller")
+    for x in o["son"][:20]:
+        print(f"  {x['t']} {x['mac'][:28]:28s} {x['dk']}' {x['skor']} sinyal {x['sinyal']} -> son {x['son']} | " + " ".join(f"{z['c']}@{z['o']}{'✓' if z['w'] else '✗'}" for z in x["v"] if z))
+    return                                   # 28.11: sanal kupon kapalı, sadece liste + rapor
     K = c.execute("SELECT t, mac, dk, g1, g2, sinyal, sinyal_oran, pin_adil, r, tur, bahis, oran, tutar, h, a, kaz, o_adil, o_r FROM kupon ORDER BY t").fetchall()
     for tur_ in ("Ü-2 + MS", "Ü-3"):
         L = [k for k in K if (k[9] == "Ü-3") == (tur_ == "Ü-3")]
