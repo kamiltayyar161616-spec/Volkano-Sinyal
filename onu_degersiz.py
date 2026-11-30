@@ -5,6 +5,8 @@ import os, re, statistics, sys, time
 from datetime import datetime, timedelta, timezone
 SAAT = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
 ESIK = float(sys.argv[2]) if len(sys.argv) > 2 else 0.50
+DEGERLI = ESIK >= 1.0          # 30.11: eşik ≥ 1 -> DEĞERLİ mod (r ≥ eşik)
+gec = (lambda r: r >= ESIK) if DEGERLI else (lambda r: r <= ESIK)
 os.chdir("/root/iddaa-bot"); sys.path.insert(0, "/root/iddaa-bot")
 sys.argv = [sys.argv[0], str(SAAT)]
 import mac_onu as M
@@ -152,7 +154,7 @@ for d, e in sorted(E, key=lambda z: z[0]):
                 r = odd * p
                 row = (r, d, f"{e.get('hn')} - {e.get('an')}", YENI_AD[st], o.get("n"), m.get("sov"), odd, 1 / p, "MS")
                 TUM.append(row)
-                if r <= ESIK:
+                if gec(r):
                     OUT.append(row)
             continue
         if not mp and m.get("s") == 1:
@@ -171,16 +173,16 @@ for d, e in sorted(E, key=lambda z: z[0]):
             r = odd * p
             row = (r, d, f"{e.get('hn')} - {e.get('an')}", ad, o.get("n"), m.get("sov"), odd, 1 / p, zaman)
             TUM.append(row)
-            if r <= ESIK:
+            if gec(r):
                 OUT.append(row)
     time.sleep(0.2)
-OUT.sort()
+OUT.sort(reverse=DEGERLI)
 print(f"eşleşen {esl} · 7M'de oranı olmayan {verisiz}\n")
-print(f"MAÇ ÖNÜ r ≤ {ESIK} · {len(OUT)} oran (r = iddaa × adil ihtimal; normal ~0.85-0.90; İY/2Y yaklaşık)")
+print(f"MAÇ ÖNÜ r {'≥' if DEGERLI else '≤'} {ESIK} · {len(OUT)} oran (r = iddaa × adil ihtimal; normal ~0.85-0.90; İY/2Y yaklaşık)")
 for r, d, mac, ad, n, sov, odd, adil, zaman in OUT:
     print(f"  r {r:.2f} · {datetime.fromtimestamp(d, TR):%H:%M} {mac[:40]:40s} · {ad} {n}{' ' + str(sov) if sov is not None else ''} · iddaa {odd} · adil {adil:.2f}")
-print(f"\nEN UCUZ 25 (eşikten bağımsız, {len(TUM)} seçenek tarandı):")
-for r, d, mac, ad, n, sov, odd, adil, zaman in sorted(TUM)[:25]:
+print(f"\nEN {'DEĞERLİ' if DEGERLI else 'UCUZ'} 25 (eşikten bağımsız, {len(TUM)} seçenek tarandı):")
+for r, d, mac, ad, n, sov, odd, adil, zaman in sorted(TUM, reverse=DEGERLI)[:25]:
     print(f"  r {r:.2f} · {datetime.fromtimestamp(d, TR):%d.%m %H:%M} {mac[:40]:40s} · {ad} {n}{' ' + str(sov) if sov is not None else ''} · iddaa {odd} · adil {adil:.2f}")
 print(f"\nKAPSANMAYAN iddaa PAZARLARI ({len(YOK)} tür) — eklemek için:")
 for st, (n, alan, sec) in sorted(YOK.items(), key=lambda z: -z[1][0]):
