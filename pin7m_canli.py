@@ -1,0 +1,148 @@
+"""Pinnacle CANLI oranı 7M'den (ücretsiz, sınırsız) — PinnWire yerine (01.12.2026: PinnWire demo anahtarı günde ~45 istek, 429 veriyordu).
+Kaynak: odds.7m.com.cn/DataByLive2/{mid}_hda.js (1X2) ve _ou.js (Alt/Üst ana çizgi), şirket 'Pinnacle Sports'.
+Sadece 2. yarıdaki maçlar (7M durum 3) okunur — Bingo 75+ düşüş takibi için yeterli.
+Alt/Üst: 7M tek ana çizgi verir; gol beklentisi (λ) ondan çözülür ve skor+0.5 / skor+1.5 çizgileri için ADİL (marjsız) oran üretilir.
+Arayüz pinnwire_canli ile aynı: canli(gerek) -> {mid: {ev, dep, lig, skor, ms, au, t}}, rapor()."""
+import os, re, sqlite3, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+KOK = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, KOK)
+SXL = "https://js-live.7mdt.com/datafile/sxl.js"
+AD = "https://data.7mdt.com/goaldata/en/{}.js"
+HDA = "https://odds.7m.com.cn/DataByLive2/{}_hda.js?f={}"
+OU = "https://odds.7m.com.cn/DataByLive2/{}_ou.js?f={}"
+GMT8 = timezone(timedelta(hours=8))
+ARALIK = 20            # aynı maçın oranını en fazla 20 sn'de bir oku
+TAZE = 600             # Pinnacle kaydı en fazla 10 dk eski olabilir
+S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "Referer": "https://www.7msport.com/"})
+_d = {"at": None, "hata": None, "istek_gun": None, "istek": 0, "kota": "sınırsız", "anahtar": "7M (ücretsiz)", "sport": "futbol",
+      "mac": 0, "ornek": None, "E": {}, "son": {}}
+_ad = {}
+
+
+def _t8(x):
+    try:
+        y, mo, d, h, mi, se = (int(v) for v in str(x).split(","))
+        return datetime(y, mo, d, h, mi, se, tzinfo=GMT8).timestamp()
+    except Exception:
+        return None
+
+
+def _get(u):
+    _d["istek"] += 1
+    return S.get(u, timeout=12).text
+
+
+def _program():
+    b = _get(SXL)
+    out = {}
+    for mid, arr in re.findall(r"sDt2\[(\d+)\]=\[([^\]]*)\]", b):
+        f = [a if a else n for a, n in re.findall(r"'([^']*)'|(-?\d+(?:\.\d+)?)", arr)]
+        try:
+            if len(f) >= 9 and int(f[0]) == 3:
+                out[int(mid)] = (int(f[1]), int(f[2]))
+        except ValueError:
+            continue
+    return out
+
+
+def _adlar(mid):
+    if mid in _ad:
+        return _ad[mid]
+    try:
+        b = _get(AD.format(mid))
+    except Exception:
+        return None
+    g = lambda k: (re.search(rf"{k}\s*=\s*'((?:[^'\\]|\\.)*)'", b) or [None, ""])[1].replace("\\'", "'")
+    r = (g("d_ta"), g("d_tb"), g("d_mn"))
+    if r[0] and r[1]:
+        _ad[mid] = r
+        return r
+    return None
+
+
+def _son(url, mid, alanlar):
+    """Pinnacle bloğunun skorlu (canlı) EN SON kaydı: (t, p1, p2, p3, g1, g2)"""
+    b = _get(url.format(mid, int(time.time() * 1000)))
+    for blk in re.split(r"p\['\d+'\]\s*=\s*", b)[1:]:
+        if "'name':'Pinnacle Sports'" not in blk[:120]:
+            continue
+        best = None
+        for e in re.findall(r"\{([^{}]*'dt':[^{}]*)\}", blk):
+            g = dict(re.findall(r"'(\w+)':'([^']*)'", e)); sk = re.findall(r"\d+", g.get("score", ""))
+            t = _t8(g.get("dt"))
+            try:
+                p = tuple(float(g[k]) for k in alanlar)
+            except (KeyError, ValueError):
+                continue
+            if t and len(sk) >= 2 and (best is None or t > best[0]):
+                best = (t, *p, int(sk[0]), int(sk[1]))
+        return best
+    return None
+
+
+def _mac(mid, skor):
+    import pin_canli as PC
+    a = _adlar(mid)
+    if not a:
+        return None
+    ms, au = {}, {}
+    h = _son(HDA, mid, ("p1", "p2", "p3"))
+    if h and (h[4], h[5]) == skor and time.time() - h[0] <= TAZE and min(h[1:4]) > 1:
+        ms = {"1": h[1], "X": h[2], "2": h[3]}
+    o = _son(OU, mid, ("p3", "p1", "p2"))           # p3 çizgi, p1 üst, p2 alt
+    if o and (o[4], o[5]) == skor and time.time() - o[0] <= TAZE:
+        gol = sum(skor)
+        try:
+            lam = PC._lam(o[1], gol, o[2], o[3])
+            for cz in (gol + 0.5, gol + 1.5, gol + 2.5):
+                pu = 1 / PC._ust_adil(cz, gol, lam)
+                if 0.01 < pu < 0.99:
+                    au[cz] = {"ust": round(1 / pu, 3), "alt": round(1 / (1 - pu), 3)}
+        except Exception:
+            pass
+    if not ms and not au:
+        return None
+    return {"ev": a[0], "dep": a[1], "lig": a[2], "skor": skor, "ms": ms, "au": au, "t": time.time()}
+
+
+def canli(gerek=True, aralik=None):
+    bugun = datetime.now(timezone.utc).date().isoformat()
+    if _d["istek_gun"] != bugun:
+        _d.update(istek_gun=bugun, istek=0)
+    if gerek:
+        try:
+            P = _program()
+            yap = [(mid, sk) for mid, sk in P.items() if time.time() - _d["son"].get(mid, 0) >= ARALIK]
+            for mid, _ in yap:
+                _d["son"][mid] = time.time()
+            with ThreadPoolExecutor(8) as ex:
+                for (mid, sk), r in zip(yap, ex.map(lambda z: _mac(*z), yap)):
+                    if r:
+                        _d["E"][mid] = r
+                    elif mid in _d["E"] and _d["E"][mid]["skor"] != sk:
+                        del _d["E"][mid]                     # skor değişti, oran henüz yok
+            for k in [k for k in _d["E"] if k not in P]:
+                del _d["E"][k]                               # 2. yarıda değil / bitti
+            _d.update(at=time.time(), hata=None)
+            _d["ornek"] = _d["ornek"] or (str(next(iter(_d["E"].values())))[:300] if _d["E"] else None)
+        except Exception as e:
+            _d["hata"] = f"{type(e).__name__}: {str(e)[:150]}"
+    _d["mac"] = len(_d["E"])
+    return dict(_d["E"])
+
+
+def rapor():
+    return {k: _d[k] for k in ("at", "hata", "istek_gun", "istek", "kota", "anahtar", "sport", "mac", "ornek")}
+
+
+if __name__ == "__main__":
+    t0 = time.time()
+    E = canli(True)
+    print(f"2. yarıdaki maç (Pinnacle oranlı): {len(E)} · {time.time() - t0:.1f} sn · istek {_d['istek']}" + (f" · HATA {_d['hata']}" if _d["hata"] else ""))
+    for mid, x in list(E.items())[:15]:
+        print(f"  {mid} {x['ev']} - {x['dep']} [{x['lig']}] {x['skor']} · MS {x['ms']} · A/Ü {x['au']}")

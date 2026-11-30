@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 import istat_ajan as IS
 import pinnacle_canli as PC
-import pinnwire_canli as PW
+import pin7m_canli as PW            # 01.12.2026: PinnWire demo kotası (429) yerine 7M Pinnacle — ücretsiz, sınırsız (eski: pinnwire_canli)
 
 TR = ZoneInfo("Europe/Istanbul")
 KLASOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "bingo")
@@ -1373,7 +1373,7 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                 continue
             h = _xgec.setdefault((tab, x["I"], sec), [])
             h.append((t, o))
-            while h and t - h[0][0] > (900 if tab == "psinyal" else GEC_PENCERE):   # Pinnacle 2–4 dk'da bir güncellenir
+            while h and t - h[0][0] > (300 if tab == "psinyal" else GEC_PENCERE):   # 7M Pinnacle ~20 sn'de bir okunur, pencere 5 dk
                 h.pop(0)
             if x["dk"] < GEC_DK or not 1.10 <= o <= 15:
                 continue
