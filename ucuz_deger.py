@@ -33,19 +33,20 @@ def main():
         print("sonuçlandırma hatası:", ex)
     M, nM = marj()
     TEK = {}
-    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a in c.execute(
-            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a FROM iz WHERE h IS NOT NULL AND r IS NOT NULL ORDER BY t"):
+    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, tor in c.execute(
+            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, ters_oran FROM iz WHERE h IS NOT NULL AND r IS NOT NULL ORDER BY t"):
         yon = sinyal.split()[0]
         k = (iid, g1, g2, yon)
         if k not in TEK or r < TEK[k]["r"]:
             top = h + a
             w = top > cz if yon == "Üst" else top < cz
-            ters_o = 1 / (M - 1 / oran) if M - 1 / oran > 0.02 else None
-            TEK[k] = dict(t=t, dk=dk, yon=yon, o=oran, r=r, w=w, to=ters_o)
+            ters_o = tor or (1 / (M - 1 / oran) if M - 1 / oran > 0.02 else None)
+            TEK[k] = dict(t=t, dk=dk, yon=yon, o=oran, r=r, w=w, to=ters_o, gercek=bool(tor))
     S = list(TEK.values())
     if not S:
         return print("sonuçlanmış sinyal yok")
     print(f"SİNYAL (maç+skor+yön başına en ucuz): {len(S)} · Üst {sum(e['yon'] == 'Üst' for e in S)} · Alt {sum(e['yon'] == 'Alt' for e in S)}")
+    print(f"gerçek ters oranı kayıtlı sinyal: {sum(e['gercek'] for e in S)} (kalanı tahmin)")
     print(f"iddaa A/Ü marjı M = {M:.3f}" + (f" ({nM} canlı çizgiden)" if nM else " (varsayılan)") + " · ters oran tahmini = 1/(M − 1/oran)")
 
     def satir(L):

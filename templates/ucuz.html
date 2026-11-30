@@ -7,6 +7,10 @@
 <style>
   .uc-card{ margin:0 16px 10px; padding:12px 14px; border-radius:12px; background:linear-gradient(165deg,var(--navy-soft),var(--navy)); border:1px solid var(--navy-line); }
   .uc-card.hot{ border-color:var(--amber); }
+  .uc-e{ margin-top:8px; padding:6px 10px; border-radius:8px; font-weight:700; font-size:14px; }
+  .uc-e.ters{ background:rgba(46,204,113,.15); color:#2ecc71; }
+  .uc-e.duz{ background:rgba(52,152,219,.15); color:#5dade2; }
+  .uc-e.no{ background:rgba(231,76,60,.12); color:#e74c3c; }
   .uc-t{ font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:13.5px; }
   .uc-m{ color:var(--chalk-faint); font-size:10px; margin-top:3px; }
   .uc-s{ font-size:14px; margin-top:6px; } .uc-s b{ color:var(--amber-bright); }
@@ -37,6 +41,7 @@
 <div class="uc-card hot"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>
 <div class="uc-m">{{ x.dk }}' · skor {{ x.skor }}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 <div class="uc-s"><b>{{ x.sinyal }}</b> · iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ x.r }}</div>
+{% if x.etiket and x.etiket[0] %}<div class="uc-e {{ x.etiket[1] }}">{{ x.etiket[0] }}</div>{% endif %}
 {% if x.cizgiler %}<div class="uc-cz">{% for z in x.cizgiler %}<span>{{ z.c }} · Ü {{ z.ust or '–' }} / A {{ z.alt or '–' }}</span>{% endfor %}</div>{% endif %}</div>
 {% else %}<div class="uc-card uc-m">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
 

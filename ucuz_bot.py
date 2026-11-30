@@ -39,7 +39,7 @@ def db():
                  o_adil REAL, o_r REAL)""")
     c.execute("""CREATE TABLE IF NOT EXISTS iz (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, cz REAL, oran REAL, adil REAL, r REAL, cizgiler TEXT, h INTEGER, a INTEGER)""")
-    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER"):
+    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER", "ters_oran REAL"):
         try:
             c.execute(f"ALTER TABLE iz ADD COLUMN {k}")
         except sqlite3.OperationalError:
@@ -234,15 +234,34 @@ def esles(e):
         return ESL[e["i"]]
     xs = e.get("d")
     xs = float(xs) / (1000 if xs and float(xs) > 1e12 else 1) if xs else None
-    ok = lambda c: not xs or not c["ko"] or abs(c["ko"].timestamp() - xs) <= 1800
-    bul = [i for i, c in PROG["canli"].items() if ok(c) and b.benzer(c["ta"], e.get("hn")) and b.benzer(c["tb"], e.get("an"))]
+    ok = lambda c: not xs or not c["ko"] or -1800 <= c["ko"].timestamp() - xs <= 4500
+    bul = [i for i, c in PROG["canli"].items() if b.benzer(c["ta"], e.get("hn")) and b.benzer(c["tb"], e.get("an"))]
+    if len(bul) > 1:
+        bul = [i for i in bul if ok(PROG["canli"][i])]
     if not bul and xs:
-        bul = [i for i, c in PROG["canli"].items() if c["ko"] and abs(c["ko"].timestamp() - xs) <= 1800 and (
+        bul = [i for i, c in PROG["canli"].items() if ok(c) and (
             (b.benzer(c["ta"], e.get("hn")) and b._gevsek(c["tb"], e.get("an"))) or (b.benzer(c["tb"], e.get("an")) and b._gevsek(c["ta"], e.get("hn"))))]
     if len(bul) == 1:
         ESL[e["i"]] = bul[0]
         return bul[0]
     return None
+
+
+def etiket(yon, r, dk, L, to):
+    """30.11 hafta sonu verisi (ucuz_deger.py): bant -> ne oynanır. (etiket, sınıf)"""
+    ters = f"Alt {L:g}" if yon == "Üst" else f"Üst {L:g}"
+    o = f" @{to}" if to else ""
+    if yon == "Üst" and dk >= 70:
+        return ("OYNAMA (70'+ Üst)", "no")
+    if yon == "Üst" and 0.30 <= r < 0.35:
+        return (f"★ TERS: {ters}{o}  (13/14)", "ters")
+    if yon == "Üst" and 0.10 <= r < 0.25:
+        return (f"TERS: {ters}{o}  (%70-83)", "ters")
+    if yon == "Alt":
+        return (f"TERS: {ters}{o}  (15/27)", "ters")
+    if yon == "Üst" and r >= 0.40 and dk < 30:
+        return (f"DÜZ: Üst {L:g}  (10/14)", "duz")
+    return ("", "")
 
 
 def tur(c):
@@ -316,16 +335,18 @@ def tur(c):
                 if r > ESIK:
                     continue
                 sinyal = f"{nn} {L:g}"
+                to = a_ if nn == "Üst" else u
                 try:
-                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi, ters_oran) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (f"{e['i']}|{sinyal}|{g1}-{g2}", now, e["i"], mac, dk, g1, g2, sinyal, L, od, round(1 / p, 2), round(r, 3),
-                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi))
+                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi, to))
                     yeni += 1
                     log(f"SİNYAL {mac} | {dk:.0f}' {g1}-{g2}{' 🟥' if kirmizi else ''} | {sinyal} iddaa {od} · adil {1 / p:.2f} · değer {r:.2f}")
                 except sqlite3.IntegrityError:
                     pass
                 _liste[f"{e['i']}|{sinyal}"] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
-                                                "adil": round(1 / p, 2), "r": round(r, 3), "kirmizi": kirmizi, "cizgiler": cizgiler}
+                                                "adil": round(1 / p, 2), "r": round(r, 3), "kirmizi": kirmizi, "cizgiler": cizgiler,
+                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to)}
         time.sleep(0.15)
     c.commit()
     try:
@@ -522,6 +543,21 @@ def rapor():
     print(f"-- gözlem (oynanmayan sinyal): {G[0]} · oynanacak oran kapalı/yok {G[1] or 0}")
 
 
+def eslesme():
+    """iddaa canlı futbol <-> 7M eşleşme teşhisi"""
+    b = B(); program()
+    I = [x for x in b.s.get(b.EVENTS, timeout=15).json().get("data", {}).get("events", []) if x.get("il")]
+    E = [(e, esles(e)) for e in I]
+    print(f"iddaa canlı {len(I)} · 7M canlı {len(PROG['canli'])} · eşleşen {sum(1 for _, m in E if m)}")
+    for e, m in E[:400]:
+        if m:
+            continue
+        xs = e.get("d"); xs = float(xs) / (1000 if xs and float(xs) > 1e12 else 1) if xs else None
+        ad_ = [(i, c) for i, c in PROG["canli"].items() if b._gevsek(c["ta"], e.get("hn")) or b._gevsek(c["tb"], e.get("an"))]
+        ad_ = "; ".join(f"{c['ta']} - {c['tb']} (ko fark {int((c['ko'].timestamp() - xs) / 60) if c['ko'] and xs else '?'} dk)" for i, c in ad_[:3])
+        print(f"  ✗ {e.get('hn')} - {e.get('an')}  ->  {ad_ or 'aday yok'}")
+
+
 def analiz():
     """Biriken değersiz Alt/Üst sinyallerinin taraması. Maç+skor+yön başına TEK sinyal (o skorda ucuz görülen en uzak çizgi).
     Bahisler (sinyal anındaki iddaa oranı ≥ 1.25, 1 birim): Üst sinyalinde sinyal çizgisi / L-1 / L-2 / L-3 / skor+1 gol; Alt sinyalinde sinyal çizgisi.
@@ -612,4 +648,4 @@ def tum_yaz():
 
 if __name__ == "__main__":
     ne = (sys.argv[1:] or ["rapor"])[0]
-    calis() if ne == "calis" else tum_yaz() if ne == "tum" else analiz() if ne == "analiz" else rapor()
+    calis() if ne == "calis" else tum_yaz() if ne == "tum" else analiz() if ne == "analiz" else eslesme() if ne == "eslesme" else rapor()
