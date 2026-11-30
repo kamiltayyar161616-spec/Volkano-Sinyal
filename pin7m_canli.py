@@ -86,6 +86,15 @@ def _son(url, mid, alanlar):
 
 
 def _mac(mid, skor):
+    try:
+        return _mac_(mid, skor)
+    except Exception as e:                           # tek maçın zaman aşımı turu bozmasın
+        _d["mac_hata"] = _d.get("mac_hata", 0) + 1
+        _d["son_hata"] = f"{type(e).__name__}"
+        return None
+
+
+def _mac_(mid, skor):
     import pin_canli as PC
     a = _adlar(mid)
     if not a:
@@ -117,6 +126,7 @@ def canli(gerek=True, aralik=None):
     if gerek:
         try:
             P = _program()
+            _d["n2"] = len(P)
             yap = [(mid, sk) for mid, sk in P.items() if time.time() - _d["son"].get(mid, 0) >= ARALIK]
             for mid, _ in yap:
                 _d["son"][mid] = time.time()
@@ -143,6 +153,6 @@ def rapor():
 if __name__ == "__main__":
     t0 = time.time()
     E = canli(True)
-    print(f"2. yarıdaki maç (Pinnacle oranlı): {len(E)} · {time.time() - t0:.1f} sn · istek {_d['istek']}" + (f" · HATA {_d['hata']}" if _d["hata"] else ""))
+    print(f"2. yarıda 7M maç {_d.get('n2', '?')} · Pinnacle oranlı {len(E)} · {time.time() - t0:.1f} sn · istek {_d['istek']} · zaman aşımı/hata {_d.get('mac_hata', 0)}" + (f" · HATA {_d['hata']}" if _d["hata"] else ""))
     for mid, x in list(E.items())[:15]:
         print(f"  {mid} {x['ev']} - {x['dep']} [{x['lig']}] {x['skor']} · MS {x['ms']} · A/Ü {x['au']}")
