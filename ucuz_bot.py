@@ -548,7 +548,15 @@ def eslesme():
     b = B(); program()
     I = [x for x in b.s.get(b.EVENTS, timeout=15).json().get("data", {}).get("events", []) if x.get("il")]
     E = [(e, esles(e)) for e in I]
-    print(f"iddaa canlı {len(I)} · 7M canlı {len(PROG['canli'])} · eşleşen {sum(1 for _, m in E if m)}")
+    es = {m for _, m in E if m}
+    print(f"iddaa 'il' listesi {len(I)} (başlamamışlar dahil) · 7M canlı {len(PROG['canli'])} · eşleşen {len(es)}")
+    print("\n7M'de CANLI ama iddaa'da bulunamayanlar:")
+    for i, c in PROG["canli"].items():
+        if i in es:
+            continue
+        ad_ = [e for e in I if b._gevsek(c["ta"], e.get("hn")) or b._gevsek(c["tb"], e.get("an"))]
+        print(f"  ✗ {c['ta']} - {c['tb']} [{c['lig']}]  ->  " + ("; ".join(f"{e.get('hn')} - {e.get('an')}" for e in ad_[:3]) or "iddaa'da aday yok"))
+    return
     for e, m in E[:400]:
         if m:
             continue
