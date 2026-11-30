@@ -17,6 +17,8 @@
   .uc-btn{ display:block; margin-top:10px; padding:10px; border-radius:10px; background:#ff8c1a; color:#111 !important; font-weight:800; text-align:center; text-decoration:none; font-size:15px; }
   .uc-btn.sm{ display:inline-block; padding:6px 14px; font-size:13px; background:var(--amber,#f0b429); }
   .uc-lig{ font-size:11px; color:var(--amber,#f0b429); margin-top:2px; letter-spacing:.02em; }
+  .uc-ates{ margin:8px 0 4px; padding:8px 10px; border-radius:8px; border:1px solid #ff8c1a; background:rgba(255,140,26,.10); color:#ffb347; font-size:12px; }
+  .uc-ates b{ color:#fff; }
   .uc-e{ margin-top:8px; padding:6px 10px; border-radius:8px; font-weight:700; font-size:14px; }
   .uc-e.ters{ background:rgba(46,204,113,.15); color:#2ecc71; }
   .uc-e.duz{ background:rgba(52,152,219,.15); color:#5dade2; }
@@ -49,7 +51,7 @@
 {% if d.coklu %}<div class="uc-h">🔥 AYNI ANDA 3+ SİNYAL ({{ d.coklu|length }})</div>
 {% for x in d.coklu %}
 <div class="uc-card fire"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
-<div class="uc-m">{{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
+<div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 <div class="uc-play">
   <div class="pk"><span>ORTA ÇİZGİ</span><b>Üst {{ x.orta }}</b><i>@{{ x.orta_oran }}</i></div>
   <div class="pk"><span>SKOR +1 GOL</span><b>Üst {{ x.p1 }}</b><i>@{{ x.p1_oran or '–' }}</i></div>
@@ -77,6 +79,8 @@
 {% for g in d.ozet.tum %}<div class="uc-it">
 <div class="t">{{ g.mac|replace("\\'", "'") }}</div>{% if g.lig %}<div class="uc-lig">{{ g.lig }}</div>{% endif %}
 <div class="m"><span>skor {{ g.skor }}</span> · <span>{{ g.s|length }} sinyal</span> · <span>aynı anda {{ g.ayni_an_max }}</span> · <span>son {{ g.son or 'bekliyor' }}</span></div>
+{% if g.ates %}<div class="uc-ates">🔥 {{ g.ates.n }} SİNYAL · {{ g.ates.saat }} · {{ g.ates.dk }}' → orta çizgi <b>MS Üst {{ g.ates.orta }} @{{ g.ates.oran }}</b>{% if g.ates.tut %} <span class="ok">✓</span>{% elif g.ates.tut == false %} <span class="no">✗</span>{% endif %}
+{% if not g.son %}<a class="uc-btn sm" href="{{ g.link }}" target="_blank" rel="noopener">▶ OYNA: MS Üst {{ g.ates.orta }}</a>{% endif %}</div>{% endif %}
 {% for x in g.s %}<div class="sig"><span style="white-space:nowrap">{{ x.t[6:] }} · {{ x.dk }}'</span> · <b>{{ x.sinyal }}</b> @{{ x.oran }} · adil {{ x.adil }} · değer {{ '%.2f'|format(x.r) }}{% if x.tut %} <span class="ok">✓</span>{% elif x.tut == false %} <span class="no">✗</span>{% endif %}{% if x.gol %} · <span style="white-space:nowrap">{{ x.gol }}</span>{% endif %}</div>{% endfor %}
 </div>{% endfor %}
 

@@ -138,7 +138,7 @@ def liste_yaz():
     now = time.time()
     for k in [k for k, v in _liste.items() if now - v["t"] > 180]:
         del _liste[k]
-    for k in [k for k, v in _coklu.items() if now - v["t"] > 180]:
+    for k in [k for k, v in _coklu.items() if now - v["t"] > 1200]:
         del _coklu[k]
     tmp = LISTE + ".tmp"
     json.dump({"at": int(now), "liste": sorted(_liste.values(), key=lambda v: v["r"]),
@@ -311,6 +311,8 @@ def tur(c):
             kirmizi = int((sc.get("ht") or {}).get("rc") or 0) + int((sc.get("at") or {}).get("rc") or 0)
         except Exception:
             continue
+        if e["i"] in _coklu and _coklu[e["i"]]["skor"] != f"{g1}-{g2}":
+            del _coklu[e["i"]]                                   # skor değişti: 3+ kartı kalkar
         son = c.execute("SELECT g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (e["i"],)).fetchone()
         if son != (g1, g2):
             c.execute("INSERT INTO skor VALUES (?,?,?,?)", (e["i"], now, g1, g2))
@@ -375,11 +377,14 @@ def tur(c):
             oc = ust_bu[(len(ust_bu) - 1) // 2]
             p1 = (CZ.get(g + 0.5) or (None, None))[0]
             yeni_mi = e["i"] not in _coklu or _coklu[e["i"]]["skor"] != f"{g1}-{g2}"
+            ilk = now if yeni_mi else _coklu[e["i"]].get("ilk", now)
+            ilk_dk = int(dk) if yeni_mi else _coklu[e["i"]].get("ilk_dk", int(dk))
             _coklu[e["i"]] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "n": len(ust_bu), "kirmizi": kirmizi,
                               "cizgiler": [{"c": L, "o": o_, "r": rr} for L, o_, rr in ust_bu],
                               "orta": oc[0], "orta_oran": oc[1], "p1": g + 0.5, "p1_oran": p1,
                               "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
-                              "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2, "lig": lig}
+                              "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2, "lig": lig,
+                              "ilk": ilk, "ilk_dk": ilk_dk, "ilk_saat": datetime.fromtimestamp(ilk, TR).strftime("%H:%M")}
             if yeni_mi:
                 log(f"🔥 {len(ust_bu)} SİNYAL {mac} | {dk:.0f}' {g1}-{g2} | orta Üst {oc[0]:g} @{oc[1]} · skor+1 Üst {g + 0.5:g} @{p1}")
         time.sleep(0.15)
@@ -526,7 +531,7 @@ def tum(c):
     LIG = {i: l for i, l in c.execute("SELECT iid, MAX(lig) FROM iz GROUP BY iid")}
     for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn in c.execute(
             "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn FROM iz ORDER BY t"):
-        G.setdefault((iid, g1, g2), {"mac": mac, "lig": LIG.get(iid) or "", "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
+        G.setdefault((iid, g1, g2), {"mac": mac, "lig": LIG.get(iid) or "", "iid": iid, "link": IDLINK.format(iid), "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
             {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r,
              "gol": (None if gsn is None else "gol yok" if gsn < 0 else f"gol +{gsn} sn"),
              "tut": (h + a > cz) if h is not None and cz is not None and sinyal.startswith("Üst") else
@@ -537,6 +542,12 @@ def tum(c):
         for x in g["s"]:
             anlar.setdefault(x["ts"] // 60, []).append(x)
         g["ayni_an_max"] = max(len(v) for v in anlar.values())
+        en = max(anlar.values(), key=len)
+        us = sorted((x for x in en if x["sinyal"].startswith("Üst")), key=lambda x: x["cz"])
+        if len(us) >= 3:
+            oc = us[(len(us) - 1) // 2]
+            g["ates"] = {"orta": oc["cz"], "oran": oc["oran"], "dk": oc["dk"], "saat": oc["t"][9:14], "n": len(us),
+                         "tut": oc["tut"]}
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
         out.append(g)
     out.sort(key=lambda g: (g["son"] is not None, -g["s"][0]["ts"]))     # 30.11: bekleyenler üstte, sonuçlananlar altta
