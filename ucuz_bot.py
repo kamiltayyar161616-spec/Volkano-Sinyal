@@ -522,6 +522,83 @@ def rapor():
     print(f"-- gözlem (oynanmayan sinyal): {G[0]} · oynanacak oran kapalı/yok {G[1] or 0}")
 
 
+def analiz():
+    """Biriken değersiz Alt/Üst sinyallerinin taraması. Maç+skor+yön başına TEK sinyal (o skorda ucuz görülen en uzak çizgi).
+    Bahisler (sinyal anındaki iddaa oranı ≥ 1.25, 1 birim): Üst sinyalinde sinyal çizgisi / L-1 / L-2 / L-3 / skor+1 gol; Alt sinyalinde sinyal çizgisi.
+    Kırılımlar: dakika, değer bandı, gereken gol, skor durumu, bahis oranı bandı — tek tek ve ikili."""
+    import itertools
+    from collections import defaultdict
+    c = db()
+    try:
+        ozet(c)
+    except Exception as ex:
+        print("sonuçlandırma hatası:", ex)
+    TEK = {}
+    for row in c.execute("SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, r, cizgiler, h, a FROM iz WHERE h IS NOT NULL ORDER BY t"):
+        t, iid, mac, dk, g1, g2, sinyal, cz, oran, r, cj, h, a = row
+        yon = sinyal.split()[0]
+        k = (iid, g1, g2, yon)
+        if k not in TEK or (cz > TEK[k][7] if yon == "Üst" else cz < TEK[k][7]):
+            TEK[k] = row
+    B = []
+    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, r, cj, h, a in TEK.values():
+        yon = sinyal.split()[0]; g = g1 + g2; top = h + a
+        Cz = {float(k): v for k, v in json.loads(cj or "{}").items() if v}
+        f0 = {"dk": "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-70'" if dk < 70 else "70'+",
+              "değer": "d<0.20" if r < 0.2 else "d0.20-0.30" if r < 0.3 else "d0.30-0.40" if r < 0.4 else "d0.40-0.50",
+              "sinyal gol": f"sinyal +{min(round(cz + 0.5 - g), 4)}{'+' if round(cz + 0.5 - g) >= 4 else ''} gol",
+              "skor": "0-0" if g == 0 else "berabere" if g1 == g2 else "1 fark" if abs(g1 - g2) == 1 else "2+ fark"}
+        if yon == "Alt":
+            if oran >= MIN_ORAN:
+                B.append(dict(f0, bahis="Alt sinyal çizgisi", o=oran, w=top < cz, t=t))
+            continue
+        for ad_, L in (("Üst sinyal çizgisi", cz), ("Üst L-1", cz - 1), ("Üst L-2", cz - 2), ("Üst L-3", cz - 3), ("skor +1 gol", g + 0.5)):
+            o = oran if L == cz else Cz.get(L)
+            if L <= g or not o or o < MIN_ORAN:
+                continue
+            B.append(dict(f0, bahis=ad_, o=o, w=top > L, t=t,
+                          oran="o<1.5" if o < 1.5 else "o1.5-2" if o < 2 else "o2-3" if o < 3 else "o3-5" if o < 5 else "o5+"))
+    if not B:
+        return print("sonuçlanmış sinyal yok")
+    T = sorted(e["t"] for e in B); kes = T[len(T) // 2]
+    print(f"SONUÇLANMIŞ SİNYAL (maç+skor+yön başına tek): {len(TEK)} · bahis satırı {len(B)} · ilk yarı / ikinci yarı (zaman) ayrımı: {datetime.fromtimestamp(kes, TR):%d.%m %H:%M}")
+    st = lambda L: (len(L), sum(e["w"] for e in L), sum((e["o"] - 1) if e["w"] else -1 for e in L))
+    fm = lambda z: f"{z[1]:3d}/{z[0]:<3d} ROI {100 * z[2] / z[0]:+6.1f}%" if z[0] else "   -"
+    print("\n== BAHİS TÜRÜ (hepsi)")
+    for bh in sorted({e["bahis"] for e in B}):
+        L = [e for e in B if e["bahis"] == bh]
+        print(f"  {bh:20s} {fm(st(L))}   (ort oran {sum(e['o'] for e in L) / len(L):.2f})")
+    print("\n== BAHİS × TEK ÖZELLİK (en az 5)")
+    for bh in sorted({e["bahis"] for e in B}):
+        for ozk in ("dk", "değer", "sinyal gol", "skor", "oran"):
+            for v in sorted({e.get(ozk) for e in B if e["bahis"] == bh and e.get(ozk)}):
+                L = [e for e in B if e["bahis"] == bh and e.get(ozk) == v]
+                if len(L) >= 5:
+                    z = st(L)
+                    print(f"  {bh:20s} {v:16s} {fm(z)}" + ("  ◀" if z[2] > 0 else ""))
+    print("\n== KAZANDIRAN İKİLİLER (bahis × 2 özellik, en az 6, iki zaman yarısında da +)")
+    R = []
+    for bh in sorted({e["bahis"] for e in B}):
+        E = [e for e in B if e["bahis"] == bh]
+        for k1, k2 in itertools.combinations(("dk", "değer", "sinyal gol", "skor", "oran"), 2):
+            G = defaultdict(list)
+            for e in E:
+                if e.get(k1) and e.get(k2):
+                    G[(e[k1], e[k2])].append(e)
+            for key, L in G.items():
+                if len(L) < 6:
+                    continue
+                a_ = [e for e in L if e["t"] < kes]; b_ = [e for e in L if e["t"] >= kes]
+                za, zb, z = st(a_), st(b_), st(L)
+                if z[2] > 0 and za[0] and zb[0] and za[2] > 0 and zb[2] > 0:
+                    R.append((z[2] / z[0], bh, key, z, za, zb))
+    R.sort(key=lambda x: -x[0])
+    for roi, bh, key, z, za, zb in R[:30]:
+        print(f"  {bh:20s} {key[0]:14s} {key[1]:16s} {fm(z)} | 1.yarı {fm(za)} | 2.yarı {fm(zb)}")
+    if not R:
+        print("  (yok)")
+
+
 def tum_yaz():
     c = db()
     G = tum(c)
@@ -535,4 +612,4 @@ def tum_yaz():
 
 if __name__ == "__main__":
     ne = (sys.argv[1:] or ["rapor"])[0]
-    calis() if ne == "calis" else tum_yaz() if ne == "tum" else rapor()
+    calis() if ne == "calis" else tum_yaz() if ne == "tum" else analiz() if ne == "analiz" else rapor()
