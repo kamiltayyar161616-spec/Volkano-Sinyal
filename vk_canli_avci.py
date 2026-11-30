@@ -44,6 +44,8 @@ def db():
                  idd REAL, pin_adil REAL, vk REAL, r REAL, hazir INTEGER, PRIMARY KEY (mid, sec, cz, g1, g2))""")
     c.execute("""CREATE TABLE IF NOT EXISTS tema (mid INTEGER, sec TEXT, g1 INTEGER, g2 INTEGER, tm TEXT, t INTEGER, mac TEXT, lig TEXT, dk TEXT,
                  pin REAL, p REAL, dus REAL, vk REAL, PRIMARY KEY (mid, sec, g1, g2, tm))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS coklu (mid INTEGER, g1 INTEGER, g2 INTEGER, t INTEGER, mac TEXT, dk INTEGER, n INTEGER,
+                 orta REAL, orta_idd REAL, orta_vk REAL, p1 REAL, p1_idd REAL, p1_vk REAL, PRIMARY KEY (mid, g1, g2))""")
     return c
 
 
@@ -293,6 +295,35 @@ def iddaa_sinyal(c, now):
     return n
 
 
+ULISTE = os.path.join(KOK, "data", "ucuz_liste.json")
+
+
+def coklu_sinyal(c, now):
+    """30.11: ucuz_bot aynı anda 3+ iddaa Üst sinyali gördü (ucuz_liste.json 'coklu') -> aynı çizgilere Volkano Üst oranıyla SANAL kupon:
+    orta çizgi + skor+1 gol. Maç+skor başına bir kez. Volkano oranı yoksa vk boş (gözlem)."""
+    try:
+        D = json.load(open(ULISTE))
+    except Exception:
+        return 0
+    n = 0
+    for x in D.get("coklu", []):
+        mid = x.get("mid")
+        if not mid or now - x.get("t", 0) > 60:
+            continue
+        if c.execute("SELECT 1 FROM coklu WHERE mid=? AND g1=? AND g2=?", (mid, x["g1"], x["g2"])).fetchone():
+            continue
+        pz = VK_PZ.get(mid) or {}
+        vo = lambda cz: ((pz.get("18") or {}).get(str(float(cz))) or {}).get("OVER")
+        ov, pv = vo(x["orta"]), vo(x["p1"])
+        if not pz:
+            continue                     # Volkano'da yok: bir sonraki turda (60 sn içinde) eşleşirse yazılır
+        c.execute("INSERT INTO coklu VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (mid, x["g1"], x["g2"], int(now), x["mac"], x["dk"], x["n"],
+                                                                          x["orta"], x["orta_oran"], ov, x["p1"], x["p1_oran"], pv))
+        n += 1
+        log(f"🔥 3+ SANAL VOLKANO {x['mac']} | {x['dk']}' {x['skor']} | orta Üst {x['orta']:g} iddaa {x['orta_oran']} Volkano {ov} · skor+1 Üst {x['p1']:g} iddaa {x['p1_oran']} Volkano {pv}")
+    return n
+
+
 def temalar(c, mid, a, TUM, v, now):
     """28.11 tersine mühendislik temaları (Pinnacle'ın kendi oranıyla iki dönemde de +). Olay = ardışık iki Pinnacle kaydı (≤120 sn, aynı skor),
     bir seçenek ≥%5 düştü. T1: 20-45', skor eşit, son golden 15 dk+, düşüş sonrası Pinnacle oranı 3.5-6 (her seçenek)
@@ -372,6 +403,7 @@ def calis():
             a, b, k = tur(c)
             try:
                 k += iddaa_sinyal(c, int(time.time())); c.commit()
+                k += coklu_sinyal(c, int(time.time())); c.commit()
             except Exception as ex:
                 log("İ1 hata", type(ex).__name__, str(ex)[:150])
             n += 1
@@ -422,6 +454,18 @@ def rapor():
     for x in I[-15:]:
         so = f"{x[3]}-{x[4]} {'✓' if ik(x[0], x[1], x[3], x[4]) else '✗'}" if x[3] is not None else "bekliyor"
         print(f"    {datetime.fromtimestamp(x[9], TR):%d.%m %H:%M} {'K' if x[13] else 'g'} {x[5][:28]:28s} {x[6]}' {x[7]}-{x[8]} {x[0]:8s} idd {x[10]} pin {x[11]} vk {x[2]} r {x[12]} | {so}")
+    C = c.execute("SELECT x.mac, x.dk, x.g1, x.g2, x.n, x.orta, x.orta_idd, x.orta_vk, x.p1, x.p1_idd, x.p1_vk, s.h, s.a, x.t FROM coklu x LEFT JOIN sonuc s ON s.mid=x.mid ORDER BY x.t").fetchall()
+    print(f"\n🔥 AYNI ANDA 3+ iddaa ÜST SİNYALİ -> Volkano (sanal): {len(C)} maç")
+    for ad, io, iv, ic in (("orta çizgi", 6, 7, 5), ("skor+1 gol", 9, 10, 8)):
+        for kay, oi in (("Volkano", iv), ("iddaa", io)):
+            Bt = [x for x in C if x[11] is not None and x[oi]]
+            w = sum(x[11] + x[12] > x[ic] for x in Bt)
+            vg = VERGI if kay == "Volkano" else 0
+            nt = sum(((x[oi] - 1) * (1 - vg)) if x[11] + x[12] > x[ic] else -1 for x in Bt)
+            print(f"  {ad:11s} @{kay:7s}: biten {len(Bt)} · tutan {w}" + (f" · net {nt:+.2f} birim · ROI {100 * nt / len(Bt):+.1f}%" if Bt else ""))
+    for x in C[-15:]:
+        so = f"{x[11]}-{x[12]}" if x[11] is not None else "bekliyor"
+        print(f"    {datetime.fromtimestamp(x[13], TR):%d.%m %H:%M} {x[0][:28]:28s} {x[1]}' {x[2]}-{x[3]} ({x[4]} sinyal) orta Ü{x[5]:g} idd {x[6]} vk {x[7]} · +1 Ü{x[8]:g} idd {x[9]} vk {x[10]} | {so}")
     # kayıtlı seriden eşik taraması: (maç, seçenek, skor) başına eşiği ilk geçtiği an
     R = {r[0]: (r[1], r[2]) for r in c.execute("SELECT mid, h, a FROM sonuc")}
     Z = c.execute("SELECT t, mid, dk, g1, g2, p1, px, p2, v1, vx, v2, d1, dx, d2 FROM seri WHERE mid IN (SELECT mid FROM sonuc) ORDER BY mid, t").fetchall()

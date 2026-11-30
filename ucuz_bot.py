@@ -368,7 +368,7 @@ def tur(c):
                               "cizgiler": [{"c": L, "o": o_, "r": rr} for L, o_, rr in ust_bu],
                               "orta": oc[0], "orta_oran": oc[1], "p1": g + 0.5, "p1_oran": p1,
                               "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
-                              "iid": e["i"], "link": IDLINK.format(e["i"])}
+                              "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2}
             if yeni_mi:
                 log(f"🔥 {len(ust_bu)} SİNYAL {mac} | {dk:.0f}' {g1}-{g2} | orta Üst {oc[0]:g} @{oc[1]} · skor+1 Üst {g + 0.5:g} @{p1}")
         time.sleep(0.15)
