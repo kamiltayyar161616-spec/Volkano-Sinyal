@@ -279,6 +279,9 @@ def db():
         if "xb" not in [r[1] for r in c.execute(f"PRAGMA table_info({tb})")]:
             c.execute(f"ALTER TABLE {tb} ADD COLUMN xb REAL")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS psinyal_k ON psinyal (xid, sec)")
+    # 01.12.2026 kullanıcı: 75+ Pinnacle düşüşüne o anki iddaa oranıyla SANAL kupon (50 ₺, kasa 5000 ₺)
+    c.execute("""CREATE TABLE IF NOT EXISTS pkupon (xid INTEGER, sec TEXT, at TEXT, ev TEXT, dep TEXT, lig TEXT, dk INTEGER, skor TEXT,
+                 dusus REAL, pin_once REAL, pin_oran REAL, pin_adil REAL, iddaa REAL, tutar REAL, sonuc TEXT, final TEXT, PRIMARY KEY (xid, sec))""")
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1326,6 +1329,7 @@ def adaylar(i, x, v=None):
 
 # ---------- 75+ 1xbet düşüş takibi ----------
 GEC_DK, GEC_PENCERE, GEC_ESIK = 75, 180, 0.03   # 75. dk+, son 180 sn'deki en yüksek orana göre en az %3 düşüş
+PK_ESIK, PK_MIN, PK_MAX, PK_TUTAR, PK_KASA = 0.05, 1.20, 10.0, 50.0, 5000.0   # Pinnacle %5+ düştü, iddaa 1.20–10 açık -> 50 ₺ sanal
 _xgec = {}                  # (xid, sec) -> [(t, oran)]
 
 
@@ -1392,6 +1396,10 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                            round(dus, 4), round(adil, 3), io, round(io / adil, 4) if io else None, round(dus, 4), at, _xb_oran(x, sec)))
             else:
                 c.execute(f"UPDATE {tab} SET max_dusus=MAX(max_dusus, ?), son_at=? WHERE xid=? AND sec=?", (round(dus, 4), at, x["I"], sec))
+            if tab == "psinyal" and dus >= PK_ESIK and io and PK_MIN <= io <= PK_MAX:     # sanal kupon: maç+seçenek başına bir kez
+                c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (x["I"], sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe, o, round(adil, 3), io, PK_TUTAR))
     if len(_xgec) > 20000:
         for k in [k for k, h in _xgec.items() if not h or t - h[-1][0] > 600]:
             del _xgec[k]
@@ -1437,6 +1445,27 @@ def gec_page_data(gun=None, tab="gsinyal"):
         return out
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20)
     c.row_factory = sqlite3.Row
+    if tab == "psinyal":
+        try:
+            K = [dict(r) for r in c.execute("SELECT * FROM pkupon ORDER BY at DESC")]
+        except sqlite3.OperationalError:
+            K = []
+        net = lambda k: (k["iddaa"] - 1) * k["tutar"] if k["sonuc"] == "tuttu" else -k["tutar"] if k["sonuc"] == "yattı" else 0
+        B = [k for k in K if k["sonuc"] in ("tuttu", "yattı")]
+        A = [k for k in K if not k["sonuc"]]
+        bant = {}
+        for k in B:
+            b = _kova(100 * k["dusus"], (10, 15), ("%5–10", "%10–15", "%15+"))
+            z = bant.setdefault(b, [0, 0, 0.0]); z[0] += 1; z[1] += k["sonuc"] == "tuttu"; z[2] += net(k)
+        for k in K:
+            k["saat"] = datetime.fromisoformat(k["at"]).astimezone(TR).strftime("%d.%m %H:%M")
+            k["net"] = net(k)
+        kar = sum(net(k) for k in B)
+        out["kupon"] = {"kasa0": PK_KASA, "tutar": PK_TUTAR, "esik": PK_ESIK, "min": PK_MIN, "n": len(K), "biten": len(B),
+                        "tutan": sum(k["sonuc"] == "tuttu" for k in B), "acik": len(A), "kar": kar,
+                        "bakiye": PK_KASA + kar - PK_TUTAR * len(A), "roi": 100 * kar / (PK_TUTAR * len(B)) if B else None,
+                        "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items())],
+                        "L": K[:60]}
     try:
         R = [dict(r) for r in c.execute(f"SELECT * FROM {tab} ORDER BY at DESC")]
     except sqlite3.OperationalError:
@@ -1615,6 +1644,7 @@ def tur():
         if P:
             _last["pin_yeni"] = gec_tur(c, X, IO, now, at, "psinyal", Q)
         sonuclandir(c, X, now, "psinyal")
+        sonuclandir(c, X, now, "pkupon")
         _last["pin_hata"] = None
     except Exception as e:
         _last["pin_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
