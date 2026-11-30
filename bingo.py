@@ -1328,7 +1328,7 @@ def adaylar(i, x, v=None):
 
 
 # ---------- 75+ 1xbet düşüş takibi ----------
-GEC_DK, GEC_PENCERE, GEC_ESIK = 75, 180, 0.03   # 75. dk+, son 180 sn'deki en yüksek orana göre en az %3 düşüş
+GEC_DK, GEC_PENCERE, GEC_ESIK = 75, 60, 0.03    # 01.12: 75. dk+, son 60 sn'deki en yüksek orana göre en az %3 KESKİN düşüş (zamanla kayma sayılmaz)
 PK_ESIK, PK_MIN, PK_MAX, PK_TUTAR, PK_KASA = 0.05, 1.20, 10.0, 50.0, 5000.0   # Pinnacle %5+ düştü, iddaa 1.20–10 açık -> 50 ₺ sanal
 PK_SN = 60          # KESKİN: düşüş son 60 sn içinde olmalı (zamanla doğal kayan Alt/favori oranları sayılmaz)
 _xgec = {}                  # (xid, sec) -> [(t, oran)]
@@ -1378,7 +1378,7 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                 continue
             h = _xgec.setdefault((tab, x["I"], sec), [])
             h.append((t, o))
-            while h and t - h[0][0] > (300 if tab == "psinyal" else GEC_PENCERE):   # 7M Pinnacle ~20 sn'de bir okunur, pencere 5 dk
+            while h and t - h[0][0] > GEC_PENCERE:      # 01.12: iki sekme de 60 sn
                 h.pop(0)
             if x["dk"] < GEC_DK or not 1.10 <= o <= 15:
                 continue
