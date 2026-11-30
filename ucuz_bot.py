@@ -546,7 +546,7 @@ def tum(c):
         us = sorted((x for x in en if x["sinyal"].startswith("Üst")), key=lambda x: x["cz"])
         if len(us) >= 3:
             oc = us[(len(us) - 1) // 2]
-            g["ates"] = {"orta": oc["cz"], "oran": oc["oran"], "dk": oc["dk"], "saat": oc["t"][9:14], "n": len(us),
+            g["ates"] = {"orta": oc["cz"], "oran": oc["oran"], "dk": oc["dk"], "saat": oc["t"][6:11], "n": len(us),
                          "tut": oc["tut"]}
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
         out.append(g)
