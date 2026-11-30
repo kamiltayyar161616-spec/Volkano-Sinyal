@@ -22,6 +22,7 @@ for e in B.s.get(M.NORMAL, timeout=20).json()["data"]["events"]:
         E.append((d, e))
 print(f"iddaa'da {SAAT:g} saat içinde başlayacak {len(E)} maç · 7M {len(C)} — taranıyor...", flush=True)
 OUT, esl, verisiz = [], 0, 0
+YOK = {}          # kapsanmayan iddaa pazarları: st -> [adet, örnek alanlar, seçenek adları]
 for d, e in sorted(E, key=lambda z: z[0]):
     bul, gev = [], []
     for i, x in C.items():
@@ -58,6 +59,9 @@ for d, e in sorted(E, key=lambda z: z[0]):
         continue
     for m in dt.get("m", []):
         mp = M.MAP.get(str(m.get("st")))
+        if not mp and m.get("s") == 1:
+            y = YOK.setdefault(str(m.get("st")), [0, {k: v for k, v in m.items() if k != "o" and not isinstance(v, (list, dict))}, set()])
+            y[0] += 1; y[2].update(str(o.get("n")) for o in m.get("o", []))
         if not mp or m.get("s") != 1:
             continue
         ad, kod, zaman = mp
@@ -77,3 +81,6 @@ print(f"eşleşen {esl} · 7M'de oranı olmayan {verisiz}\n")
 print(f"MAÇ ÖNÜ r ≤ {ESIK} · {len(OUT)} oran (r = iddaa × adil ihtimal; normal ~0.85-0.90; İY/2Y yaklaşık)")
 for r, d, mac, ad, n, sov, odd, adil, zaman in OUT:
     print(f"  r {r:.2f} · {datetime.fromtimestamp(d, TR):%H:%M} {mac[:40]:40s} · {ad} {n}{' ' + str(sov) if sov is not None else ''} · iddaa {odd} · adil {adil:.2f}")
+print(f"\nKAPSANMAYAN iddaa PAZARLARI ({len(YOK)} tür) — eklemek için:")
+for st, (n, alan, sec) in sorted(YOK.items(), key=lambda z: -z[1][0]):
+    print(f"  st {st:5s} {n:4d} maçta · alanlar {alan} · seçenekler {sorted(sec)[:12]}")
