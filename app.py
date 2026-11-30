@@ -597,7 +597,7 @@ def ucuz_page():
         d["ozet"] = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ucuz_ozet.json")))
     except Exception:
         d["ozet"] = None
-    return render_template("ucuz.html", d=d)
+    return render_template("ucuz.html", d=d, active_page="ucuz")
 
 
 @app.route("/joe")

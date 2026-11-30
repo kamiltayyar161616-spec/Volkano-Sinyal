@@ -39,6 +39,13 @@ def db():
                  o_adil REAL, o_r REAL)""")
     c.execute("""CREATE TABLE IF NOT EXISTS iz (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, cz REAL, oran REAL, adil REAL, r REAL, cizgiler TEXT, h INTEGER, a INTEGER)""")
+    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER"):
+        try:
+            c.execute(f"ALTER TABLE iz ADD COLUMN {k}")
+        except sqlite3.OperationalError:
+            pass
+    c.execute("CREATE TABLE IF NOT EXISTS skor (iid INTEGER, t INTEGER, g1 INTEGER, g2 INTEGER)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_skor ON skor(iid, t)")
     c.execute("""CREATE TABLE IF NOT EXISTS gozlem (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, sinyal_oran REAL, pin_adil REAL, r REAL, neden TEXT)""")
     return c
@@ -165,115 +172,167 @@ def ad(mid):
     return _ad[mid]
 
 
+# ---------------------------------------------------------------- 30.11: doğrudan iddaa canlı tarama (test_tum'a bağlı değil)
+_B = [None]
+PROG = {"t": 0, "canli": {}}
+EVL = {"t": 0, "I": []}
+ESL = {}
+_ouc = {}
+
+
+def B():
+    if _B[0] is None:
+        sys.path.insert(0, "/root/iddaa-bot")
+        cwd = os.getcwd()
+        import m7_bot
+        os.chdir(cwd)
+        _B[0] = m7_bot
+    return _B[0]
+
+
+def pin_ou(mid):
+    """7M Pinnacle canlı Alt/Üst [(t, cz, üst, alt, g1, g2)] (20 sn önbellek)"""
+    t, L = _ouc.get(mid, (0, None))
+    if L is not None and time.time() - t < 20:
+        return L
+    L = []
+    for blk in re.split(r"p\['\d+'\]\s*=\s*", _get(PC.OUURL.format(mid, int(time.time() * 1000))))[1:]:
+        if "'name':'Pinnacle Sports'" not in blk[:120]:
+            continue
+        for e in re.findall(r"\{([^{}]*'dt':[^{}]*)\}", blk):
+            g = dict(re.findall(r"'(\w+)':'([^']*)'", e)); sk = re.findall(r"\d+", g.get("score", ""))
+            try:
+                tt = PC.t8(g["dt"])
+                if tt and len(sk) >= 2:
+                    L.append((tt, float(g["p3"]), float(g["p1"]), float(g["p2"]), int(sk[0]), int(sk[1])))
+            except (KeyError, ValueError, TypeError):
+                continue
+    L.sort()
+    _ouc[mid] = (time.time(), L)
+    return L
+
+
+def program():
+    if time.time() - PROG["t"] < 60 and PROG["canli"]:
+        return
+    b = B()
+    P = b.m7_program()
+    if not P:
+        return
+    C = {}
+    for i, x in P.items():
+        if x["durum"] in (1, 2, 3):
+            a = b.m7_ad(i)
+            if a and a[0]:
+                C[i] = {"ta": a[0], "tb": a[1], "lig": a[2], "ko": x["ko"]}
+    PROG["t"], PROG["canli"] = time.time(), C
+
+
+def esles(e):
+    b = B()
+    if e["i"] in ESL and ESL[e["i"]] in PROG["canli"]:
+        return ESL[e["i"]]
+    xs = e.get("d")
+    xs = float(xs) / (1000 if xs and float(xs) > 1e12 else 1) if xs else None
+    ok = lambda c: not xs or not c["ko"] or abs(c["ko"].timestamp() - xs) <= 1800
+    bul = [i for i, c in PROG["canli"].items() if ok(c) and b.benzer(c["ta"], e.get("hn")) and b.benzer(c["tb"], e.get("an"))]
+    if not bul and xs:
+        bul = [i for i, c in PROG["canli"].items() if c["ko"] and abs(c["ko"].timestamp() - xs) <= 1800 and (
+            (b.benzer(c["ta"], e.get("hn")) and b._gevsek(c["tb"], e.get("an"))) or (b.benzer(c["tb"], e.get("an")) and b._gevsek(c["ta"], e.get("hn"))))]
+    if len(bul) == 1:
+        ESL[e["i"]] = bul[0]
+        return bul[0]
+    return None
+
+
 def tur(c):
-    son = {}
-    for x in oku_tt():
-        k = (x["iid"], str(x["st"]), str(x.get("sov")), str(x["n"]))
-        if k not in son or x["t"] > son[k]["t"]:
-            son[k] = x
-    yeni = 0
-    for x in son.values():
-        mid, iid = int(x["mid"]), int(x["iid"]); g1, g2 = int(x["g1"]), int(x["g2"]); st, nn, od = str(x["st"]), str(x["n"]).strip(), float(x["odd"])
+    """iddaa'daki BÜTÜN canlı futbol maçları: maç sonu Alt/Üst (st 14) her çizgi, Üst ve Alt; Pinnacle (7M) gol beklentisiyle değer; ≤ ESIK -> sinyal"""
+    b = B()
+    program()
+    if time.time() - EVL["t"] >= 30 or not EVL["I"]:
         try:
-            dk = float(x["dk"])
-        except (TypeError, ValueError, KeyError):
+            EVL["I"] = [x for x in b.s.get(b.EVENTS, timeout=15).json().get("data", {}).get("events", []) if x.get("il")]
+            EVL["t"] = time.time()
+        except Exception:
+            pass
+    now = int(time.time())
+    n_mac = n_esl = n_pin = yeni = 0
+    for e in EVL["I"]:
+        n_mac += 1
+        mid = esles(e)
+        if not mid:
             continue
-        if dk > DK_MAX or od <= 1:
+        n_esl += 1
+        try:
+            d = SI.get(f"https://sportsbookv2.iddaa.com/sportsbook/event/{e['i']}", timeout=10).json().get("data") or {}
+        except Exception:
             continue
-        if st == "4" and nn in ("1", "0", "2") and MS_AKTIF:
-            H, _ = pin(mid)
-            L = [r for r in H if (r[5], r[6]) == (g1, g2)]
-            if not L:
+        sc = d.get("sc") or {}
+        try:
+            g1, g2 = int((sc.get("ht") or {}).get("c") or 0), int((sc.get("at") or {}).get("c") or 0)
+            dk = float(b.num(sc.get("min")) or 0)
+            kirmizi = int((sc.get("ht") or {}).get("rc") or 0) + int((sc.get("at") or {}).get("rc") or 0)
+        except Exception:
+            continue
+        son = c.execute("SELECT g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (e["i"],)).fetchone()
+        if son != (g1, g2):
+            c.execute("INSERT INTO skor VALUES (?,?,?,?)", (e["i"], now, g1, g2))
+        if dk > DK_MAX:
+            continue
+        O = [o for o in pin_ou(mid) if (o[4], o[5]) == (g1, g2) and now - o[0] <= 600]
+        if not O:
+            continue
+        o = O[-1]
+        try:
+            lam = PC._lam(o[1], g1 + g2, o[2], o[3])
+        except Exception:
+            continue
+        n_pin += 1
+        CZ = {}
+        for m in d.get("m", []):
+            if str(m.get("st")) != "14" or m.get("s") != 1:
                 continue
-            r0 = L[-1]; iv = [1 / v for v in r0[2:5]]; p = iv[("1", "0", "2").index(nn)] / sum(iv)
-            sinyal, cz_s = f"MS {'X' if nn == '0' else nn}", None
-        elif st == "14" and nn in ("Üst", "Alt") and x.get("sov") not in (None, "None", ""):
-            cz_s = float(x["sov"])
-            if cz_s <= g1 + g2:
-                continue
-            _, O = pin(mid)
-            L = [o for o in O if (o[4], o[5]) == (g1, g2)]
-            if not L:
-                continue
-            o = L[-1]
             try:
-                pu = 1 / PC._ust_adil(cz_s, g1 + g2, PC._lam(o[1], g1 + g2, o[2], o[3]))
+                L = float(m.get("sov"))
+            except (TypeError, ValueError):
+                continue
+            od = {str(x.get("n")).strip(): b.num(x.get("odd")) for x in m.get("o", [])}
+            CZ[L] = (od.get("Üst"), od.get("Alt"))
+        g = g1 + g2
+        mac = f"{e.get('hn')} - {e.get('an')}"
+        cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
+        for L, (u, a_) in CZ.items():
+            if L <= g or abs(L * 2 - round(L * 2)) > 1e-9 or round(L * 2) % 2 == 0:
+                continue
+            try:
+                pu = 1 / PC._ust_adil(L, g, lam)
             except Exception:
                 continue
-            p = pu if nn == "Üst" else 1 - pu
-            sinyal = f"{nn} {cz_s:g}"
-        else:
-            continue
-        if not 0.02 <= p <= 0.98:
-            continue
-        r = od * p
-        if st == "4":
-            ivs = [q / sum(iv) for q in iv]
-        else:
-            lam_ = PC._lam(o[1], g1 + g2, o[2], o[3])
-        if r > ESIK:
-            continue
-        mac = ad(mid)
-        if st == "14":
-            CZ = iddaa_cizgiler(iid)
-            g = g1 + g2
-            hedef = max(cz_s - 2, g + 0.5) if nn == "Üst" else None
-            cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
-            try:
-                c.execute("INSERT INTO iz VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", (f"{iid}|{sinyal}|{g1}-{g2}", int(time.time()), iid, mac, dk, g1, g2, sinyal, cz_s,
-                          od, round(1 / p, 2), round(r, 3), json.dumps({str(L): u for L, (u, a_) in CZ.items()})))
-            except sqlite3.IntegrityError:
-                pass
-            _liste[f"{iid}|{sinyal}"] = {"t": int(time.time()), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
-                                         "adil": round(1 / p, 2), "r": round(r, 3), "oneri": (f"Üst {hedef:g}" if hedef is not None else None),
-                                         "oneri_oran": (CZ.get(hedef) or (None, None))[0] if hedef is not None else None, "cizgiler": cizgiler}
-        if not KUPON_AKTIF:
-            continue
-        oyna = []
-        if sinyal == "MS 2":
-            oyna = [("MS", "MS 1", "4", None, "1")]
-        elif sinyal == "MS 1":
-            oyna = [("MS", "MS 2", "4", None, "2")]
-        elif sinyal.startswith("Üst"):
-            for fark, tr_ in ((2, "Ü-2"), (3, "Ü-3")):
-                hd = max(cz_s - fark, g1 + g2 + 0.5)
-                if hd < cz_s and not any(z[3] == hd for z in oyna):
-                    oyna.append((tr_, f"Üst {hd:g}", "14", hd, "Üst"))
-        gkey = f"{iid}|{sinyal}|{g1}-{g2}"
-        if not oyna:
-            try:
-                c.execute("INSERT INTO gozlem VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (gkey, int(time.time()), iid, mac, dk, g1, g2, sinyal, od, round(1 / p, 2), round(r, 3), "kural yok (MS X / Alt)"))
-            except sqlite3.IntegrityError:
-                pass
-            continue
-        for tur_, bahis, st2, cz2, n2 in oyna:
-            key = f"{iid}|{bahis}|{g1}-{g2}|{tur_}"
-            if c.execute("SELECT 1 FROM kupon WHERE key=?", (key,)).fetchone():
-                continue
-            o2 = iddaa_oran(iid, st2, cz2, n2)
-            try:
-                po = ivs[0 if n2 == "1" else 2] if st2 == "4" else 1 / PC._ust_adil(cz2, g1 + g2, lam_)
-            except Exception:
-                po = None
-            if not o2 or o2 < MIN_ORAN:
+            for nn, od in (("Üst", u), ("Alt", a_)):
+                p = pu if nn == "Üst" else 1 - pu
+                if not od or od <= 1 or not 0.02 <= p <= 0.98:
+                    continue
+                r = od * p
+                if r > ESIK:
+                    continue
+                sinyal = f"{nn} {L:g}"
                 try:
-                    c.execute("INSERT INTO gozlem VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (key, int(time.time()), iid, mac, dk, g1, g2, sinyal, od, round(1 / p, 2), round(r, 3),
-                                                                                     f"{bahis} oranı yok/kapalı" if not o2 else f"{bahis} oranı {o2} < {MIN_ORAN}"))
+                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              (f"{e['i']}|{sinyal}|{g1}-{g2}", now, e["i"], mac, dk, g1, g2, sinyal, L, od, round(1 / p, 2), round(r, 3),
+                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi))
+                    yeni += 1
+                    log(f"SİNYAL {mac} | {dk:.0f}' {g1}-{g2}{' 🟥' if kirmizi else ''} | {sinyal} iddaa {od} · adil {1 / p:.2f} · değer {r:.2f}")
                 except sqlite3.IntegrityError:
                     pass
-                continue
-            c.execute("INSERT INTO kupon VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,?)",
-                      (key, int(time.time()), iid, mid, mac, dk, g1, g2, sinyal, od, round(1 / p, 2), round(r, 3), tur_, bahis, cz2, o2, TUTAR,
-                       round(1 / po, 2) if po else None, round(o2 * po, 3) if po else None))
-            yeni += 1
-            log(f"SANAL KUPON [{tur_}] {mac} | {dk:.0f}' {g1}-{g2} | sinyal: {sinyal} iddaa {od} · Pinnacle adil {1 / p:.2f} (r {r:.2f}) -> {bahis} @ {o2}"
-                + (f" (adil {1 / po:.2f}, değer {o2 * po:.2f})" if po else "") + f" · {TUTAR:.0f} TL")
+                _liste[f"{e['i']}|{sinyal}"] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
+                                                "adil": round(1 / p, 2), "r": round(r, 3), "kirmizi": kirmizi, "cizgiler": cizgiler}
+        time.sleep(0.15)
     c.commit()
     try:
         liste_yaz()
     except Exception as ex:
         log("liste yazılamadı", ex)
-    return len(son), yeni
+    return n_mac, n_esl, n_pin, yeni
 
 
 def sonuclandir(c):
@@ -329,10 +388,12 @@ def ozet(c):
         c.execute("ALTER TABLE iz ADD COLUMN gol_sn INTEGER")
     except sqlite3.OperationalError:
         pass
-    bek = c.execute("SELECT key, iid, t FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall()
+    bek = c.execute("SELECT key, iid, t, mid FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall()
     gsz = c.execute("SELECT key, iid, t, g1, g2 FROM iz WHERE gol_sn IS NULL").fetchall()
-    MID, SK = tt_tara({r[1] for r in bek} | {r[1] for r in gsz})
-    for key, iid, t in bek:
+    MID, SK = tt_tara({r[1] for r in bek if not r[3]} | {r[1] for r in gsz})
+    for key, iid, t, mid_ in bek:
+        if mid_:
+            MID[iid] = mid_
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
@@ -345,7 +406,7 @@ def ozet(c):
         if r and r[0] is not None:
             c.execute("UPDATE iz SET h=?, a=? WHERE key=?", (r[0], r[1], key))
     for key, iid, t, g1, g2 in gsz:                           # 29.11: sinyalden sonra iddaa'da skor kaç sn sonra değişti (gol)
-        L = SK.get(iid)
+        L = [(tt, a1 + a2) for tt, a1, a2 in c.execute("SELECT t, g1, g2 FROM skor WHERE iid=? ORDER BY t", (iid,))] or SK.get(iid)
         if not L:
             continue
         gs = next((tt for tt, g in L if tt > t and g != g1 + g2), None)
@@ -386,7 +447,9 @@ def ozet(c):
         SON.append(sat)
     hc = lambda z: {"n": z[0], "tut": z[1], "roi": round(100 * z[2] / z[0]) if z[0] else None}
     TUM = tum(c)
-    out = {"at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"], "tum": TUM,
+    KAY = [dict(zip(("zaman", "iid", "mid", "mac", "dk", "g1", "g2", "kirmizi", "sinyal", "cizgi", "iddaa_oran", "pinnacle_adil", "deger", "iddaa_ust_cizgileri", "son_ev", "son_dep", "gol_sn"), r))
+           for r in c.execute("SELECT datetime(t,'unixepoch','+3 hours'), iid, mid, mac, dk, g1, g2, kirmizi, sinyal, cz, oran, adil, r, cizgiler, h, a, gol_sn FROM iz ORDER BY t")]
+    out = {"kayit": KAY, "at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"], "tum": TUM,
            "tum_n": sum(len(g["s"]) for g in TUM),
            "tablo": [[hc(T[(v, b)]) for b in BAND + ("TOPLAM",)] for v in VAR], "son": SON[-40:][::-1]}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
@@ -417,16 +480,16 @@ def tum(c):
 
 def calis():
     c = db()
-    log(f"UCUZ ALT/ÜST LİSTESİ başladı · SAHA /ucuz · r ≤ {ESIK} · kupon yok")
+    log(f"DEĞERSİZ ALT/ÜST başladı · iddaa canlı (tüm maçlar) × Pinnacle (7M) · değer ≤ {ESIK} · tur {TUR_SN} sn · kupon yok")
     n, son_s = 0, 0
     while True:
         t0 = time.time()
         try:
-            a, k = tur(c); n += 1
-            if n % 20 == 1:
-                log(f"iddaa kaydı {a} · yeni sanal kupon {k}")
+            a, e, p, k = tur(c); n += 1
+            if n % 10 == 1:
+                log(f"iddaa canlı {a} · 7M eşleşen {e} · Pinnacle'lı {p} · yeni sinyal {k} · tur {time.time() - t0:.0f} sn")
             if time.time() - son_s > 600:
-                sonuclandir(c); ozet(c); son_s = time.time()
+                ozet(c); son_s = time.time()
         except Exception as ex:
             log("HATA", type(ex).__name__, str(ex)[:200]); traceback.print_exc(); time.sleep(10)
         time.sleep(max(3, TUR_SN - (time.time() - t0)))
