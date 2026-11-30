@@ -1330,6 +1330,7 @@ def adaylar(i, x, v=None):
 # ---------- 75+ 1xbet düşüş takibi ----------
 GEC_DK, GEC_PENCERE, GEC_ESIK = 75, 180, 0.03   # 75. dk+, son 180 sn'deki en yüksek orana göre en az %3 düşüş
 PK_ESIK, PK_MIN, PK_MAX, PK_TUTAR, PK_KASA = 0.05, 1.20, 10.0, 50.0, 5000.0   # Pinnacle %5+ düştü, iddaa 1.20–10 açık -> 50 ₺ sanal
+PK_SN = 60          # KESKİN: düşüş son 60 sn içinde olmalı (zamanla doğal kayan Alt/favori oranları sayılmaz)
 _xgec = {}                  # (xid, sec) -> [(t, oran)]
 
 
@@ -1396,10 +1397,16 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                            round(dus, 4), round(adil, 3), io, round(io / adil, 4) if io else None, round(dus, 4), at, _xb_oran(x, sec)))
             else:
                 c.execute(f"UPDATE {tab} SET max_dusus=MAX(max_dusus, ?), son_at=? WHERE xid=? AND sec=?", (round(dus, 4), at, x["I"], sec))
-            if tab == "psinyal" and dus >= PK_ESIK and io and PK_MIN <= io <= PK_MAX:     # sanal kupon: maç+seçenek başına bir kez
+            kes = 0.0
+            if tab == "psinyal":
+                onceki = [v for tt, v in h if t - PK_SN <= tt < t]      # son 60 sn'deki önceki okumalar
+                kes = (max(onceki) - o) / max(onceki) if onceki else 0.0
+                tepe60 = max(onceki) if onceki else o
+            if tab == "psinyal" and kes >= PK_ESIK and io and PK_MIN <= io <= PK_MAX:     # sanal kupon: anlık %5+ düşüş, maç+seçenek başına bir kez
+                dus = kes
                 c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar)
                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                          (x["I"], sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe, o, round(adil, 3), io, PK_TUTAR))
+                          (x["I"], sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe60, o, round(adil, 3), io, PK_TUTAR))
     if len(_xgec) > 20000:
         for k in [k for k, h in _xgec.items() if not h or t - h[-1][0] > 600]:
             del _xgec[k]
