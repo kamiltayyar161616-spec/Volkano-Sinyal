@@ -253,6 +253,8 @@ def etiket(yon, r, dk, L, to):
     o = f" @{to}" if to else ""
     if yon == "Üst" and dk >= 70:
         return ("OYNAMA (70'+ Üst)", "no")
+    if yon == "Üst" and dk <= 30 and r <= 0.30:
+        return (f"DÜZ: Üst {L:g}  (dk≤30 r≤0.30: 6/13 +%50)", "duz")
     if yon == "Üst" and 0.30 <= r < 0.35:
         return (f"★ TERS: {ters}{o}  (13/14)", "ters")
     if yon == "Üst" and 0.10 <= r < 0.25:
