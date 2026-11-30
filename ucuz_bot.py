@@ -130,12 +130,19 @@ def iddaa_cizgiler(iid):
     return out
 
 
+_coklu = {}
+IDLINK = "https://www.iddaa.com/program/futbol/mac-detay/2/{}/tum-oranlar"
+
+
 def liste_yaz():
     now = time.time()
     for k in [k for k, v in _liste.items() if now - v["t"] > 180]:
         del _liste[k]
+    for k in [k for k, v in _coklu.items() if now - v["t"] > 180]:
+        del _coklu[k]
     tmp = LISTE + ".tmp"
-    json.dump({"at": int(now), "liste": sorted(_liste.values(), key=lambda v: v["r"])}, open(tmp, "w"), ensure_ascii=False)
+    json.dump({"at": int(now), "liste": sorted(_liste.values(), key=lambda v: v["r"]),
+               "coklu": sorted(_coklu.values(), key=lambda v: -v["n"])}, open(tmp, "w"), ensure_ascii=False)
     os.replace(tmp, LISTE)
 
 
@@ -322,6 +329,7 @@ def tur(c):
         g = g1 + g2
         mac = f"{e.get('hn')} - {e.get('an')}"
         cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
+        ust_bu = []
         for L, (u, a_) in CZ.items():
             if L <= g or abs(L * 2 - round(L * 2)) > 1e-9 or round(L * 2) % 2 == 0:
                 continue
@@ -338,6 +346,8 @@ def tur(c):
                     continue
                 sinyal = f"{nn} {L:g}"
                 to = a_ if nn == "Üst" else u
+                if nn == "Üst":
+                    ust_bu.append((L, od, round(r, 2)))
                 try:
                     c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi, ters_oran) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (f"{e['i']}|{sinyal}|{g1}-{g2}", now, e["i"], mac, dk, g1, g2, sinyal, L, od, round(1 / p, 2), round(r, 3),
@@ -348,7 +358,19 @@ def tur(c):
                     pass
                 _liste[f"{e['i']}|{sinyal}"] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
                                                 "adil": round(1 / p, 2), "r": round(r, 3), "kirmizi": kirmizi, "cizgiler": cizgiler,
-                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to)}
+                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to), "iid": e["i"], "link": IDLINK.format(e["i"])}
+        if len(ust_bu) >= 3:
+            ust_bu.sort()
+            oc = ust_bu[(len(ust_bu) - 1) // 2]
+            p1 = (CZ.get(g + 0.5) or (None, None))[0]
+            yeni_mi = e["i"] not in _coklu or _coklu[e["i"]]["skor"] != f"{g1}-{g2}"
+            _coklu[e["i"]] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "n": len(ust_bu), "kirmizi": kirmizi,
+                              "cizgiler": [{"c": L, "o": o_, "r": rr} for L, o_, rr in ust_bu],
+                              "orta": oc[0], "orta_oran": oc[1], "p1": g + 0.5, "p1_oran": p1,
+                              "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
+                              "iid": e["i"], "link": IDLINK.format(e["i"])}
+            if yeni_mi:
+                log(f"🔥 {len(ust_bu)} SİNYAL {mac} | {dk:.0f}' {g1}-{g2} | orta Üst {oc[0]:g} @{oc[1]} · skor+1 Üst {g + 0.5:g} @{p1}")
         time.sleep(0.15)
     c.commit()
     try:
