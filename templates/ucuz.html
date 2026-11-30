@@ -16,6 +16,7 @@
   .uc-cz .sg{ border-color:#ff8c1a !important; color:#ffb347; }
   .uc-btn{ display:block; margin-top:10px; padding:10px; border-radius:10px; background:#ff8c1a; color:#111 !important; font-weight:800; text-align:center; text-decoration:none; font-size:15px; }
   .uc-btn.sm{ display:inline-block; padding:6px 14px; font-size:13px; background:var(--amber,#f0b429); }
+  .uc-lig{ font-size:11px; color:var(--amber,#f0b429); margin-top:2px; letter-spacing:.02em; }
   .uc-e{ margin-top:8px; padding:6px 10px; border-radius:8px; font-weight:700; font-size:14px; }
   .uc-e.ters{ background:rgba(46,204,113,.15); color:#2ecc71; }
   .uc-e.duz{ background:rgba(52,152,219,.15); color:#5dade2; }
@@ -47,7 +48,7 @@
 
 {% if d.coklu %}<div class="uc-h">🔥 AYNI ANDA 3+ SİNYAL ({{ d.coklu|length }})</div>
 {% for x in d.coklu %}
-<div class="uc-card fire"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>
+<div class="uc-card fire"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
 <div class="uc-m">{{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 <div class="uc-play">
   <div class="pk"><span>ORTA ÇİZGİ</span><b>Üst {{ x.orta }}</b><i>@{{ x.orta_oran }}</i></div>
@@ -61,7 +62,7 @@
 
 <div class="uc-h">CANLI SİNYALLER ({{ d.liste|length }})</div>
 {% for x in d.liste %}
-<div class="uc-card hot"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>
+<div class="uc-card hot"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
 <div class="uc-m">{{ x.dk }}' · skor {{ x.skor }}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 <div class="uc-s"><b>{{ x.sinyal }}</b> · iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ x.r }}</div>
 {% if x.etiket and x.etiket[0] %}<div class="uc-e {{ x.etiket[1] }}">{{ x.etiket[0] }}</div>{% endif %}
@@ -70,6 +71,13 @@
 {% else %}<div class="uc-card uc-m">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
 
 {% if d.ozet and d.ozet.tablo %}
+<div class="uc-h">BÜTÜN SİNYALLER — {{ d.ozet.tum_n }} · {{ d.ozet.tum|length }} maç/skor</div>
+{% for g in d.ozet.tum %}<div class="uc-it">
+<div class="t">{{ g.mac|replace("\\'", "'") }}</div>{% if g.lig %}<div class="uc-lig">{{ g.lig }}</div>{% endif %}
+<div class="m"><span>skor {{ g.skor }}</span> · <span>{{ g.s|length }} sinyal</span> · <span>aynı anda {{ g.ayni_an_max }}</span> · <span>son {{ g.son or 'bekliyor' }}</span></div>
+{% for x in g.s %}<div class="sig"><span style="white-space:nowrap">{{ x.t[6:] }} · {{ x.dk }}'</span> · <b>{{ x.sinyal }}</b> @{{ x.oran }} · adil {{ x.adil }} · değer {{ '%.2f'|format(x.r) }}{% if x.tut %} <span class="ok">✓</span>{% elif x.tut == false %} <span class="no">✗</span>{% endif %}{% if x.gol %} · <span style="white-space:nowrap">{{ x.gol }}</span>{% endif %}</div>{% endfor %}
+</div>{% endfor %}
+
 <div class="uc-h">RAPOR — TUTAN / OYNANABİLİR · ROI</div>
 <table class="tt"><tr><th></th>{% for b in d.ozet.band %}<th>{{ b }}</th>{% endfor %}</tr>
 {% for v in d.ozet.var %}<tr><td class="l">{{ v }}</td>
@@ -78,16 +86,10 @@
 
 <div class="uc-h">SONUÇLANAN SİNYALLER</div>
 {% for x in d.ozet.son %}<div class="uc-it">
-<div class="t">{{ x.mac|replace("\\'", "'") }}</div>
+<div class="t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
 <div class="m"><span>{{ x.t }}</span> · <span>{{ x.dk }}' {{ x.skor }}</span> · <span>sinyal {{ x.sinyal }}</span> · <span>son {{ x.son }}</span></div>
 <div class="uc-ch">{% set gor = [] %}{% for z in x.v %}{% if z and z.c not in gor %}{% set _ = gor.append(z.c) %}<span class="{{ 'ok' if z.w else 'no' }}">{{ z.c }} @{{ z.o }} {{ '✓' if z.w else '✗' }}</span>{% endif %}{% endfor %}{% if not gor %}<span class="nt">oynanabilir çizgi yoktu</span>{% endif %}</div>
 </div>{% else %}<div class="uc-it m">Henüz sonuçlanan yok.</div>{% endfor %}
 
-<div class="uc-h">BÜTÜN SİNYALLER — {{ d.ozet.tum_n }} · {{ d.ozet.tum|length }} maç/skor</div>
-{% for g in d.ozet.tum %}<div class="uc-it">
-<div class="t">{{ g.mac|replace("\\'", "'") }}</div>
-<div class="m"><span>skor {{ g.skor }}</span> · <span>{{ g.s|length }} sinyal</span> · <span>aynı anda {{ g.ayni_an_max }}</span> · <span>son {{ g.son or 'bekliyor' }}</span></div>
-{% for x in g.s %}<div class="sig"><span style="white-space:nowrap">{{ x.t[6:] }} · {{ x.dk }}'</span> · <b>{{ x.sinyal }}</b> @{{ x.oran }} · adil {{ x.adil }} · değer {{ '%.2f'|format(x.r) }}{% if x.tut %} <span class="ok">✓</span>{% elif x.tut == false %} <span class="no">✗</span>{% endif %}{% if x.gol %} · <span style="white-space:nowrap">{{ x.gol }}</span>{% endif %}</div>{% endfor %}
-</div>{% endfor %}
 {% endif %}
 {% endblock %}

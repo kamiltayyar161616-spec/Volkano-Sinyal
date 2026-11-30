@@ -39,7 +39,7 @@ def db():
                  o_adil REAL, o_r REAL)""")
     c.execute("""CREATE TABLE IF NOT EXISTS iz (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, cz REAL, oran REAL, adil REAL, r REAL, cizgiler TEXT, h INTEGER, a INTEGER)""")
-    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER", "ters_oran REAL"):
+    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER", "ters_oran REAL", "lig TEXT"):
         try:
             c.execute(f"ALTER TABLE iz ADD COLUMN {k}")
         except sqlite3.OperationalError:
@@ -328,6 +328,7 @@ def tur(c):
             CZ[L] = (od.get("Üst"), od.get("Alt"))
         g = g1 + g2
         mac = f"{e.get('hn')} - {e.get('an')}"
+        lig = (PROG["canli"].get(mid) or {}).get("lig") or ""
         cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
         ust_bu = []
         for L, (u, a_) in CZ.items():
@@ -349,16 +350,16 @@ def tur(c):
                 if nn == "Üst":
                     ust_bu.append((L, od, round(r, 2)))
                 try:
-                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi, ters_oran) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi, ters_oran, lig) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (f"{e['i']}|{sinyal}|{g1}-{g2}", now, e["i"], mac, dk, g1, g2, sinyal, L, od, round(1 / p, 2), round(r, 3),
-                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi, to))
+                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi, to, lig))
                     yeni += 1
                     log(f"SİNYAL {mac} | {dk:.0f}' {g1}-{g2}{' 🟥' if kirmizi else ''} | {sinyal} iddaa {od} · adil {1 / p:.2f} · değer {r:.2f}")
                 except sqlite3.IntegrityError:
                     pass
                 _liste[f"{e['i']}|{sinyal}"] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
                                                 "adil": round(1 / p, 2), "r": round(r, 3), "kirmizi": kirmizi, "cizgiler": cizgiler,
-                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to), "iid": e["i"], "link": IDLINK.format(e["i"])}
+                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to), "iid": e["i"], "link": IDLINK.format(e["i"]), "lig": lig}
         if len(ust_bu) >= 3:
             ust_bu.sort()
             oc = ust_bu[(len(ust_bu) - 1) // 2]
@@ -368,7 +369,7 @@ def tur(c):
                               "cizgiler": [{"c": L, "o": o_, "r": rr} for L, o_, rr in ust_bu],
                               "orta": oc[0], "orta_oran": oc[1], "p1": g + 0.5, "p1_oran": p1,
                               "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
-                              "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2}
+                              "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2, "lig": lig}
             if yeni_mi:
                 log(f"🔥 {len(ust_bu)} SİNYAL {mac} | {dk:.0f}' {g1}-{g2} | orta Üst {oc[0]:g} @{oc[1]} · skor+1 Üst {g + 0.5:g} @{p1}")
         time.sleep(0.15)
@@ -460,6 +461,14 @@ def ozet(c):
         elif time.time() - t > 3 * 3600:
             c.execute("UPDATE iz SET gol_sn=-1 WHERE key=?", (key,))   # gol gelmedi
     c.commit()
+    for iid_, mid_ in c.execute("SELECT DISTINCT iid, mid FROM iz WHERE lig IS NULL AND mid IS NOT NULL LIMIT 40").fetchall():
+        try:
+            a_ = B().m7_ad(mid_)
+        except Exception:
+            a_ = None
+        c.execute("UPDATE iz SET lig=? WHERE iid=? AND lig IS NULL", ((a_[2] if a_ and len(a_) > 2 else "") or "", iid_))
+    c.commit()
+    LIG = {i: l for i, l in c.execute("SELECT iid, MAX(lig) FROM iz GROUP BY iid")}
     VAR = ("sinyal çizgisi", "Üst L-1", "Üst L-2", "Üst L-3", "skor +1 gol")
     BAND = ("0-30'", "30-60'", "60-70'", "70'+")
     T = {(v, b): [0, 0, 0.0] for v in VAR for b in BAND + ("TOPLAM",)}
@@ -479,7 +488,7 @@ def ozet(c):
         n_b += 1
         Cz = {float(k): v for k, v in json.loads(cj or "{}").items() if v}
         bd = "0-30'" if dk < 30 else "30-60'" if dk < 60 else "60-70'" if dk < 70 else "70'+"
-        sat = {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M"), "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal,
+        sat = {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M"), "mac": mac, "lig": LIG.get(_iid) or "", "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal,
                "son": f"{h}-{a}", "v": []}
         for ad_, L in zip(VAR, (cz, cz - 1, cz - 2, cz - 3, g1 + g2 + 0.5)):
             o = Cz.get(L)
@@ -504,9 +513,10 @@ def ozet(c):
 def tum(c):
     """Bütün sinyaller: maç+skor grupları; her grupta kaçıncı dakikada hangi çizgiler ucuz göründü, aynı anda kaç sinyal, sonuç"""
     G = {}
+    LIG = {i: l for i, l in c.execute("SELECT iid, MAX(lig) FROM iz GROUP BY iid")}
     for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn in c.execute(
             "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn FROM iz ORDER BY t"):
-        G.setdefault((iid, g1, g2), {"mac": mac, "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
+        G.setdefault((iid, g1, g2), {"mac": mac, "lig": LIG.get(iid) or "", "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
             {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r,
              "gol": (None if gsn is None else "gol yok" if gsn < 0 else f"gol +{gsn} sn"),
              "tut": (h + a > cz) if h is not None and cz is not None and sinyal.startswith("Üst") else
@@ -519,7 +529,7 @@ def tum(c):
         g["ayni_an_max"] = max(len(v) for v in anlar.values())
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
         out.append(g)
-    out.sort(key=lambda g: g["s"][0]["ts"], reverse=True)
+    out.sort(key=lambda g: (g["son"] is not None, -g["s"][0]["ts"]))     # 30.11: bekleyenler üstte, sonuçlananlar altta
     return out
 
 
