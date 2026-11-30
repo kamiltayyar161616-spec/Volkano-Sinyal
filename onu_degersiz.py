@@ -81,7 +81,7 @@ def yeni_kosul(st, sov, n):
 
 
 YENI_AD = {"4": "Toplam gol", "7": "MS+A/Ü", "700": "A/Ü+KG", "90": "İY/MS", "86": "Doğru skor", "718": "İY+MS skor",
-           "11": "Kazanma farkı", "87": "İlk gol", "863": "Handikap(2 yol)"}
+           "11": "Kazanma farkı", "87": "İlk gol"}      # 863 çıkarıldı: gol handikapı değil (oranlar korner/başka pazar gibi)
 
 
 def ortak(lh, la):
