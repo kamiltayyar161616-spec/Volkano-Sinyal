@@ -273,6 +273,15 @@ def etiket(yon, r, dk, L, to):
     return ("", "")
 
 
+def oyna_sec(yon, L, od, to, sinif):
+    """Kartın OYNA butonu hangi bahis için: etikete göre. OYNAMA -> None."""
+    if sinif == "no":
+        return None
+    if sinif == "ters":
+        return {"sec": f"MS {'Alt' if yon == 'Üst' else 'Üst'} {L:g}", "oran": to, "not": "TERS"}
+    return {"sec": f"MS {yon} {L:g}", "oran": od, "not": "DÜZ" if sinif == "duz" else "sinyal"}
+
+
 def tur(c):
     """iddaa'daki BÜTÜN canlı futbol maçları: maç sonu Alt/Üst (st 14) her çizgi, Üst ve Alt; Pinnacle (7M) gol beklentisiyle değer; ≤ ESIK -> sinyal"""
     b = B()
@@ -359,7 +368,8 @@ def tur(c):
                     pass
                 _liste[f"{e['i']}|{sinyal}"] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "sinyal": sinyal, "oran": od,
                                                 "adil": round(1 / p, 2), "r": round(r, 3), "kirmizi": kirmizi, "cizgiler": cizgiler,
-                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to), "iid": e["i"], "link": IDLINK.format(e["i"]), "lig": lig}
+                                                "ters_oran": to, "etiket": etiket(nn, r, dk, L, to), "iid": e["i"], "link": IDLINK.format(e["i"]), "lig": lig,
+                                                "oyna": oyna_sec(nn, L, od, to, etiket(nn, r, dk, L, to)[1])}
         if len(ust_bu) >= 3:
             ust_bu.sort()
             oc = ust_bu[(len(ust_bu) - 1) // 2]

@@ -55,7 +55,8 @@
   <div class="pk"><span>SKOR +1 GOL</span><b>Üst {{ x.p1 }}</b><i>@{{ x.p1_oran or '–' }}</i></div>
 </div>
 <div class="uc-cz">{% for z in x.barem %}<span{% for k in x.cizgiler %}{% if k.c == z.c %} class="sg"{% endif %}{% endfor %}>{{ z.c }} · Ü {{ z.ust or '–' }} / A {{ z.alt or '–' }}</span>{% endfor %}</div>
-<a class="uc-btn" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA (iddaa)</a>
+<a class="uc-btn" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA: MS Üst {{ x.orta }} @{{ x.orta_oran }}</a>
+<div class="uc-m" style="margin-top:4px">iddaa'da "Alt/Üst {{ x.orta }}" satırında <b>Üst</b>'e bas · alternatif: Üst {{ x.p1 }} @{{ x.p1_oran or '–' }}</div>
 <div class="uc-m" style="margin-top:6px">Geçmiş: 9 maçın 9'unda gol geldi · orta çizgi 6/9, ROI ≈ +35%</div>
 </div>
 {% endfor %}{% endif %}
@@ -67,7 +68,8 @@
 <div class="uc-s"><b>{{ x.sinyal }}</b> · iddaa {{ x.oran }} · adil {{ x.adil }} · değer {{ x.r }}</div>
 {% if x.etiket and x.etiket[0] %}<div class="uc-e {{ x.etiket[1] }}">{{ x.etiket[0] }}</div>{% endif %}
 {% if x.cizgiler %}<div class="uc-cz">{% for z in x.cizgiler %}<span>{{ z.c }} · Ü {{ z.ust or '–' }} / A {{ z.alt or '–' }}</span>{% endfor %}</div>{% endif %}
-{% if x.link %}<a class="uc-btn sm" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA</a>{% endif %}</div>
+{% if x.link and x.oyna %}<a class="uc-btn sm" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA: {{ x.oyna.sec }} @{{ x.oyna.oran or '–' }}</a>
+<div class="uc-m" style="margin-top:4px">{{ x.oyna.not }} · iddaa'da maç sonu Alt/Üst tablosunda bu satırı seç</div>{% elif x.link and x.oyna is defined %}<div class="uc-m" style="margin-top:8px">Oynanacak bahis yok (OYNAMA)</div>{% endif %}</div>
 {% else %}<div class="uc-card uc-m">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
 
 {% if d.ozet and d.ozet.tablo %}
