@@ -26,6 +26,8 @@ from zoneinfo import ZoneInfo
 
 import istat_ajan as IS
 import pinnacle_canli as PC
+import pin_canli as PCL             # λ (gol beklentisi) çözümü — SBOBET Alt/Üst için
+import sbo_canli as SB              # 01.12.2026 kullanıcı: PİNN'e SBOBET (NowGoal) sekmeleri + Karar (çift teyit)
 import pin7m_canli as PW            # 01.12.2026: PinnWire demo kotası (429) yerine 7M Pinnacle — ücretsiz, sınırsız (eski: pinnwire_canli)
 
 TR = ZoneInfo("Europe/Istanbul")
@@ -299,6 +301,10 @@ def db():
     for tb in ("psinyal", "psinyal_t", "pkupon", "pkupon_t"):      # 01.12 PİNN: son golden (ya da maç başından) bu yana sn — Bingo tablolarına dokunulmaz
         if "gol_sn" not in [r[1] for r in c.execute(f"PRAGMA table_info({tb})")]:
             c.execute(f"ALTER TABLE {tb} ADD COLUMN gol_sn INTEGER")
+    # 01.12 kullanıcı: SBOBET 75+ / Tüm maç ve KARAR (Pinnacle + SBOBET çift teyit) — Pinnacle ile aynı şema
+    for yeni, kaynak in (("ssinyal", "psinyal"), ("ssinyal_t", "psinyal"), ("karsinyal", "psinyal"), ("skupon", "pkupon"), ("skupon_t", "pkupon"), ("karkupon", "pkupon")):   # (ksinyal adı Bingo'da dolu)
+        c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
+        c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1448,7 +1454,7 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=Non
             else:
                 c.execute(f"UPDATE {tab} SET max_dusus=MAX(max_dusus, ?), son_at=? WHERE xid=? AND sec=?", (round(dus, 4), at, x["I"], sec))
             gsn = int(t - _skor[x["I"]][1]) if _skor.get(x["I"], (None, 0))[1] else (int(x["dk"] * 60) if x["s1"] + x["s2"] == 0 else None)    # son golden bu yana; 0-0'da maç başından
-            if r is None and tab.startswith("psinyal"):
+            if r is None and tab.startswith(("psinyal", "ssinyal")):
                 c.execute(f"UPDATE {tab} SET gol_sn=? WHERE xid=? AND sec=?", (gsn, x["I"], sec))
             kes = 0.0
             if kupon_tab:
@@ -1492,13 +1498,16 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=Non
 
 
 PIN_AKTIF = True            # 16.11.2026: pinnacle.com Cloudflare'i sunucu IP'sini engelliyor -> Pinnacle verisi PinnWire'dan (pinnwire_canli.py)
-_pesle = {}                 # 1xbet I -> Pinnacle matchupId ("" yok, float = son deneme)
+_pesle = _PESLE = {}        # 1xbet I -> Pinnacle matchupId ("" yok, float = son deneme)
+_sesle = {}                 # 01.12: 1xbet I -> NowGoal maç no (SBOBET)
+_SIDX = {}                  # NowGoal adları token dizini
 
 
-def _pinnacle_esle(X, P, dk_min=None):
+def _pinnacle_esle(X, P, dk_min=None, onb=None):
     """{xid: Pinnacle maçı} — isim benzerliği (iki takım ≥ 0.5), skor biliniyorsa aynı olmalı"""
     Q = {}
     dk_min = GEC_DK - 5 if dk_min is None else dk_min
+    _pesle = _PESLE if onb is None else onb
     for x in X.values():
         if x["dk"] < dk_min:
             continue
@@ -1561,9 +1570,102 @@ def _gercek_ozet(c):
             "roi": 100 * kar / (50 * biten) if biten else None, "L": list(reversed(L))[:25]}
 
 
+def sbo_tur(c, X, IO, now, at):
+    """01.12: SBOBET (NowGoal) ana Alt/Üst -> λ -> skor+0.5 / +1.5 / +2.5 adil oran; Pinnacle ile aynı takip (75+ ve tüm maç)"""
+    R_ = SB.adlar()[:8000]
+    if _SIDX.get("n") != (len(R_), R_[0][0] if R_ else None):     # token dizini (adlar 60 sn'de bir yenilenir)
+        idx = {}
+        for i, a, b in R_:
+            for tk in (IS._tok(a) | IS._tok(b)) - GENEL:
+                idx.setdefault(tk, set()).add(i)
+        _SIDX.update(n=(len(R_), R_[0][0] if R_ else None), idx=idx, ad={i: (a, b) for i, a, b in R_})
+    idx, AD = _SIDX["idx"], _SIDX["ad"]
+    Qad = {}
+    for x in X.values():                                     # isim eşleşmesi (skor yok) — sadece ortak kelimeli adaylar
+        v = _sesle.get(x["I"])
+        if isinstance(v, float) and time.time() - v < 120:
+            continue
+        if v and not isinstance(v, float) and v in AD:
+            Qad[x["I"]] = {"ev": AD[v][0], "dep": AD[v][1]}; continue
+        aday = set()
+        for tk in (IS._tok(x["ev"]) | IS._tok(x["dep"])) - GENEL:
+            aday |= idx.get(tk, set())
+        best = None
+        for i in aday:
+            a, b = AD[i]
+            s1, s2 = _bz(x["ev"], a), _bz(x["dep"], b)
+            if s1 >= 0.5 and s2 >= 0.5 and (not best or s1 + s2 > best[0] or (s1 + s2 == best[0] and int(i) > int(best[1]))):
+                best = (s1 + s2, i)
+        _sesle[x["I"]] = best[1] if best else time.time()
+        if best:
+            Qad[x["I"]] = {"ev": AD[best[1]][0], "dep": AD[best[1]][1]}
+    if len(_sesle) > 5000:
+        _sesle.clear()
+    S_ = SB.canli(list({v for v in (_sesle.get(xid) for xid in Qad) if v and not isinstance(v, float)}))
+    Q = {}
+    for xid, q in Qad.items():
+        ngid = _sesle.get(xid)
+        o = S_.get(ngid) if ngid and not isinstance(ngid, float) else None
+        x = X.get(xid)
+        if not o or not x:
+            continue
+        g = x["s1"] + x["s2"]
+        try:
+            lam = PCL._lam(o["cizgi"], g, o["ust"], o["alt"])
+        except Exception:
+            continue
+        au = {}
+        for cz in (g + 0.5, g + 1.5, g + 2.5):
+            try:
+                pu = 1 / PCL._ust_adil(cz, g, lam)
+            except Exception:
+                continue
+            if 0.01 < pu < 0.99:
+                au[cz] = {"ust": round(1 / pu, 3), "alt": round(1 / (1 - pu), 3)}
+        if au:
+            Q[xid] = {"ev": q["ev"], "dep": q["dep"], "skor": (x["s1"], x["s2"]), "ms": {}, "au": au, "kt": o["t"]}
+    n75 = gec_tur(c, X, IO, now, at, "ssinyal", {k: v for k, v in Q.items() if X[k]["dk"] >= GEC_DK - 5}, kupon_tab="skupon")
+    nt = gec_tur(c, X, IO, now, at, "ssinyal_t", Q, dk_min=1, kupon_tab="skupon_t")
+    for tb in ("ssinyal", "skupon", "ssinyal_t", "skupon_t"):
+        sonuclandir(c, X, now, tb)
+    return f"SBOBET eşleşen {len(Qad)} · oranlı {len(Q)} · yeni {n75}/{nt}"
+
+
+KARAR_SN = 120
+
+
+def karar_tur(c, X, IO, at):
+    """01.12 kullanıcı: KARAR = çift teyit. Aynı maçta, aynı skorda, 120 sn içinde hem Pinnacle hem SBOBET KESKİN düşüş verdiyse
+    mevcut skorun Üst +0.5'i iddaa oranıyla 50 ₺ sanal (maç+skor başına bir kez)."""
+    n = 0
+    sinir = (datetime.now(timezone.utc) - timedelta(seconds=KARAR_SN + 60)).isoformat(timespec="seconds")
+    P_ = c.execute("SELECT xid, skor, at, sec, dusus, pin_once, pin_oran, pin_adil, dk FROM pkupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
+    S_ = c.execute("SELECT xid, skor, at, sec, dusus FROM skupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
+    for xid, sk, pat, psec, pdus, p1, p2, padil, dk in P_:
+        es = [s_ for s_ in S_ if s_[0] == xid and s_[1] == sk and abs((datetime.fromisoformat(s_[2]) - datetime.fromisoformat(pat)).total_seconds()) <= KARAR_SN]
+        x = X.get(xid)
+        if not es or not x or f"{x['s1']}-{x['s2']}" != sk:
+            continue
+        g = x["s1"] + x["s2"]
+        u05 = f"Üst {g + 0.5:g}"
+        io = (IO.get(xid) or {}).get(u05)
+        if not io or io < PK_MIN:
+            continue
+        cur = c.execute("""INSERT OR IGNORE INTO karkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (xid, u05, at, x["ev"], x["dep"], x["lig"], x["dk"], sk, pdus, p1, p2, padil, io, PK_TUTAR, "keskin05", f"P:{psec} + S:{es[0][3]}"))
+        if cur.rowcount == 1:
+            n += 1
+            c.execute("""INSERT OR IGNORE INTO karsinyal (xid, sec, at, ev, dep, lig, pazar, cizgi, dk, skor, x_once, x_oran, dusus, x_adil, iddaa, deger, max_dusus, son_at, tur)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (xid, u05, at, x["ev"], x["dep"], x["lig"], "A/Ü", g + 0.5, x["dk"], sk, p1, p2, pdus, padil, io, None, pdus, at, "keskin"))
+    return n
+
+
 def gec_page_data(gun=None, tab="gsinyal"):
-    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t"}.get(tab)
-    out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if ktab else None}
+    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t", "ssinyal": "skupon", "ssinyal_t": "skupon_t", "karsinyal": "karkupon"}.get(tab)
+    out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if ktab else None,
+           "sbo": SB.rapor() if tab.startswith("ssinyal") else None}
     if not os.path.exists(DB):
         return out
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20)
@@ -1833,6 +1935,16 @@ def tur():
             sonuclandir(c, X, now, "pkupon_t")
         except Exception as e:
             _last["pin_hata"] = f"tüm maç: {type(e).__name__}: {str(e)[:120]}"
+        try:
+            _last["sbo"] = sbo_tur(c, X, IO, now, at)
+        except Exception as e:
+            _last["sbo_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
+        try:
+            _last["karar_yeni"] = karar_tur(c, X, IO, at)
+            sonuclandir(c, X, now, "karsinyal")
+            sonuclandir(c, X, now, "karkupon")
+        except Exception as e:
+            _last["karar_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
         _last["pin_hata"] = None
     except Exception as e:
         _last["pin_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
