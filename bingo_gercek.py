@@ -21,6 +21,7 @@ LISTE_URL = "https://betslipv2.iddaa.com/played-betslips-and-pendings?page=1&lim
 RED_TEKRAR_SURE = 90          # 01.12: iddaa kuponu oluşturmazsa (MBS reddi) sinyalden sonra 90 sn'ye kadar yeniden dene
 _kilit = threading.Lock()
 TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
+IDD_DUSMUS, MAX_GECIKME = 0.02, 30   # 01.12 ölçüm (bingo_zaman): iddaa bizden önce %2+ düşürmüşse 1/6 tuttu, ROI -79% -> oynanmaz; Pinnacle kaydı 30 sn'den eskiyse oynanmaz
 SOV_BEKLE = 60          # 01.12: iddaa tek A/Ü pazarının çizgisi REST'te geç güncelleniyor — en fazla 60 sn beklenir (skor/çizgi kontrolü sürer)
 KOA.TUTAR = TUTAR
 # 01.12: kupon_oyna_api'nin canlı bülteni (type=0) sadece ana Alt/Üst çizgisini içeriyor — Üst 4.5/5.5/6.5 gibi çizgiler orada yok
@@ -239,6 +240,12 @@ def main():
                 if yas > MAX_YAS:
                     yaz(dict(em, durum=f"eski emir ({yas:.0f} sn)", at=time.time())); continue
                 oynanan.add(key)
+                if em.get("idd_once") and em.get("oran") and em["idd_once"] > em["oran"] * (1 + IDD_DUSMUS):
+                    yaz(dict(em, durum=f"iddaa zaten düşürmüş ({em['idd_once']} -> {em['oran']}), oynanmadı", at=time.time()))
+                    log(f"ATLA (iddaa önce düşürmüş) {em['mac']} {em['sec']} {em['idd_once']} -> {em['oran']}"); continue
+                if em.get("gecikme") is not None and em["gecikme"] > MAX_GECIKME:
+                    yaz(dict(em, durum=f"geç sinyal ({em['gecikme']:.0f} sn), oynanmadı", at=time.time()))
+                    log(f"ATLA (geç sinyal {em['gecikme']:.0f} sn) {em['mac']} {em['sec']}"); continue
                 log(f"EMİR {em['mac']} | {em['dk']}' {em['skor']} | {em['sec']} @{em['oran']} ({em['tur']}, sinyal {em['sinyal']})")
                 durum, odd, ono = oyna(em)
                 log(f"  -> {durum} @{odd}")

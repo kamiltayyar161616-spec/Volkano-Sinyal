@@ -17,7 +17,7 @@ HDA = "https://odds.7m.com.cn/DataByLive2/{}_hda.js?f={}"
 OU = "https://odds.7m.com.cn/DataByLive2/{}_ou.js?f={}"
 GMT8 = timezone(timedelta(hours=8))
 ARALIK = 20            # aynı maçın oranını en fazla 20 sn'de bir oku
-ARALIK_ONC = 8         # 01.12: öncelikli maçlar (Bingo'da 70. dk+ eşleşmiş) 8 sn'de bir
+ARALIK_ONC = 5         # 01.12: öncelikli maçlar (Bingo'da 70. dk+ eşleşmiş) 5 sn'de bir (ölçüm: 7M gecikmesi medyan 19 sn, bizim payımızı kısalt)
 TAZE = 600             # Pinnacle kaydı en fazla 10 dk eski olabilir
 S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "Referer": "https://www.7msport.com/"})
 _d = {"at": None, "hata": None, "istek_gun": None, "istek": 0, "kota": "sınırsız", "anahtar": "7M (ücretsiz)", "sport": "futbol",
