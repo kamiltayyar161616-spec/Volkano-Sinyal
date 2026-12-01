@@ -1493,7 +1493,9 @@ def gec_page_data(gun=None, tab="gsinyal"):
         TURS = {}
         for k in K:
             k["tur"] = tur_of(k)
-        for tr_ in ("keskin", "zaman"):
+            if k["tur"] == "keskin" and k.get("sinyal"):
+                k["tur"] = "keskin05"              # 01.12 kuralı: keskin sinyalde mevcut skor Üst +0.5 oynandı
+        for tr_ in ("keskin05", "keskin", "zaman"):
             Bt = [k for k in B if k["tur"] == tr_]; At = [k for k in A if k["tur"] == tr_]
             kt = sum(net(k) for k in Bt)
             TURS[tr_] = {"n": len(Bt) + len(At), "biten": len(Bt), "tutan": sum(k["sonuc"] == "tuttu" for k in Bt), "acik": len(At),
