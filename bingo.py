@@ -76,6 +76,9 @@ _SITE = {   # 1xbet'e göre geride kalan oynanabilir siteler — her biri ayrı 
     "admiral": {"ad": "Admiral", "s": "asinyal", "b": "abahis", "sn": 20, "bekle": {}, "esle": {}},
 }
 _skor = {}                  # xid -> (skor, değiştiği an)
+_ide = {}                   # 01.12: xid (1xbet) -> iddaa event id (gerçek kupon emri için)
+EMIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "bingo", "emir.jsonl")   # 01.12: GERÇEK kupon emirleri (bingo_gercek.py okur)
+GERCEK_TUR = ("keskin05", "keskin")      # 01.12 kullanıcı: sadece bu ikisi gerçek kupon (50 ₺, durma limiti yok)
 _K = {}                     # kaynak durumu: {ad: {t, ara, taban, veri, vt, hata, ardisik}}
 
 
@@ -1422,13 +1425,26 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                 onceki = [v for tt, v in h if t - PK_SN <= tt < t]      # son 60 sn'deki önceki okumalar
                 kes = (max(onceki) - o) / max(onceki) if onceki else 0.0
                 tepe60 = max(onceki) if onceki else o
-            # 01.12 kullanıcı: KESKİN sinyal gol ister (Üst, beraberlikte 1/2, geride olan, X) -> o anki skorun Üst +0.5'i oynanır (iddaa oranı)
-            k_sec, k_io = (f"Üst {x['s1'] + x['s2'] + 0.5:g}", (IO.get(x["I"]) or {}).get(f"Üst {x['s1'] + x['s2'] + 0.5:g}")) if tur == "keskin" else (sec, io)
-            if tab == "psinyal" and kes >= PK_ESIK and k_io and PK_MIN <= k_io <= PK_MAX:     # sanal kupon: anlık %5+ düşüş, maç+oynanan seçenek başına bir kez
-                dus = kes
-                c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                          (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, tur, sec))
+            # 01.12 kullanıcı: KESKİN sinyalde iki kupon — (a) mevcut skorun Üst +0.5'i [keskin05], (b) düşen seçeneğin kendisi [keskin]. ZAMAN: seçeneğin kendisi.
+            if tab == "psinyal" and kes >= PK_ESIK:
+                u05 = f"Üst {x['s1'] + x['s2'] + 0.5:g}"
+                plan = ([(u05, "keskin05")] + ([(sec, "keskin")] if sec != u05 else [])) if tur == "keskin" else [(sec, "zaman")]
+                for k_sec, k_tur in plan:
+                    k_io = (IO.get(x["I"]) or {}).get(k_sec)
+                    if not k_io or not PK_MIN <= k_io <= PK_MAX:
+                        continue
+                    cur = c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec))
+                    if cur.rowcount == 1 and k_tur in GERCEK_TUR and _ide.get(x["I"]):
+                        try:
+                            os.makedirs(os.path.dirname(EMIR), exist_ok=True)
+                            with open(EMIR, "a") as f:
+                                f.write(json.dumps({"t": time.time(), "xid": x["I"], "eid": _ide[x["I"]], "sec": k_sec, "oran": k_io, "tur": k_tur, "sinyal": sec,
+                                                    "mac": f"{x['ev']} - {x['dep']}", "dk": x["dk"], "skor": f"{x['s1']}-{x['s2']}", "dusus": round(kes, 4)},
+                                                   ensure_ascii=False) + "\n")
+                        except Exception as e:
+                            _last["emir_hata"] = f"{type(e).__name__}: {e}"
     if len(_xgec) > 20000:
         for k in [k for k, h in _xgec.items() if not h or t - h[-1][0] > 600]:
             del _xgec[k]
@@ -1468,6 +1484,33 @@ def _pinnacle_esle(X, P):
     return Q
 
 
+def _gercek_ozet(c):
+    """01.12: GERÇEK kuponlar (bingo_gercek.py -> data/bingo/gercek.jsonl), sonuç pkupon'dan (aynı xid+sec)"""
+    yol = os.path.join(os.path.dirname(EMIR), "gercek.jsonl")
+    L = []
+    if os.path.exists(yol):
+        for s_ in open(yol).read().splitlines()[-500:]:
+            try:
+                L.append(json.loads(s_))
+            except Exception:
+                pass
+    G = [g for g in L if g.get("durum") == "GÖNDERİLDİ"]
+    kar = 0.0; biten = tutan = 0
+    for g in L:
+        g["saat"] = datetime.fromtimestamp(g.get("at") or g["t"], TR).strftime("%d.%m %H:%M")
+        g["sonuc"] = None; g["net"] = 0
+        if g.get("durum") != "GÖNDERİLDİ":
+            continue
+        r = c.execute("SELECT sonuc, final FROM pkupon WHERE xid=? AND sec=?", (g["xid"], g["sec"])).fetchone()
+        if r and r[0] in ("tuttu", "yattı"):
+            g["sonuc"], g["final"] = r[0], r[1]
+            o = float(g.get("gonderilen") or g["oran"])
+            g["net"] = (o - 1) * g.get("tutar", 50) if r[0] == "tuttu" else -g.get("tutar", 50)
+            kar += g["net"]; biten += 1; tutan += r[0] == "tuttu"
+    return {"n": len(G), "biten": biten, "tutan": tutan, "acik": len(G) - biten, "kar": kar, "deneme": len(L),
+            "roi": 100 * kar / (50 * biten) if biten else None, "L": list(reversed(L))[:25]}
+
+
 def gec_page_data(gun=None, tab="gsinyal"):
     out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if tab == "psinyal" else None}
     if not os.path.exists(DB):
@@ -1493,8 +1536,8 @@ def gec_page_data(gun=None, tab="gsinyal"):
         TURS = {}
         for k in K:
             k["tur"] = tur_of(k)
-            if k["tur"] == "keskin" and k.get("sinyal"):
-                k["tur"] = "keskin05"              # 01.12 kuralı: keskin sinyalde mevcut skor Üst +0.5 oynandı
+            if k["tur"] == "keskin" and k.get("sinyal") and k["sinyal"] != k["sec"]:
+                k["tur"] = "keskin05"              # 01.12 17:15–17:25 arası kayıtlar: keskin sinyalde Üst +0.5 oynandı
         for tr_ in ("keskin05", "keskin", "zaman"):
             Bt = [k for k in B if k["tur"] == tr_]; At = [k for k in A if k["tur"] == tr_]
             kt = sum(net(k) for k in Bt)
@@ -1513,6 +1556,7 @@ def gec_page_data(gun=None, tab="gsinyal"):
                         "bakiye": PK_KASA + kar - PK_TUTAR * len(A), "roi": 100 * kar / (PK_TUTAR * len(B)) if B else None,
                         "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items(), key=lambda kv: ("%5–10", "%10–15", "%15+").index(kv[0]))],
                         "tur": TURS,
+                        "gercek": _gercek_ozet(c),
                         "L": K[:60]}
     try:
         R = [dict(r) for r in c.execute(f"SELECT * FROM {tab} ORDER BY at DESC")]
@@ -1607,6 +1651,7 @@ def tur():
         n_v += v is not None
         if x["dk"] > MAX_DK:
             continue
+        _ide[x["I"]] = i["i"]
         for pazar, sec, cz, io, S in adaylar(i, x, v):
             IO.setdefault(x["I"], {})[sec] = io
             if "X" not in S:
