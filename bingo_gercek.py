@@ -162,10 +162,23 @@ def _secenek(E, eid, sec):
     return None
 
 
+def skor_simdi(eid):
+    """maç detayından anlık skor 'g1-g2' (okunamazsa None)"""
+    try:
+        d = requests.get(DETAY.format(int(eid)), headers=KOA.H, timeout=10).json().get("data") or {}
+        sc = d.get("sc") or {}
+        return f"{int(sc['ht']['c'])}-{int(sc['at']['c'])}"
+    except Exception:
+        return None
+
+
 def oyna(em):
     key = f"{em['eid']}|{em['sec']}"
     bas = time.time()
-    while True:
+    for _tur in range(15):                              # en fazla 15 deneme (≈45 sn) — sonsuz döngü olmaz
+        sk = skor_simdi(em["eid"])                      # 01.12 GÜVENLİK: sinyalden sonra gol olduysa çizgi anlamını yitirir — oynanmaz
+        if sk and em.get("skor") and sk != em["skor"]:
+            return f"skor değişti ({em['skor']} -> {sk}), oynanmadı", None, None
         try:
             r = secenek_bul(em["eid"], em["sec"])
         except Exception as ex:
@@ -186,6 +199,13 @@ def oyna(em):
             return f"oran {odd} < {MIN_ORAN}", odd, ono
         else:
             KOA.SON_HATA = getattr(KOA, "SON_HATA", [None]); KOA.SON_HATA[0] = None
+            if em["sec"].split()[0] in ("Üst", "Alt"):      # 01.12 GÜVENLİK: gönderilecek pazarın çizgisi tam olarak istenen çizgi mi (son kez)
+                r2 = secenek_bul(em["eid"], em["sec"])
+                if not r2 or r2[0] == "SOV" or r2[0] != mid or r2[1] != ono:
+                    sebep = "son kontrolde çizgi tutmadı"
+                    if time.time() - bas + 3 > SOV_BEKLE:
+                        return f"çizgi doğrulanamadı, oynanmadı", None, None
+                    time.sleep(3); continue
             if KOA.kupon_oyna(em["eid"], mid, ono, odd, mn, cn):
                 return "GÖNDERİLDİ", odd, ono
             sebep = f"iddaa reddetti ({KOA.SON_HATA[0] or '?'})"
@@ -193,6 +213,7 @@ def oyna(em):
             return sebep, odd, ono
         log(f"{key}: {sebep} — {TEKRAR_SN} sn sonra tekrar")
         time.sleep(TEKRAR_SN)
+    return "deneme sınırı doldu, oynanmadı", None, None
 
 
 def main():
