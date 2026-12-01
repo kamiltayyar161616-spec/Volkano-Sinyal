@@ -14,6 +14,8 @@
   .r1{ display:flex; align-items:baseline; gap:8px; } .r1 .dk{ color:#ff5a4f; font-weight:800; font-size:14px; min-width:34px; }
   .r1 .tk{ flex:1; font-weight:700; font-size:13.5px; } .r1 .sn{ font-size:12px; font-weight:800; }
   .r2{ font-size:11px; color:var(--chalk-faint); margin:2px 0 6px 42px; }
+  .skr{ display:inline-block; white-space:nowrap; font-size:12px; font-weight:800; color:#fff; padding:1px 8px; margin-right:6px; border-radius:8px; background:rgba(224,160,48,.22); }
+  .r1 .sn{ text-align:right; white-space:nowrap; }
   .r3{ display:flex; flex-wrap:wrap; gap:6px; margin-left:42px; align-items:center; }
   .sec{ font-weight:800; font-size:14px; color:#e0a030; }
   .o{ font-size:11.5px; padding:2px 8px; border-radius:10px; background:rgba(255,255,255,.06); } .o b{ font-size:13px; }
@@ -91,9 +93,9 @@
   </div>{% endfor %}
 </div>
 {% for x in k.L[:20] %}<div class="kc {{ 'ok' if x.sonuc == 'tuttu' else 'no' if x.sonuc == 'yattı' else 'canli' }}">
-  <div class="r1"><span class="dk">{{ x.dk }}'</span><span class="tk">{{ x.ev }} – {{ x.dep }}</span><span class="sn {{ 'p' if x.sonuc == 'tuttu' else 'n' if x.sonuc == 'yattı' else '' }}">{{ x.sonuc or 'açık' }}{% if x.final %} · {{ x.final }}{% endif %}</span></div>
-  <div class="r2">{{ x.saat }} · {{ x.lig or '' }} · o an {{ x.skor }}</div>
-  <div class="r3"><span class="sec">{{ x.sec }}</span><span class="o">{{ '⚡ keskin' if x.tur == 'keskin' else '⏳ zaman' }}{% if x.sinyal and x.sinyal != x.sec %} · sinyal {{ x.sinyal }}{% endif %}</span><span class="o">iddaa <b>@{{ x.iddaa }}</b> · {{ x.tutar|int }} ₺</span><span class="o">Pinnacle {{ x.pin_once }} → {{ x.pin_oran }} (<b class="n">-%{{ '%.0f'|format(100*x.dusus) }}</b>)</span>{% if x.sonuc %}<span class="o"><b class="{{ 'p' if x.net > 0 else 'n' }}">{{ '%+.0f'|format(x.net) }} ₺</b></span>{% endif %}</div>
+  <div class="r1"><span class="dk">{{ x.dk }}'</span><span class="tk">{{ x.ev }} – {{ x.dep }}</span><span class="sn {{ 'p' if x.sonuc == 'tuttu' else 'n' if x.sonuc == 'yattı' else '' }}">{{ x.sonuc or 'açık' }}{% if x.final %}<br>{{ x.final }}{% endif %}</span></div>
+  <div class="r2"><span class="skr">sinyal anı {{ x.skor }}</span> {{ x.saat }} · {{ x.lig or '' }}</div>
+  <div class="r3"><span class="sec">{{ x.sec }}</span><span class="o">{{ '⚡ keskin → Üst +0.5' if x.tur == 'keskin05' else '⚡ keskin' if x.tur == 'keskin' else '⏳ zaman' }}{% if x.sinyal and x.sinyal != x.sec %} · sinyal {{ x.sinyal }}{% endif %}</span><span class="o">iddaa <b>@{{ x.iddaa }}</b> · {{ x.tutar|int }} ₺</span><span class="o">Pinnacle {{ x.pin_once }} → {{ x.pin_oran }} (<b class="n">-%{{ '%.0f'|format(100*x.dusus) }}</b>)</span>{% if x.sonuc %}<span class="o"><b class="{{ 'p' if x.net > 0 else 'n' }}">{{ '%+.0f'|format(x.net) }} ₺</b></span>{% endif %}</div>
 </div>{% endfor %}
 {% endif %}
 <h2 class="section">📈 KARNE (biten)</h2>
