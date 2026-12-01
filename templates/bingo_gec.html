@@ -57,7 +57,7 @@
   {% for tn, tz in k.tur.items() %}
     <div class="kx-t {{ tn }}">
       <div class="kx-th">{{ '⚡ KESKİN' if tn == 'keskin' else '⏳ ZAMAN' }}</div>
-      <div class="kx-td">{{ 'Üst · beraberlikte MS 1/2 · geride olan, X' if tn == 'keskin' else 'Alt · öndeki takım' }}</div>
+      <div class="kx-td">{{ 'Üst · beraberlikte MS 1/2 · geride olan, X → oynanan: skor Üst +0.5' if tn == 'keskin' else 'Alt · öndeki takım' }}</div>
       <div class="kx-tn {{ 'p' if tz.kar >= 0 else 'n' }}">{{ '%+.0f'|format(tz.kar) }} ₺</div>
       <div class="kx-ts">{{ tz.tutan }}/{{ tz.biten }} tuttu · ROI {{ roi(tz.roi) if tz.roi is not none else '-' }}{% if tz.acik %} · {{ tz.acik }} açık{% endif %}</div>
     </div>
@@ -69,7 +69,7 @@
 {% for x in k.L[:20] %}<div class="kc {{ 'ok' if x.sonuc == 'tuttu' else 'no' if x.sonuc == 'yattı' else 'canli' }}">
   <div class="r1"><span class="dk">{{ x.dk }}'</span><span class="tk">{{ x.ev }} – {{ x.dep }}</span><span class="sn {{ 'p' if x.sonuc == 'tuttu' else 'n' if x.sonuc == 'yattı' else '' }}">{{ x.sonuc or 'açık' }}{% if x.final %} · {{ x.final }}{% endif %}</span></div>
   <div class="r2">{{ x.saat }} · {{ x.lig or '' }} · o an {{ x.skor }}</div>
-  <div class="r3"><span class="sec">{{ x.sec }}</span><span class="o">{{ '⚡ keskin' if x.tur == 'keskin' else '⏳ zaman' }}</span><span class="o">iddaa <b>@{{ x.iddaa }}</b> · {{ x.tutar|int }} ₺</span><span class="o">Pinnacle {{ x.pin_once }} → {{ x.pin_oran }} (<b class="n">-%{{ '%.0f'|format(100*x.dusus) }}</b>)</span>{% if x.sonuc %}<span class="o"><b class="{{ 'p' if x.net > 0 else 'n' }}">{{ '%+.0f'|format(x.net) }} ₺</b></span>{% endif %}</div>
+  <div class="r3"><span class="sec">{{ x.sec }}</span><span class="o">{{ '⚡ keskin' if x.tur == 'keskin' else '⏳ zaman' }}{% if x.sinyal and x.sinyal != x.sec %} · sinyal {{ x.sinyal }}{% endif %}</span><span class="o">iddaa <b>@{{ x.iddaa }}</b> · {{ x.tutar|int }} ₺</span><span class="o">Pinnacle {{ x.pin_once }} → {{ x.pin_oran }} (<b class="n">-%{{ '%.0f'|format(100*x.dusus) }}</b>)</span>{% if x.sonuc %}<span class="o"><b class="{{ 'p' if x.net > 0 else 'n' }}">{{ '%+.0f'|format(x.net) }} ₺</b></span>{% endif %}</div>
 </div>{% endfor %}
 {% endif %}
 <h2 class="section">📈 KARNE (biten)</h2>

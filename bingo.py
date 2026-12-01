@@ -284,8 +284,9 @@ def db():
     # 01.12.2026 kullanıcı: 75+ Pinnacle düşüşüne o anki iddaa oranıyla SANAL kupon (50 ₺, kasa 5000 ₺)
     c.execute("""CREATE TABLE IF NOT EXISTS pkupon (xid INTEGER, sec TEXT, at TEXT, ev TEXT, dep TEXT, lig TEXT, dk INTEGER, skor TEXT,
                  dusus REAL, pin_once REAL, pin_oran REAL, pin_adil REAL, iddaa REAL, tutar REAL, sonuc TEXT, final TEXT, PRIMARY KEY (xid, sec))""")
-    if "tur" not in [r[1] for r in c.execute("PRAGMA table_info(pkupon)")]:
-        c.execute("ALTER TABLE pkupon ADD COLUMN tur TEXT")
+    for kol in ("tur", "sinyal"):
+        if kol not in [r[1] for r in c.execute("PRAGMA table_info(pkupon)")]:
+            c.execute(f"ALTER TABLE pkupon ADD COLUMN {kol} TEXT")    # sinyal: düşen seçenek (keskinde oynanan Üst skor+0.5)
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1421,11 +1422,13 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                 onceki = [v for tt, v in h if t - PK_SN <= tt < t]      # son 60 sn'deki önceki okumalar
                 kes = (max(onceki) - o) / max(onceki) if onceki else 0.0
                 tepe60 = max(onceki) if onceki else o
-            if tab == "psinyal" and kes >= PK_ESIK and io and PK_MIN <= io <= PK_MAX:     # sanal kupon: anlık %5+ düşüş, maç+seçenek başına bir kez
+            # 01.12 kullanıcı: KESKİN sinyal gol ister (Üst, beraberlikte 1/2, geride olan, X) -> o anki skorun Üst +0.5'i oynanır (iddaa oranı)
+            k_sec, k_io = (f"Üst {x['s1'] + x['s2'] + 0.5:g}", (IO.get(x["I"]) or {}).get(f"Üst {x['s1'] + x['s2'] + 0.5:g}")) if tur == "keskin" else (sec, io)
+            if tab == "psinyal" and kes >= PK_ESIK and k_io and PK_MIN <= k_io <= PK_MAX:     # sanal kupon: anlık %5+ düşüş, maç+oynanan seçenek başına bir kez
                 dus = kes
-                c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                          (x["I"], sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe60, o, round(adil, 3), io, PK_TUTAR, tur))
+                c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, tur, sec))
     if len(_xgec) > 20000:
         for k in [k for k, h in _xgec.items() if not h or t - h[-1][0] > 600]:
             del _xgec[k]
