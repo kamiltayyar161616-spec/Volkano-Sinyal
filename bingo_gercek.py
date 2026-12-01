@@ -157,5 +157,33 @@ def main():
         time.sleep(1)
 
 
+def dogrula():
+    """eski kayıtlar: son durumu 'GÖNDERİLDİ' olan emirleri Kuponlarım'dan kontrol et, OLUŞTU / RED yaz (python3 bingo_gercek.py dogrula).
+    Maç bitmiş olabileceği için seçenek no'su yerine maç (eid) + kupon oranı (tek maçlık kupon: toplam oran = seçenek oranı) eşleştirilir."""
+    son = {}
+    for x in open(SONUC).read().splitlines():
+        try:
+            g = json.loads(x); son[(g["eid"], g["sec"])] = g
+        except Exception:
+            pass
+    L = kuponlarim()
+    for (eid, sec), g in son.items():
+        if not str(g.get("durum", "")).startswith("GÖNDERİLDİ"):
+            continue
+        o = float(g.get("gonderilen") or g["oran"])
+        bul = None
+        for b in L:
+            if (b.get("crdl") or 0) / 1000 < g["t"] - 10 or abs(float(b.get("to") or 0) - o) > 0.02:
+                continue
+            if any((m.get("ld") or {}).get("eid") == int(eid) for m in b.get("mc") or []):
+                bul = b
+        if bul:
+            yaz(dict(g, durum="OLUŞTU", gonderilen=bul.get("to") or o, bsid=bul.get("bsid"), at=time.time()))
+            print("OLUŞTU", g["mac"], sec, bul.get("to"))
+        else:
+            yaz(dict(g, durum="RED (iddaa kupon oluşturmadı)", at=time.time()))
+            print("RED", g["mac"], sec, "@", o)
+
+
 if __name__ == "__main__":
-    main()
+    dogrula() if sys.argv[1:] == ["dogrula"] else main()

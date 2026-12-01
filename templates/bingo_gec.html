@@ -16,6 +16,9 @@
   .r2{ font-size:11px; color:var(--chalk-faint); margin:2px 0 6px 42px; }
   .skr{ display:inline-block; white-space:nowrap; font-size:12px; font-weight:800; color:#fff; padding:1px 8px; margin-right:6px; border-radius:8px; background:rgba(224,160,48,.22); }
   .r1 .sn{ text-align:right; white-space:nowrap; }
+  .kx-t.red{ border-left-color:#ff5a4f; }
+  .dz{ display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:8px; }
+  .dz.ok{ color:#3ccf7a; background:rgba(60,207,122,.12); } .dz.bk{ color:#e0a030; background:rgba(224,160,48,.12); } .dz.no{ color:#ff5a4f; background:rgba(255,90,79,.12); }
   .r3{ display:flex; flex-wrap:wrap; gap:6px; margin-left:42px; align-items:center; }
   .sec{ font-weight:800; font-size:14px; color:#e0a030; }
   .o{ font-size:11.5px; padding:2px 8px; border-radius:10px; background:rgba(255,255,255,.06); } .o b{ font-size:13px; }
@@ -84,10 +87,10 @@
     <div><b>{{ g.n }}</b><span>kupon</span></div><div><b>{{ g.biten }}</b><span>biten</span></div>
     <div><b class="p">{{ g.tutan }}</b><span>tutan</span></div><div><b style="color:#e0a030">{{ g.acik }}</b><span>açık</span></div>
   </div>
-  {% for x in g.L[:12] %}<div class="kx-t {{ 'keskin05' if x.durum_k == 'GÖNDERİLDİ' else 'zaman' }}" style="margin-top:6px">
+  {% for x in g.L[:12] %}<div class="kx-t {{ 'keskin05' if x.durum_k == 'GÖNDERİLDİ' else 'red' }}" style="margin-top:6px{{ ';opacity:.6' if x.durum_k != 'GÖNDERİLDİ' else '' }}">
     <div class="kx-tl"><div class="kx-th">{{ x.sec }} <span class="meta">@{{ x.gonderilen or x.oran }}</span></div>
-      <div class="kx-td">{{ x.saat }} · {{ x.mac }} · {{ x.dk }}' {{ x.skor }} · sinyal {{ x.sinyal }}</div>
-      <div class="kx-ts">{{ x.durum }}</div></div>
+      <div class="kx-td"><span class="skr">sinyal anı {{ x.skor }} · {{ x.dk }}'</span>{{ x.saat }} · {{ x.mac }} · sinyal {{ x.sinyal }}</div>
+      <div class="kx-ts"><span class="dz {{ 'ok' if x.durum == 'OLUŞTU' else 'bk' if x.durum_k == 'GÖNDERİLDİ' else 'no' }}">{{ '✓ iddaa onayladı' if x.durum == 'OLUŞTU' else '⏳ onay bekleniyor' if x.durum_k == 'GÖNDERİLDİ' else '✗ ' + x.durum }}</span></div></div>
     <div class="kx-tr">{% if x.sonuc %}<div class="kx-tn {{ 'p' if x.net > 0 else 'n' }}">{{ '%+.0f'|format(x.net) }} ₺</div><div class="kx-ts">{{ x.sonuc }} · {{ x.final }}</div>
       {% elif x.durum_k == 'GÖNDERİLDİ' %}<div class="kx-ts" style="color:#e0a030">açık</div>{% else %}<div class="kx-ts">oynanmadı</div>{% endif %}</div>
   </div>{% endfor %}
