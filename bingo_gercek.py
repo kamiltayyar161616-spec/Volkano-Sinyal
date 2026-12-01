@@ -21,7 +21,7 @@ LISTE_URL = "https://betslipv2.iddaa.com/played-betslips-and-pendings?page=1&lim
 RED_TEKRAR_SURE = 90          # 01.12: iddaa kuponu oluşturmazsa (MBS reddi) sinyalden sonra 90 sn'ye kadar yeniden dene
 _kilit = threading.Lock()
 TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
-SOV_BEKLE = 30          # 01.12: iddaa'nın tek A/Ü pazarının çizgisi REST'te geç güncelleniyor — en fazla 30 sn beklenir
+SOV_BEKLE = 60          # 01.12: iddaa tek A/Ü pazarının çizgisi REST'te geç güncelleniyor — en fazla 60 sn beklenir (skor/çizgi kontrolü sürer)
 KOA.TUTAR = TUTAR
 # 01.12: kupon_oyna_api'nin canlı bülteni (type=0) sadece ana Alt/Üst çizgisini içeriyor — Üst 4.5/5.5/6.5 gibi çizgiler orada yok
 # ("pazar/seçenek bültende yok"). Bingo'nun okuduğu tam canlı bülten (type=1) önce aranır, sonra eskisi.
@@ -175,7 +175,7 @@ def skor_simdi(eid):
 def oyna(em):
     key = f"{em['eid']}|{em['sec']}"
     bas = time.time()
-    for _tur in range(15):                              # en fazla 15 deneme (≈45 sn) — sonsuz döngü olmaz
+    for _tur in range(25):                              # en fazla 25 deneme (≈75 sn) — sonsuz döngü olmaz
         sk = skor_simdi(em["eid"])                      # 01.12 GÜVENLİK: sinyalden sonra gol olduysa çizgi anlamını yitirir — oynanmaz
         if sk and em.get("skor") and sk != em["skor"]:
             return f"skor değişti ({em['skor']} -> {sk}), oynanmadı", None, None
