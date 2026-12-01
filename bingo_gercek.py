@@ -4,7 +4,7 @@ Bu servis emirleri okur, iddaa canlı bülteninden pazarı/seçeneği bulur, gü
 Çalışma klasörü /root/iddaa-bot olmalı (kupon_oyna_api.py ve iddaa_oturum.json orada).
 Kurallar: emir en fazla 30 sn eski · pazar açık (s=1) · güncel oran ≥ 1.20 · aynı maç+seçenek bir kez · pazar kapalı/kilitliyse 6 sn arayla 30 sn'ye kadar tekrar.
 Sonuçlar data/bingo/gercek.jsonl (sayfa buradan okur)."""
-import json, os, sys, time
+import json, os, sys, threading, time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,9 @@ EMIR = os.path.join(KOK, "data", "bingo", "emir.jsonl")
 SONUC = os.path.join(KOK, "data", "bingo", "gercek.jsonl")
 DURUM = os.path.join(KOK, "data", "bingo", "gercek_ofset.json")
 TR = ZoneInfo("Europe/Istanbul")
+LISTE_URL = "https://betslipv2.iddaa.com/played-betslips-and-pendings?page=1&limit=15"
+RED_TEKRAR_SURE = 90          # 01.12: iddaa kuponu oluşturmazsa (MBS reddi) sinyalden sonra 90 sn'ye kadar yeniden dene
+_kilit = threading.Lock()
 TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
 KOA.TUTAR = TUTAR
 
@@ -26,8 +29,49 @@ def log(*a):
 
 
 def yaz(d):
-    with open(SONUC, "a") as f:
+    with _kilit, open(SONUC, "a") as f:
         f.write(json.dumps(d, ensure_ascii=False) + "\n")
+
+
+def kuponlarim():
+    c = KOA.oturum_yukle()
+    h = dict(KOA.H); h["Authorization"] = "Bearer " + c.get("at", "")
+    return requests.get(LISTE_URL, headers=h, cookies=c, timeout=15).json()["data"]["bs"]["b"]
+
+
+def olustu_mu(eid, ono, t_gon):
+    """iddaa 'isSuccess' sadece iletildi demek; kupon MBS'de oluştu mu Kuponlarım'dan bakılır (m7_bot ile aynı yöntem)"""
+    for _ in range(3):
+        try:
+            for b in kuponlarim():
+                if (b.get("crdl") or 0) / 1000 < t_gon - 10:
+                    continue
+                if any((m.get("ld") or {}).get("eid") == int(eid) and (m.get("ld") or {}).get("on") == int(ono) for m in b.get("mc") or []):
+                    return b
+            return None
+        except Exception as ex:
+            log("Kupon listesi okunamadı:", type(ex).__name__); time.sleep(8)
+    return "bilinmiyor"
+
+
+def takip(em, t_gon, ono, odd):
+    """gönderildikten 20 sn sonra kontrol; oluşmadıysa (iddaa reddi) süre dolmadıysa yeniden oyna"""
+    while True:
+        time.sleep(20)
+        b = olustu_mu(em["eid"], ono, t_gon)
+        if b == "bilinmiyor":
+            yaz(dict(em, durum="GÖNDERİLDİ (onay öğrenilemedi)", gonderilen=odd, tutar=TUTAR, at=time.time())); return
+        if b:
+            log(f"  OLUŞTU {em['mac']} {em['sec']} @{b.get('to')} bsid={b.get('bsid')}")
+            yaz(dict(em, durum="OLUŞTU", gonderilen=b.get("to") or odd, bsid=b.get("bsid"), tutar=TUTAR, at=time.time())); return
+        log(f"  RED: iddaa kuponu oluşturmadı {em['mac']} {em['sec']}")
+        if time.time() - em["t"] > RED_TEKRAR_SURE:
+            yaz(dict(em, durum="RED (iddaa kupon oluşturmadı)", gonderilen=odd, tutar=TUTAR, at=time.time())); return
+        durum, odd2, ono2 = oyna(em)
+        if durum != "GÖNDERİLDİ":
+            yaz(dict(em, durum=f"RED, tekrar: {durum}", gonderilen=odd2, tutar=TUTAR, at=time.time())); return
+        log(f"  tekrar gönderildi @{odd2}")
+        t_gon, ono, odd = time.time(), ono2, odd2
 
 
 def secenek_bul(eid, sec):
@@ -63,19 +107,19 @@ def oyna(em):
         except Exception as ex:
             r = None; log("bülten hatası:", ex)
         if not r:
-            return "pazar/seçenek bültende yok", None
+            return "pazar/seçenek bültende yok", None, None
         mid, ono, odd, ms, mn, cn = r
         if ms != 1 or not odd:
             sebep = f"pazar kapalı (s={ms})"
         elif float(odd) < MIN_ORAN:
-            return f"oran {odd} < {MIN_ORAN}", odd
+            return f"oran {odd} < {MIN_ORAN}", odd, ono
         else:
             KOA.SON_HATA = getattr(KOA, "SON_HATA", [None]); KOA.SON_HATA[0] = None
             if KOA.kupon_oyna(em["eid"], mid, ono, odd, mn, cn):
-                return "GÖNDERİLDİ", odd
+                return "GÖNDERİLDİ", odd, ono
             sebep = f"iddaa reddetti ({KOA.SON_HATA[0] or '?'})"
         if time.time() - bas + TEKRAR_SN > TEKRAR_SURE:
-            return sebep, odd
+            return sebep, odd, ono
         log(f"{key}: {sebep} — {TEKRAR_SN} sn sonra tekrar")
         time.sleep(TEKRAR_SN)
 
@@ -104,9 +148,11 @@ def main():
                     yaz(dict(em, durum=f"eski emir ({yas:.0f} sn)", at=time.time())); continue
                 oynanan.add(key)
                 log(f"EMİR {em['mac']} | {em['dk']}' {em['skor']} | {em['sec']} @{em['oran']} ({em['tur']}, sinyal {em['sinyal']})")
-                durum, odd = oyna(em)
+                durum, odd, ono = oyna(em)
                 log(f"  -> {durum} @{odd}")
                 yaz(dict(em, durum=durum, gonderilen=odd, tutar=TUTAR, at=time.time()))
+                if durum == "GÖNDERİLDİ":
+                    threading.Thread(target=takip, args=(em, time.time(), ono, odd), daemon=True).start()
             json.dump({"ofs": ofs, "oynanan": sorted(oynanan)[-2000:]}, open(DURUM, "w"))
         time.sleep(1)
 

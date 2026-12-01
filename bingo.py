@@ -1503,12 +1503,19 @@ def _gercek_ozet(c):
                 L.append(json.loads(s_))
             except Exception:
                 pass
-    G = [g for g in L if g.get("durum") == "GÖNDERİLDİ"]
+    son = {}
+    for g in L:                                  # aynı emir (eid+sec) için en son durum: GÖNDERİLDİ -> OLUŞTU / RED
+        son[(g.get("eid"), g.get("sec"))] = g
+    L = sorted(son.values(), key=lambda g: g.get("at") or g["t"])
+    for g in L:
+        if g.get("durum") == "OLUŞTU" or str(g.get("durum", "")).startswith("GÖNDERİLDİ"):
+            g["durum_k"] = "GÖNDERİLDİ"            # sayılır (OLUŞTU = iddaa onayladı; GÖNDERİLDİ = onay bekliyor)
+    G = [g for g in L if g.get("durum_k") == "GÖNDERİLDİ"]
     kar = 0.0; biten = tutan = 0
     for g in L:
         g["saat"] = datetime.fromtimestamp(g.get("at") or g["t"], TR).strftime("%d.%m %H:%M")
         g["sonuc"] = None; g["net"] = 0
-        if g.get("durum") != "GÖNDERİLDİ":
+        if g.get("durum_k") != "GÖNDERİLDİ":
             continue
         r = c.execute("SELECT sonuc, final FROM pkupon WHERE xid=? AND sec=?", (g["xid"], g["sec"])).fetchone()
         if r and r[0] in ("tuttu", "yattı"):
