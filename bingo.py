@@ -288,9 +288,14 @@ def db():
     # 01.12.2026 kullanıcı: 75+ Pinnacle düşüşüne o anki iddaa oranıyla SANAL kupon (50 ₺, kasa 5000 ₺)
     c.execute("""CREATE TABLE IF NOT EXISTS pkupon (xid INTEGER, sec TEXT, at TEXT, ev TEXT, dep TEXT, lig TEXT, dk INTEGER, skor TEXT,
                  dusus REAL, pin_once REAL, pin_oran REAL, pin_adil REAL, iddaa REAL, tutar REAL, sonuc TEXT, final TEXT, PRIMARY KEY (xid, sec))""")
+    # 01.12 kullanıcı: PİNN bölümü "Tüm maç" sekmesi — aynı takip maçın her dakikasında (ayrı tablolar)
+    c.execute("CREATE TABLE IF NOT EXISTS psinyal_t AS SELECT * FROM psinyal WHERE 0")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS psinyal_t_k ON psinyal_t (xid, sec)")
     for kol in ("tur", "sinyal", "gecikme REAL", "idd_once REAL"):
         if kol.split()[0] not in [r[1] for r in c.execute("PRAGMA table_info(pkupon)")]:
             c.execute(f"ALTER TABLE pkupon ADD COLUMN {kol if ' ' in kol else kol + ' TEXT'}")    # gecikme: Pinnacle kaydından tespite sn; idd_once: iddaa'nın son 60 sn'deki en yüksek oranı    # sinyal: düşen seçenek (keskinde oynanan Üst skor+0.5)
+    c.execute("CREATE TABLE IF NOT EXISTS pkupon_t AS SELECT * FROM pkupon WHERE 0")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS pkupon_t_k ON pkupon_t (xid, sec)")
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1397,13 +1402,16 @@ def _xb_oran(x, sec):
     return (x["au"].get(float(cz)) or {}).get("ust" if a == "Üst" else "alt")
 
 
-def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
+def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=None):
     """IO: {xid: {sec: iddaa oranı}} — o an iddaa'da açık seçenekler (eşleşen maçlar).
     Q: {xid: Pinnacle maçı} verilirse düşüş Pinnacle oranında aranır (tab = psinyal), yoksa 1xbet'te (gsinyal)."""
     t = time.time()
     n = 0
+    dk_min = GEC_DK if dk_min is None else dk_min
+    if kupon_tab is None and tab == "psinyal":
+        kupon_tab = "pkupon"
     for x in X.values():
-        if x["dk"] < GEC_DK - 3 or x["dk"] > MAX_DK:
+        if x["dk"] < dk_min - 3 or x["dk"] > MAX_DK:
             continue
         if t - _skor.get(x["I"], (None, 0))[1] < GOL_BEKLE:      # gol sonrası oranlar zaten oynar — geçmiş sıfırlanır
             for k in [k for k in _xgec if k[:2] == (tab, x["I"])]:
@@ -1419,7 +1427,7 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
             h.append((t, o))
             while h and t - h[0][0] > GEC_PENCERE:      # 01.12: iki sekme de 60 sn
                 h.pop(0)
-            if x["dk"] < GEC_DK or not 1.10 <= o <= 15:
+            if x["dk"] < dk_min or not 1.10 <= o <= 15:
                 continue
             tepe = max(v for _, v in h)
             dus = (tepe - o) / tepe
@@ -1437,12 +1445,12 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
             else:
                 c.execute(f"UPDATE {tab} SET max_dusus=MAX(max_dusus, ?), son_at=? WHERE xid=? AND sec=?", (round(dus, 4), at, x["I"], sec))
             kes = 0.0
-            if tab == "psinyal":
+            if kupon_tab:
                 onceki = [v for tt, v in h if t - PK_SN <= tt < t]      # son 60 sn'deki önceki okumalar
                 kes = (max(onceki) - o) / max(onceki) if onceki else 0.0
                 tepe60 = max(onceki) if onceki else o
             # 01.12 kullanıcı: KESKİN sinyalde iki kupon — (a) mevcut skorun Üst +0.5'i [keskin05], (b) düşen seçeneğin kendisi [keskin]. ZAMAN: seçeneğin kendisi.
-            if tab == "psinyal" and kes >= PK_ESIK:
+            if kupon_tab and kes >= PK_ESIK:
                 u05 = f"Üst {x['s1'] + x['s2'] + 0.5:g}"
                 plan = ([(u05, "keskin05")] + ([(sec, "keskin")] if sec != u05 and _tek_gol(sec, x["s1"], x["s2"]) else [])) if tur == "keskin" else [(sec, "zaman")]
                 for k_sec, k_tur in plan:
@@ -1455,10 +1463,10 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                     gec = round(t - kt, 1) if kt else None
                     io60 = [v for tt, v in _ihist.get((x["I"], k_sec), []) if t - tt <= 60]
                     idd_once = max(io60) if io60 else None
-                    cur = c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once)
+                    cur = c.execute(f"""INSERT OR IGNORE INTO {kupon_tab} (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once)
                                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                               (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec, gec, idd_once))
-                    if cur.rowcount == 1 and k_tur in GERCEK_TUR and _ide.get(x["I"]):
+                    if kupon_tab == "pkupon" and cur.rowcount == 1 and k_tur in GERCEK_TUR and _ide.get(x["I"]):
                         try:
                             os.makedirs(os.path.dirname(EMIR), exist_ok=True)
                             with open(EMIR, "a") as f:
@@ -1481,11 +1489,12 @@ PIN_AKTIF = True            # 16.11.2026: pinnacle.com Cloudflare'i sunucu IP'si
 _pesle = {}                 # 1xbet I -> Pinnacle matchupId ("" yok, float = son deneme)
 
 
-def _pinnacle_esle(X, P):
+def _pinnacle_esle(X, P, dk_min=None):
     """{xid: Pinnacle maçı} — isim benzerliği (iki takım ≥ 0.5), skor biliniyorsa aynı olmalı"""
     Q = {}
+    dk_min = GEC_DK - 5 if dk_min is None else dk_min
     for x in X.values():
-        if x["dk"] < GEC_DK - 5:
+        if x["dk"] < dk_min:
             continue
         v = _pesle.get(x["I"])
         if isinstance(v, float) and time.time() - v < 60:
@@ -1547,14 +1556,15 @@ def _gercek_ozet(c):
 
 
 def gec_page_data(gun=None, tab="gsinyal"):
-    out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if tab == "psinyal" else None}
+    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t"}.get(tab)
+    out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if ktab else None}
     if not os.path.exists(DB):
         return out
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20)
     c.row_factory = sqlite3.Row
-    if tab == "psinyal":
+    if ktab:
         try:
-            K = [dict(r) for r in c.execute("SELECT * FROM pkupon ORDER BY at DESC")]
+            K = [dict(r) for r in c.execute(f"SELECT * FROM {ktab} ORDER BY at DESC")]
         except sqlite3.OperationalError:
             K = []
         # 01.12 kullanıcı: gerçekte iddaa'nın REDDETTİĞİ kupon sanal kasadan da düşülür (oynanamayan kupon sayılmaz)
@@ -1580,7 +1590,8 @@ def gec_page_data(gun=None, tab="gsinyal"):
                 return False
         oynandi = {k for k, d in son.items() if d == "OLUŞTU" or str(d).startswith("GÖNDERİLDİ")} if os.path.exists(yol) else set()
         K0 = len(K)
-        K = [k for k in K if not keskin_mi(k) or (k["xid"], k["sec"]) in oynandi]
+        if ktab == "pkupon":                  # sadece 75+ gerçek kupona bağlıydı; Tüm maç tamamen sanal
+            K = [k for k in K if not keskin_mi(k) or (k["xid"], k["sec"]) in oynandi]
         out["red_n"] = K0 - len(K)
         net = lambda k: (k["iddaa"] - 1) * k["tutar"] if k["sonuc"] == "tuttu" else -k["tutar"] if k["sonuc"] == "yattı" else 0
         B = [k for k in K if k["sonuc"] in ("tuttu", "yattı")]
@@ -1616,7 +1627,7 @@ def gec_page_data(gun=None, tab="gsinyal"):
                         "bakiye": PK_KASA + kar - PK_TUTAR * len(A), "roi": 100 * kar / (PK_TUTAR * len(B)) if B else None,
                         "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items(), key=lambda kv: ("%5–10", "%10–15", "%15+").index(kv[0]))],
                         "tur": TURS,
-                        "gercek": _gercek_ozet(c),
+                        "gercek": _gercek_ozet(c) if ktab == "pkupon" else None,
                         "L": K[:60]}
     try:
         R = [dict(r) for r in c.execute(f"SELECT * FROM {tab} ORDER BY at DESC")]
@@ -1798,7 +1809,7 @@ def tur():
     except Exception as e:
         _last["gec_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
     try:                                       # 15.11.2026: aynı takip Pinnacle canlı oranıyla
-        gerek = any(GEC_DK - 5 <= x["dk"] <= MAX_DK for x in X.values())
+        gerek = any(1 <= x["dk"] <= MAX_DK for x in X.values())       # 01.12: PİNN Tüm maç için her dakika
         onc = {v for xid, v in _pesle.items() if v and not isinstance(v, float) and xid in X and X[xid]["dk"] >= GEC_DK - 5}
         P = _kaynak("pinnacle", lambda: PW.canli(gerek, oncelik=onc), 6) if PIN_AKTIF else None     # 01.12: 10 -> 6 sn, 70'+ maçlar 8 sn'de bir okunur
         Q = _pinnacle_esle(X, P) if P else {}
@@ -1807,6 +1818,15 @@ def tur():
             _last["pin_yeni"] = gec_tur(c, X, IO, now, at, "psinyal", Q)
         sonuclandir(c, X, now, "psinyal")
         sonuclandir(c, X, now, "pkupon")
+        try:                                   # 01.12 kullanıcı: PİNN "Tüm maç" — aynı kural maçın her dakikasında (sadece sanal)
+            if P:
+                Qt = _pinnacle_esle(X, P, dk_min=0)
+                _last["pin_t_yeni"] = gec_tur(c, X, IO, now, at, "psinyal_t", Qt, dk_min=1, kupon_tab="pkupon_t")
+                _last["pin_t"] = f"Tüm maç eşleşen {len(Qt)}"
+            sonuclandir(c, X, now, "psinyal_t")
+            sonuclandir(c, X, now, "pkupon_t")
+        except Exception as e:
+            _last["pin_hata"] = f"tüm maç: {type(e).__name__}: {str(e)[:120]}"
         _last["pin_hata"] = None
     except Exception as e:
         _last["pin_hata"] = f"{type(e).__name__}: {str(e)[:150]}"

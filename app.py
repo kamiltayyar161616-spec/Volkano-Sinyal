@@ -554,6 +554,14 @@ def iyms_av_page():
     return render_template("iyms_av.html", d=iyms_av.get_page_data(request.args.get("gun")), active_page="iymsav")
 
 
+@app.route("/pinn")
+def pinn_page():
+    """01.12 kullanıcı: PİNN bölümü — Pinnacle keskin düşüşleri: '75' (75. dk+, eski Bingo 75+ Pinnacle verisiyle) ve 'tum' (maçın her dakikası)"""
+    pt = "tum" if request.args.get("sekme") == "tum" else "75"
+    return render_template("bingo_gec.html", d=bingo.gec_page_data(request.args.get("gun"), "psinyal_t" if pt == "tum" else "psinyal"),
+                           sekme="pgec", pinn=pt, active_page="pinn")
+
+
 @app.route("/bingo")
 def bingo_page():
     if request.args.get("sekme") in ("gec", "pgec"):

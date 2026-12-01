@@ -1,6 +1,6 @@
 """Pinnacle CANLI oranı 7M'den (ücretsiz, sınırsız) — PinnWire yerine (01.12.2026: PinnWire demo anahtarı günde ~45 istek, 429 veriyordu).
 Kaynak: odds.7m.com.cn/DataByLive2/{mid}_hda.js (1X2) ve _ou.js (Alt/Üst ana çizgi), şirket 'Pinnacle Sports'.
-Sadece 2. yarıdaki maçlar (7M durum 3) okunur — Bingo 75+ düşüş takibi için yeterli.
+1. ve 2. yarıdaki maçlar (7M durum 1 ve 3) okunur — PİNN 75+ ve Tüm maç.
 Alt/Üst: 7M tek ana çizgi verir; gol beklentisi (λ) ondan çözülür ve skor+0.5 / skor+1.5 çizgileri için ADİL (marjsız) oran üretilir.
 Arayüz pinnwire_canli ile aynı: canli(gerek) -> {mid: {ev, dep, lig, skor, ms, au, t}}, rapor()."""
 import json, os, re, sqlite3, sys, time
@@ -46,7 +46,7 @@ def _program():
     for mid, arr in re.findall(r"sDt2\[(\d+)\]=\[([^\]]*)\]", b):
         f = [a if a else n for a, n in re.findall(r"'([^']*)'|(-?\d+(?:\.\d+)?)", arr)]
         try:
-            if len(f) >= 9 and int(f[0]) == 3:
+            if len(f) >= 9 and int(f[0]) in (1, 3):       # 01.12: 1. ve 2. yarı (PİNN Tüm maç); devre arası (2) yok
                 out[int(mid)] = (int(f[1]), int(f[2]))
         except ValueError:
             continue
