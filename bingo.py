@@ -278,10 +278,14 @@ def db():
     for tb in ("gsinyal", "psinyal"):
         if "xb" not in [r[1] for r in c.execute(f"PRAGMA table_info({tb})")]:
             c.execute(f"ALTER TABLE {tb} ADD COLUMN xb REAL")
+        if "tur" not in [r[1] for r in c.execute(f"PRAGMA table_info({tb})")]:
+            c.execute(f"ALTER TABLE {tb} ADD COLUMN tur TEXT")         # 01.12: keskin / zaman
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS psinyal_k ON psinyal (xid, sec)")
     # 01.12.2026 kullanıcı: 75+ Pinnacle düşüşüne o anki iddaa oranıyla SANAL kupon (50 ₺, kasa 5000 ₺)
     c.execute("""CREATE TABLE IF NOT EXISTS pkupon (xid INTEGER, sec TEXT, at TEXT, ev TEXT, dep TEXT, lig TEXT, dk INTEGER, skor TEXT,
                  dusus REAL, pin_once REAL, pin_oran REAL, pin_adil REAL, iddaa REAL, tutar REAL, sonuc TEXT, final TEXT, PRIMARY KEY (xid, sec))""")
+    if "tur" not in [r[1] for r in c.execute("PRAGMA table_info(pkupon)")]:
+        c.execute("ALTER TABLE pkupon ADD COLUMN tur TEXT")
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1388,8 +1392,9 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
         if Q is not None and x["I"] not in Q:
             continue
         for sec, (pazar, cz, o, p) in _gec_secenekler(x, Q[x["I"]] if Q is not None else None).items():
-            if not o or o <= 1.0 or not _zamanla_yukselir(sec, x["s1"], x["s2"]):
+            if not o or o <= 1.0:
                 continue
+            tur = "keskin" if _zamanla_yukselir(sec, x["s1"], x["s2"]) else "zaman"    # 01.12: ikisi ayrı izlenir
             h = _xgec.setdefault((tab, x["I"], sec), [])
             h.append((t, o))
             while h and t - h[0][0] > GEC_PENCERE:      # 01.12: iki sekme de 60 sn
@@ -1406,9 +1411,9 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
             if r is None:
                 n += 1
                 c.execute(f"""INSERT INTO {tab} (xid, sec, at, ev, dep, lig, pazar, cizgi, dk, skor, x_once, x_oran, dusus, x_adil, iddaa, deger,
-                             max_dusus, son_at, xb) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                             max_dusus, son_at, xb, tur) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                           (x["I"], sec, at, x["ev"], x["dep"], x["lig"], pazar, cz, x["dk"], f"{x['s1']}-{x['s2']}", tepe, o,
-                           round(dus, 4), round(adil, 3), io, round(io / adil, 4) if io else None, round(dus, 4), at, _xb_oran(x, sec)))
+                           round(dus, 4), round(adil, 3), io, round(io / adil, 4) if io else None, round(dus, 4), at, _xb_oran(x, sec), tur))
             else:
                 c.execute(f"UPDATE {tab} SET max_dusus=MAX(max_dusus, ?), son_at=? WHERE xid=? AND sec=?", (round(dus, 4), at, x["I"], sec))
             kes = 0.0
@@ -1418,9 +1423,9 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                 tepe60 = max(onceki) if onceki else o
             if tab == "psinyal" and kes >= PK_ESIK and io and PK_MIN <= io <= PK_MAX:     # sanal kupon: anlık %5+ düşüş, maç+seçenek başına bir kez
                 dus = kes
-                c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                          (x["I"], sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe60, o, round(adil, 3), io, PK_TUTAR))
+                c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (x["I"], sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(dus, 4), tepe60, o, round(adil, 3), io, PK_TUTAR, tur))
     if len(_xgec) > 20000:
         for k in [k for k, h in _xgec.items() if not h or t - h[-1][0] > 600]:
             del _xgec[k]
@@ -1474,6 +1479,22 @@ def gec_page_data(gun=None, tab="gsinyal"):
         net = lambda k: (k["iddaa"] - 1) * k["tutar"] if k["sonuc"] == "tuttu" else -k["tutar"] if k["sonuc"] == "yattı" else 0
         B = [k for k in K if k["sonuc"] in ("tuttu", "yattı")]
         A = [k for k in K if not k["sonuc"]]
+        def tur_of(k):
+            if k.get("tur"):
+                return k["tur"]
+            try:
+                a_, b_ = (int(v) for v in k["skor"].split("-"))
+            except Exception:
+                return "zaman"
+            return "keskin" if _zamanla_yukselir(k["sec"], a_, b_) else "zaman"
+        TURS = {}
+        for k in K:
+            k["tur"] = tur_of(k)
+        for tr_ in ("keskin", "zaman"):
+            Bt = [k for k in B if k["tur"] == tr_]; At = [k for k in A if k["tur"] == tr_]
+            kt = sum(net(k) for k in Bt)
+            TURS[tr_] = {"n": len(Bt) + len(At), "biten": len(Bt), "tutan": sum(k["sonuc"] == "tuttu" for k in Bt), "acik": len(At),
+                         "kar": kt, "roi": 100 * kt / (PK_TUTAR * len(Bt)) if Bt else None}
         bant = {}
         for k in B:
             b = _kova(100 * k["dusus"], (10, 15), ("%5–10", "%10–15", "%15+"))
@@ -1486,6 +1507,7 @@ def gec_page_data(gun=None, tab="gsinyal"):
                         "tutan": sum(k["sonuc"] == "tuttu" for k in B), "acik": len(A), "kar": kar,
                         "bakiye": PK_KASA + kar - PK_TUTAR * len(A), "roi": 100 * kar / (PK_TUTAR * len(B)) if B else None,
                         "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items())],
+                        "tur": TURS,
                         "L": K[:60]}
     try:
         R = [dict(r) for r in c.execute(f"SELECT * FROM {tab} ORDER BY at DESC")]
@@ -1510,6 +1532,11 @@ def gec_page_data(gun=None, tab="gsinyal"):
             continue
         io = r["iddaa"]
         ekle("Tümü", "tüm düşüşler", r, io)
+        try:
+            a_, b_ = (int(v) for v in r["skor"].split("-"))
+            ekle("Tür", r.get("tur") or ("keskin" if _zamanla_yukselir(r["sec"], a_, b_) else "zaman"), r, io)
+        except Exception:
+            pass
         ekle("Düşüş", _kova(100 * r["dusus"], (5, 10), ("%3–5", "%5–10", "%10+")), r, io)
         ekle("Pazar", r["pazar"] if r["pazar"] != "A/Ü" else ("Üst" if r["sec"].startswith("Üst") else "Alt"), r, io)
         ekle("Dakika", _kova(r["dk"], (80, 85), ("75–79", "80–84", "85–90")), r, io)
@@ -1519,7 +1546,7 @@ def gec_page_data(gun=None, tab="gsinyal"):
         g["isabet"] = round(100 * g["w"] / g["n"])
         g["roi"] = round(100 * g["kar"] / g["n"], 1)
         g["roi_i"] = round(100 * g["kari"] / g["ni"], 1) if g["ni"] else None
-    sira = ("Tümü", "Düşüş", "Pazar", "Dakika", "1xbet oranı", "iddaa")
+    sira = ("Tümü", "Tür", "Düşüş", "Pazar", "Dakika", "1xbet oranı", "iddaa")
     out["ozet"] = sorted(G.values(), key=lambda g: (sira.index(g["grup"]), g["ad"]))
     out["gunler"] = sorted({r["g"] for r in R}, reverse=True)[:14]
     out["gun"] = gun or (out["gunler"][0] if out["gunler"] else None)
