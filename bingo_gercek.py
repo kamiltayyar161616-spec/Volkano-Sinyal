@@ -22,6 +22,36 @@ RED_TEKRAR_SURE = 90          # 01.12: iddaa kuponu oluşturmazsa (MBS reddi) si
 _kilit = threading.Lock()
 TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
 KOA.TUTAR = TUTAR
+# 01.12: kupon_oyna_api'nin canlı bülteni (type=0) sadece ana Alt/Üst çizgisini içeriyor — Üst 4.5/5.5/6.5 gibi çizgiler orada yok
+# ("pazar/seçenek bültende yok"). Bingo'nun okuduğu tam canlı bülten (type=1) önce aranır, sonra eskisi.
+BULTENLER = tuple(u for u in ("https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=1&version=0", KOA.BULTEN_CANLI, getattr(KOA, "BULTEN_NORMAL", None)) if u)
+
+
+def _eventler():
+    for u in BULTENLER:
+        try:
+            yield u, requests.get(u, headers=KOA.H, timeout=15).json()["data"]["events"]
+        except Exception as ex:
+            log("bülten okunamadı:", u[-40:], type(ex).__name__)
+
+
+def guncel_veri(eid, mid, ono):
+    """kupon_oyna_api.guncel_veri'nin aynısı ama tüm bültenlerde arar (biri bulamazsa diğerine geçer)"""
+    for u, E in _eventler():
+        for e in E:
+            if e.get("i") != int(eid):
+                continue
+            for m in e.get("m", []):
+                if m.get("i") != int(mid):
+                    continue
+                for o in m.get("o", []):
+                    if o.get("no") == int(ono) and e.get("v") is not None and m.get("v") is not None:
+                        return {"ev": e["v"], "mv": m["v"], "odd": o.get("odd"), "wodd": o.get("wodd") or o.get("odd"),
+                                "ms": m.get("s"), "canli": True, "mac": f"{e.get('hn')} - {e.get('an')}"}
+    return None
+
+
+KOA.guncel_veri = guncel_veri
 
 
 def log(*a):
@@ -75,8 +105,15 @@ def takip(em, t_gon, ono, odd):
 
 
 def secenek_bul(eid, sec):
-    """canlı bültende (eid) seçeneği bul: (mid, ono, oran, pazar_durum, mn, cn)"""
-    E = requests.get(KOA.BULTEN_CANLI, headers=KOA.H, timeout=15).json()["data"]["events"]
+    """canlı bültenlerde (eid) seçeneği bul: (mid, ono, oran, pazar_durum, mn, cn) — type=1 önce, bulunamazsa diğerleri"""
+    for _u, E in _eventler():
+        r = _secenek(E, eid, sec)
+        if r:
+            return r
+    return None
+
+
+def _secenek(E, eid, sec):
     for e in E:
         if e.get("i") != int(eid):
             continue
