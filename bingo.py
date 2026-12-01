@@ -1339,6 +1339,7 @@ def adaylar(i, x, v=None):
 # ---------- 75+ 1xbet düşüş takibi ----------
 GEC_DK, GEC_PENCERE, GEC_ESIK = 75, 60, 0.03    # 01.12: 75. dk+, son 60 sn'deki en yüksek orana göre en az %3 KESKİN düşüş (zamanla kayma sayılmaz)
 PK_ESIK, PK_MIN, PK_MAX, PK_TUTAR, PK_KASA = 0.05, 1.20, 1e9, 50.0, 5000.0   # Pinnacle %5+ düştü, iddaa ≥1.20 açık -> 50 ₺ sanal (01.12: üst sınır yok)
+PK_DUSEN_MAX = 5.0   # 01.12 kullanıcı: düşen seçenek kuponu iddaa oranı ≤ 5 ise (5+ oranlı MS 0/3) — üstündeyse sadece Üst +0.5
 PK_SN = 60          # KESKİN: düşüş son 60 sn içinde olmalı (zamanla doğal kayan Alt/favori oranları sayılmaz)
 _xgec = {}                  # (xid, sec) -> [(t, oran)]
 
@@ -1447,6 +1448,8 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                 for k_sec, k_tur in plan:
                     k_io = (IO.get(x["I"]) or {}).get(k_sec)
                     if not k_io or not PK_MIN <= k_io <= PK_MAX:
+                        continue
+                    if k_tur == "keskin" and k_io > PK_DUSEN_MAX:
                         continue
                     kt = (Q or {}).get(x["I"], {}).get("kt")
                     gec = round(t - kt, 1) if kt else None
