@@ -77,6 +77,7 @@ _SITE = {   # 1xbet'e göre geride kalan oynanabilir siteler — her biri ayrı 
 }
 _skor = {}                  # xid -> (skor, değiştiği an)
 _ide = {}                   # 01.12: xid (1xbet) -> iddaa event id (gerçek kupon emri için)
+_ihist = {}                 # 01.12: (xid, sec) -> [(t, iddaa oranı)] son 2 dk — iddaa bizden önce düşürmüş mü
 EMIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "bingo", "emir.jsonl")   # 01.12: GERÇEK kupon emirleri (bingo_gercek.py okur)
 GERCEK_TUR = ("keskin05", "keskin")      # 01.12 kullanıcı: sadece bu ikisi gerçek kupon (50 ₺, durma limiti yok)
 _K = {}                     # kaynak durumu: {ad: {t, ara, taban, veri, vt, hata, ardisik}}
@@ -287,9 +288,9 @@ def db():
     # 01.12.2026 kullanıcı: 75+ Pinnacle düşüşüne o anki iddaa oranıyla SANAL kupon (50 ₺, kasa 5000 ₺)
     c.execute("""CREATE TABLE IF NOT EXISTS pkupon (xid INTEGER, sec TEXT, at TEXT, ev TEXT, dep TEXT, lig TEXT, dk INTEGER, skor TEXT,
                  dusus REAL, pin_once REAL, pin_oran REAL, pin_adil REAL, iddaa REAL, tutar REAL, sonuc TEXT, final TEXT, PRIMARY KEY (xid, sec))""")
-    for kol in ("tur", "sinyal"):
-        if kol not in [r[1] for r in c.execute("PRAGMA table_info(pkupon)")]:
-            c.execute(f"ALTER TABLE pkupon ADD COLUMN {kol} TEXT")    # sinyal: düşen seçenek (keskinde oynanan Üst skor+0.5)
+    for kol in ("tur", "sinyal", "gecikme REAL", "idd_once REAL"):
+        if kol.split()[0] not in [r[1] for r in c.execute("PRAGMA table_info(pkupon)")]:
+            c.execute(f"ALTER TABLE pkupon ADD COLUMN {kol if ' ' in kol else kol + ' TEXT'}")    # gecikme: Pinnacle kaydından tespite sn; idd_once: iddaa'nın son 60 sn'deki en yüksek oranı    # sinyal: düşen seçenek (keskinde oynanan Üst skor+0.5)
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1433,18 +1434,26 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
                     k_io = (IO.get(x["I"]) or {}).get(k_sec)
                     if not k_io or not PK_MIN <= k_io <= PK_MAX:
                         continue
-                    cur = c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal)
-                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec))
+                    kt = (Q or {}).get(x["I"], {}).get("kt")
+                    gec = round(t - kt, 1) if kt else None
+                    io60 = [v for tt, v in _ihist.get((x["I"], k_sec), []) if t - tt <= 60]
+                    idd_once = max(io60) if io60 else None
+                    cur = c.execute("""INSERT OR IGNORE INTO pkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec, gec, idd_once))
                     if cur.rowcount == 1 and k_tur in GERCEK_TUR and _ide.get(x["I"]):
                         try:
                             os.makedirs(os.path.dirname(EMIR), exist_ok=True)
                             with open(EMIR, "a") as f:
                                 f.write(json.dumps({"t": time.time(), "xid": x["I"], "eid": _ide[x["I"]], "sec": k_sec, "oran": k_io, "tur": k_tur, "sinyal": sec,
-                                                    "mac": f"{x['ev']} - {x['dep']}", "dk": x["dk"], "skor": f"{x['s1']}-{x['s2']}", "dusus": round(kes, 4)},
+                                                    "mac": f"{x['ev']} - {x['dep']}", "dk": x["dk"], "skor": f"{x['s1']}-{x['s2']}", "dusus": round(kes, 4),
+                                                    "gecikme": gec, "idd_once": idd_once},
                                                    ensure_ascii=False) + "\n")
                         except Exception as e:
                             _last["emir_hata"] = f"{type(e).__name__}: {e}"
+    if len(_ihist) > 20000:
+        for k in [k for k, h_ in _ihist.items() if not h_ or t - h_[-1][0] > 300]:
+            del _ihist[k]
     if len(_xgec) > 20000:
         for k in [k for k, h in _xgec.items() if not h or t - h[-1][0] > 600]:
             del _xgec[k]
@@ -1654,6 +1663,9 @@ def tur():
         _ide[x["I"]] = i["i"]
         for pazar, sec, cz, io, S in adaylar(i, x, v):
             IO.setdefault(x["I"], {})[sec] = io
+            hh = _ihist.setdefault((x["I"], sec), []); hh.append((time.time(), io))
+            while hh and time.time() - hh[0][0] > 120:
+                hh.pop(0)
             if "X" not in S:
                 continue
             p = S["X"][1]                      # referans yalnız 1xbet (Volkano oranı sadece bilgi)

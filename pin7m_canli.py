@@ -3,7 +3,7 @@ Kaynak: odds.7m.com.cn/DataByLive2/{mid}_hda.js (1X2) ve _ou.js (Alt/Üst ana ç
 Sadece 2. yarıdaki maçlar (7M durum 3) okunur — Bingo 75+ düşüş takibi için yeterli.
 Alt/Üst: 7M tek ana çizgi verir; gol beklentisi (λ) ondan çözülür ve skor+0.5 / skor+1.5 çizgileri için ADİL (marjsız) oran üretilir.
 Arayüz pinnwire_canli ile aynı: canli(gerek) -> {mid: {ev, dep, lig, skor, ms, au, t}}, rapor()."""
-import os, re, sqlite3, sys, time
+import json, os, re, sqlite3, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -23,6 +23,8 @@ S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "Referer"
 _d = {"at": None, "hata": None, "istek_gun": None, "istek": 0, "kota": "sınırsız", "anahtar": "7M (ücretsiz)", "sport": "futbol",
       "mac": 0, "ornek": None, "E": {}, "son": {}}
 _ad = {}
+GLOG = os.path.join(KOK, "data", "bingo", "pin7m_gecikme.jsonl")    # 01.12: yeni Pinnacle kaydını ilk gördüğümüz an - kayıt anı (7M + bizim okuma gecikmesi)
+_kt = {}
 
 
 def _t8(x):
@@ -100,12 +102,14 @@ def _mac_(mid, skor):
     a = _adlar(mid)
     if not a:
         return None
-    ms, au = {}, {}
+    ms, au, kt = {}, {}, None
     h = _son(HDA, mid, ("p1", "p2", "p3"))
     if h and (h[4], h[5]) == skor and time.time() - h[0] <= TAZE and min(h[1:4]) > 1:
         ms = {"1": h[1], "X": h[2], "2": h[3]}
+        kt = h[0]
     o = _son(OU, mid, ("p3", "p1", "p2"))           # p3 çizgi, p1 üst, p2 alt
     if o and (o[4], o[5]) == skor and time.time() - o[0] <= TAZE:
+        kt = max(kt or 0, o[0])
         gol = sum(skor)
         try:
             lam = PC._lam(o[1], gol, o[2], o[3])
@@ -117,7 +121,7 @@ def _mac_(mid, skor):
             pass
     if not ms and not au:
         return None
-    return {"ev": a[0], "dep": a[1], "lig": a[2], "skor": skor, "ms": ms, "au": au, "t": time.time()}
+    return {"ev": a[0], "dep": a[1], "lig": a[2], "skor": skor, "ms": ms, "au": au, "t": time.time(), "kt": kt}    # kt: Pinnacle'ın 7M'deki son kayıt anı
 
 
 def canli(gerek=True, aralik=None, oncelik=()):
@@ -135,6 +139,14 @@ def canli(gerek=True, aralik=None, oncelik=()):
                 for (mid, sk), r in zip(yap, ex.map(lambda z: _mac(*z), yap)):
                     if r:
                         _d["E"][mid] = r
+                        if r.get("kt") and r["kt"] != _kt.get(mid):
+                            if mid in _kt:
+                                try:
+                                    with open(GLOG, "a") as f:
+                                        f.write(json.dumps({"t": round(time.time()), "mid": mid, "yas": round(time.time() - r["kt"], 1)}) + "\n")
+                                except Exception:
+                                    pass
+                            _kt[mid] = r["kt"]
                     elif mid in _d["E"] and _d["E"][mid]["skor"] != sk:
                         del _d["E"][mid]                     # skor değişti, oran henüz yok
             for k in [k for k in _d["E"] if k not in P]:
