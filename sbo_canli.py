@@ -10,8 +10,13 @@ import requests
 
 KOK = os.path.dirname(os.path.abspath(__file__))
 AD_DB = os.path.join(os.path.dirname(KOK), "iddaa-bot", "m7_ad.db")
-SITEMAP = "https://www.nowgoal.world/football/match/sitemap.xml"
-ODDS = "https://www.nowgoal.net/ajax/soccerajax?type=14&t=13&id={}&h=0"
+# 01.12: nowgoal.world kapalı — maç listesi ve oran için yedek adresler sırayla denenir, çalışan kullanılır (Goaloo = NowGoal'ın kardeş sitesi)
+SITEMAPS = ("https://www.nowgoal.world/football/match/sitemap.xml", "https://www.nowgoal.net/football/match/sitemap.xml",
+            "https://www.goaloo.com/football/match/sitemap.xml", "https://www.goaloo.mobi/football/match/sitemap.xml",
+            "https://www.nowgoal.net/sitemap.xml", "https://www.goaloo.com/sitemap.xml")
+SAYFA = ("https://www.nowgoal.net/oddscomp/{}", "https://www.goaloo.com/oddscomp/{}")
+ODDSL = ("https://www.nowgoal.net/ajax/soccerajax?type=14&t=13&id={}&h=0", "https://www.goaloo.com/ajax/soccerajax?type=14&t=13&id={}&h=0")
+_cal = {"site": None, "sayfa": 0, "odds": 0}
 SBO = 31
 ARALIK = 5                  # aynı maçın oranı en fazla 5 sn'de bir
 S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "X-Requested-With": "XMLHttpRequest"})
@@ -34,8 +39,17 @@ def _isim_dongu():
     """sitemap'teki maç no'ları için takım adlarını bir kez öğrenir (sn'de ~1 istek)"""
     while True:
         try:
-            x = S.get(SITEMAP, timeout=20).text
-            L = list(dict.fromkeys(m[-1] for u in re.findall(r"<loc>([^<]+)</loc>", x) for m in [re.findall(r"(\d{6,})", u)] if m))
+            L = []
+            for u_ in SITEMAPS:                         # ilk çalışan maç listesi
+                try:
+                    x = S.get(u_, timeout=12).text
+                    L = list(dict.fromkeys(m[-1] for u in re.findall(r"<loc>([^<]+)</loc>", x) for m in [re.findall(r"(\d{6,})", u)] if m))
+                except Exception:
+                    L = []
+                if len(L) > 50:
+                    _cal["site"] = u_; break
+            if not L:
+                _d["durum"] = "maç listesi hiçbir adreste yok"; time.sleep(300); continue
             _d["liste"] = len(L)
             with _lock:
                 var = {r[0] for r in _c().execute("SELECT id FROM ngad")}
@@ -43,20 +57,23 @@ def _isim_dongu():
             for k, i in enumerate(yeni, 1):
                 _d["durum"] = f"isimler {k}/{len(yeni)}"
                 ta = tb = ""
-                try:
-                    h = S.get(f"https://www.nowgoal.net/oddscomp/{i}", timeout=10).text
-                    for rx in NG_RE:
-                        m = rx.search(h)
-                        if m:
-                            ta, tb = (re.sub(r"<[^>]+>|\s+", " ", v).strip() for v in m.groups()); break
-                except Exception:
-                    pass
+                for k_ in (_cal["sayfa"], 1 - _cal["sayfa"]):
+                    try:
+                        h = S.get(SAYFA[k_].format(i), timeout=10).text
+                        for rx in NG_RE + (re.compile(r"(?:Goaloo|GOALOO)\s+(.+?)\s+vs\s+(.+?)\s+(?:Live|Odds)", re.S),):
+                            m = rx.search(h)
+                            if m:
+                                ta, tb = (re.sub(r"<[^>]+>|\s+", " ", v).strip() for v in m.groups()); break
+                    except Exception:
+                        pass
+                    if ta:
+                        _cal["sayfa"] = k_; break
                 with _lock:
                     _c().execute("INSERT OR REPLACE INTO ngad VALUES (?,?,?)", (i, ta, tb)); _c().commit()
                 time.sleep(1)
             with _lock:
                 _d["isim"] = _c().execute("SELECT COUNT(*) FROM ngad WHERE ta!=''").fetchone()[0]
-            _d["durum"] = f"liste {len(L)} · isim {_d['isim']}"
+            _d["durum"] = f"liste {len(L)} ({(_cal['site'] or '')[8:30]}) · isim {_d['isim']}"
         except Exception as ex:
             _d["durum"] = f"isim hata {type(ex).__name__}"
         time.sleep(120)
@@ -84,7 +101,15 @@ def adlar():
 
 def _oran(i):
     _d["istek"] += 1
-    L = S.get(ODDS.format(i), headers={"Referer": f"https://www.nowgoal.net/oddscomp/{i}"}, timeout=6).json()["Data"]["roddsList"]
+    L = None
+    for k_ in (_cal["odds"], 1 - _cal["odds"]):
+        try:
+            L = S.get(ODDSL[k_].format(i), headers={"Referer": SAYFA[k_].format(i)}, timeout=6).json()["Data"]["roddsList"]
+            _cal["odds"] = k_; break
+        except Exception:
+            L = None
+    if L is None:
+        return None
     o = next((x["odds"] for x in L if x.get("cid") == SBO), None)
     if o and o.get("u") and o.get("g") and o.get("d"):
         return {"cizgi": float(o["g"]), "ust": round(float(o["u"]) + 1, 3), "alt": round(float(o["d"]) + 1, 3), "t": time.time()}
@@ -118,4 +143,4 @@ def canli(idler):
 
 
 def rapor():
-    return {k: _d[k] for k in ("at", "hata", "istek", "mac", "isim", "liste", "durum")}
+    return dict({k: _d[k] for k in ("at", "hata", "istek", "mac", "isim", "liste", "durum")}, site=_cal["site"], odds=ODDSL[_cal["odds"]][8:30])

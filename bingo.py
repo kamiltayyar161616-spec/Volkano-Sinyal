@@ -1501,6 +1501,7 @@ PIN_AKTIF = True            # 16.11.2026: pinnacle.com Cloudflare'i sunucu IP'si
 _pesle = _PESLE = {}        # 1xbet I -> Pinnacle matchupId ("" yok, float = son deneme)
 _sesle = {}                 # 01.12: 1xbet I -> NowGoal maç no (SBOBET)
 _SIDX = {}                  # NowGoal adları token dizini
+_ngesle = {}                # 01.12: 1xbet I -> NowGoal/Goaloo maç no
 
 
 def _pinnacle_esle(X, P, dk_min=None, onb=None):
@@ -1570,15 +1571,80 @@ def _gercek_ozet(c):
             "roi": 100 * kar / (50 * biten) if biten else None, "L": list(reversed(L))[:25]}
 
 
+def _ng_esle(X):
+    """1xbet maçı -> NowGoal/Goaloo maç no (isimden; ortak kelimeli adaylar arasında, eşitlikte en yeni maç no)"""
+    R_ = SB.adlar()[:8000]
+    if not R_:
+        return {}
+    if _SIDX.get("n") != (len(R_), R_[0][0]):
+        idx = {}
+        for i, a, b in R_:
+            for tk in (IS._tok(a) | IS._tok(b)) - GENEL:
+                idx.setdefault(tk, set()).add(i)
+        _SIDX.update(n=(len(R_), R_[0][0]), idx=idx, ad={i: (a, b) for i, a, b in R_})
+    idx, AD = _SIDX["idx"], _SIDX["ad"]
+    out = {}
+    for x in X.values():
+        if x["dk"] < 1:
+            continue
+        v = _ngesle.get(x["I"])
+        if isinstance(v, float) and time.time() - v < 120:
+            continue
+        if v and not isinstance(v, float) and v in AD:
+            out[x["I"]] = v; continue
+        aday = set()
+        for tk in (IS._tok(x["ev"]) | IS._tok(x["dep"])) - GENEL:
+            aday |= idx.get(tk, set())
+        best = None
+        for i in aday:
+            a, b = AD[i]
+            s1, s2 = _bz(x["ev"], a), _bz(x["dep"], b)
+            if s1 >= 0.5 and s2 >= 0.5 and (not best or (s1 + s2, int(i)) > (best[0], int(best[1]))):
+                best = (s1 + s2, i)
+        _ngesle[x["I"]] = best[1] if best else time.time()
+        if best:
+            out[x["I"]] = best[1]
+    if len(_ngesle) > 5000:
+        _ngesle.clear()
+    return out
+
+
 def sbo_tur(c, X, IO, now, at):
-    """01.12: SBOBET canlı (7M dosyalarından, Pinnacle ile aynı turda indirilir) — Pinnacle ile birebir aynı takip (75+ ve tüm maç; MS + A/Ü)"""
+    """01.12: SBOBET — maç sonucu 7M'den (Pinnacle ile aynı dosya); Alt/Üst önce NowGoal/Goaloo'dan (~20 sn daha erken), yoksa 7M.
+    Kurallar Pinnacle ile birebir aynı (75+ ve tüm maç)."""
     P = PW.canli(sirket="SBOBET")
-    Q = _pinnacle_esle(X, P, dk_min=0, onb=_sesle) if P else {}
+    Q = {k: dict(v) for k, v in (_pinnacle_esle(X, P, dk_min=0, onb=_sesle) if P else {}).items()}
+    n_ng = 0
+    try:
+        NGE = _ng_esle(X)
+        S_ = SB.canli(sorted(set(NGE.values())))
+        for xid, ngid in NGE.items():
+            o = S_.get(ngid); x = X.get(xid)
+            if not o or not x or time.time() - o["t"] > 15:
+                continue
+            g = x["s1"] + x["s2"]
+            try:
+                lam = PCL._lam(o["cizgi"], g, o["ust"], o["alt"])
+            except Exception:
+                continue
+            au = {}
+            for cz in (g + 0.5, g + 1.5, g + 2.5):
+                try:
+                    pu = 1 / PCL._ust_adil(cz, g, lam)
+                except Exception:
+                    continue
+                if 0.01 < pu < 0.99:
+                    au[cz] = {"ust": round(1 / pu, 3), "alt": round(1 / (1 - pu), 3)}
+            if au:
+                q = Q.setdefault(xid, {"ev": x["ev"], "dep": x["dep"], "skor": (x["s1"], x["s2"]), "ms": {}})
+                q["au"] = au; q["kt"] = o["t"]; n_ng += 1
+    except Exception as e:
+        _last["ng_hata"] = f"{type(e).__name__}: {str(e)[:100]}"
     n75 = gec_tur(c, X, IO, now, at, "ssinyal", {k: v for k, v in Q.items() if X[k]["dk"] >= GEC_DK - 5}, kupon_tab="skupon")
     nt = gec_tur(c, X, IO, now, at, "ssinyal_t", Q, dk_min=1, kupon_tab="skupon_t")
     for tb in ("ssinyal", "skupon", "ssinyal_t", "skupon_t"):
         sonuclandir(c, X, now, tb)
-    return f"SBOBET 7M'de {len(P)} maç · eşleşen {len(Q)} · yeni {n75}/{nt}"
+    return f"SBOBET 7M'de {len(P)} maç · eşleşen {len(Q)} · Alt/Üst NowGoal/Goaloo'dan {n_ng} · yeni {n75}/{nt}"
 
 
 KARAR_SN = 120
@@ -1615,7 +1681,7 @@ def karar_tur(c, X, IO, at):
 def gec_page_data(gun=None, tab="gsinyal"):
     ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t", "ssinyal": "skupon", "ssinyal_t": "skupon_t", "karsinyal": "karkupon"}.get(tab)
     out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if ktab else None,
-           "sbo": PW.rapor("SBOBET") if tab.startswith("ssinyal") else None}
+           "sbo": PW.rapor("SBOBET") if tab.startswith("ssinyal") else None, "ng": SB.rapor() if tab.startswith("ssinyal") else None}
     if not os.path.exists(DB):
         return out
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20)
