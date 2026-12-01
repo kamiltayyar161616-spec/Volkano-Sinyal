@@ -520,9 +520,21 @@ def ozet(c):
            for r in c.execute("SELECT datetime(t,'unixepoch','+3 hours'), iid, mid, mac, dk, g1, g2, kirmizi, sinyal, cz, oran, adil, r, cizgiler, h, a, gol_sn FROM iz ORDER BY t")]
     out = {"kayit": KAY, "at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"], "tum": TUM,
            "tum_n": sum(len(g["s"]) for g in TUM),
+           "ates": ates_ozet(TUM),
            "tablo": [[hc(T[(v, b)]) for b in BAND + ("TOPLAM",)] for v in VAR], "son": SON[-40:][::-1]}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
     return out
+
+
+def ates_ozet(TUM):
+    """01.12 kullanıcı: aynı anda 3+ Üst sinyali gelen bütün maçlar (geçmiş dahil) ayrı listede — orta çizgi sonucu ve iddaa oranıyla ROI"""
+    L = sorted((g for g in TUM if g.get("ates")), key=lambda g: -g["s"][0]["ts"])
+    B = [g for g in L if g["ates"]["tut"] is not None]
+    w = sum(1 for g in B if g["ates"]["tut"])
+    net = sum((g["ates"]["oran"] - 1) if g["ates"]["tut"] else -1 for g in B)
+    return {"n": len(L), "biten": len(B), "tutan": w, "roi": round(100 * net / len(B)) if B else None,
+            "L": [{"mac": g["mac"], "lig": g.get("lig"), "skor": g["skor"], "son": g["son"], "link": g.get("link"),
+                   "tarih": g["s"][0]["t"][:5], **g["ates"]} for g in L]}
 
 
 def tum(c):

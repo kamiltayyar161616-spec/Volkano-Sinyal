@@ -17,6 +17,12 @@
   .uc-btn{ display:block; margin-top:10px; padding:10px; border-radius:10px; background:#ff8c1a; color:#111 !important; font-weight:800; text-align:center; text-decoration:none; font-size:15px; }
   .uc-btn.sm{ display:inline-block; padding:6px 14px; font-size:13px; background:var(--amber,#f0b429); }
   .uc-lig{ font-size:11px; color:var(--amber,#f0b429); margin-top:2px; letter-spacing:.02em; }
+  .ates-it{ border-left:3px solid #ff8c1a; }
+  .ates-r{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:6px; font-size:13px; }
+  .ates-r .m{ font-size:11px; color:var(--chalk-faint); }
+  .skr2{ white-space:nowrap; font-size:12px; font-weight:800; padding:1px 8px; border-radius:8px; background:rgba(255,140,26,.2); }
+  .ates-s{ font-size:12px; font-weight:700; padding:2px 8px; border-radius:8px; white-space:nowrap; }
+  .ates-s.ok{ color:#3ccf7a; background:rgba(60,207,122,.12); } .ates-s.no{ color:#ff5a4f; background:rgba(255,90,79,.12); } .ates-s.bk{ color:#e0a030; background:rgba(224,160,48,.12); }
   .uc-ates{ margin:8px 0 4px; padding:8px 10px; border-radius:8px; border:1px solid #ff8c1a; background:rgba(255,140,26,.10); color:#ffb347; font-size:12px; }
   .uc-ates b{ color:#fff; }
   .uc-e{ margin-top:8px; padding:6px 10px; border-radius:8px; font-weight:700; font-size:14px; }
@@ -73,6 +79,16 @@
 {% if x.link and x.oyna %}<a class="uc-btn sm" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA: {{ x.oyna.sec }} @{{ x.oyna.oran or '–' }}</a>
 <div class="uc-m" style="margin-top:4px">{{ x.oyna.not }} · iddaa'da maç sonu Alt/Üst tablosunda bu satırı seç</div>{% elif x.link and x.oyna is defined %}<div class="uc-m" style="margin-top:8px">Oynanacak bahis yok (OYNAMA)</div>{% endif %}</div>
 {% else %}<div class="uc-card uc-m">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
+
+{% if d.ozet and d.ozet.ates %}{% set A = d.ozet.ates %}
+<div class="uc-h">🔥 3+ SİNYAL GEÇMİŞİ — {{ A.n }} maç · orta çizgi {{ A.tutan }}/{{ A.biten }}{% if A.roi is not none %} · ROI <span class="{{ 'ok' if A.roi >= 0 else 'no' }}">{{ '%+d'|format(A.roi) }}%</span>{% endif %}</div>
+{% for g in A.L %}<div class="uc-it ates-it">
+<div class="t">{{ g.mac|replace("\\'", "'") }}</div>{% if g.lig %}<div class="uc-lig">{{ g.lig }}</div>{% endif %}
+<div class="ates-r"><span class="skr2">sinyal anı {{ g.skor }} · {{ g.dk }}'</span><span class="m">{{ g.tarih }} {{ g.saat }} · {{ g.n }} sinyal</span></div>
+<div class="ates-r"><b>orta çizgi MS Üst {{ g.orta }} @{{ g.oran }}</b>
+{% if g.son %}<span class="ates-s {{ 'ok' if g.tut else 'no' }}">{{ '✓ tuttu' if g.tut else '✗ yattı' }} · {{ g.son }}</span>{% else %}<span class="ates-s bk">⏳ sürüyor</span><a class="uc-btn sm" href="{{ g.link }}" target="_blank" rel="noopener">▶ OYNA</a>{% endif %}</div>
+</div>{% endfor %}
+{% endif %}
 
 {% if d.ozet and d.ozet.tablo %}
 <div class="uc-h">BÜTÜN SİNYALLER — {{ d.ozet.tum_n }} · {{ d.ozet.tum|length }} maç/skor</div>
