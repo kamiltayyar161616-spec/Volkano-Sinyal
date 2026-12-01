@@ -20,7 +20,7 @@ TR = ZoneInfo("Europe/Istanbul")
 LISTE_URL = "https://betslipv2.iddaa.com/played-betslips-and-pendings?page=1&limit=15"
 RED_TEKRAR_SURE = 90          # 01.12: iddaa kuponu oluşturmazsa (MBS reddi) sinyalden sonra 90 sn'ye kadar yeniden dene
 _kilit = threading.Lock()
-TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
+TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 4, 60     # 01.12: kapalı/kilitli pazarda 4 sn arayla 60 sn tekrar
 IDD_DUSMUS, MAX_GECIKME = 0.02, 30   # 01.12 ölçüm (bingo_zaman): iddaa bizden önce %2+ düşürmüşse 1/6 tuttu, ROI -79% -> oynanmaz; Pinnacle kaydı 30 sn'den eskiyse oynanmaz
 SOV_BEKLE = 60          # 01.12: iddaa tek A/Ü pazarının çizgisi REST'te geç güncelleniyor — en fazla 60 sn beklenir (skor/çizgi kontrolü sürer)
 KOA.TUTAR = TUTAR
@@ -207,7 +207,7 @@ def oyna(em):
                     if time.time() - bas + 3 > SOV_BEKLE:
                         return f"çizgi doğrulanamadı, oynanmadı", None, None
                     time.sleep(3); continue
-            if KOA.kupon_oyna(em["eid"], mid, ono, odd, mn, cn):
+            if KOA.kupon_oyna(em["eid"], mid, ono, None, mn, cn):   # 01.12: oran kontrolü bizde (≥1.20, skor+çizgi aynı) — modülün "oran düştü" reddi kapalı
                 return "GÖNDERİLDİ", odd, ono
             sebep = f"iddaa reddetti ({KOA.SON_HATA[0] or '?'})"
         if time.time() - bas + TEKRAR_SN > TEKRAR_SURE:
@@ -215,6 +215,17 @@ def oyna(em):
         log(f"{key}: {sebep} — {TEKRAR_SN} sn sonra tekrar")
         time.sleep(TEKRAR_SN)
     return "deneme sınırı doldu, oynanmadı", None, None
+
+
+def isle(em):
+    try:
+        durum, odd, ono = oyna(em)
+    except Exception as ex:
+        durum, odd, ono = f"hata {type(ex).__name__}: {ex}", None, None
+    log(f"  -> {em['mac']} {em['sec']}: {durum} @{odd}")
+    yaz(dict(em, durum=durum, gonderilen=odd, tutar=TUTAR, at=time.time()))
+    if durum == "GÖNDERİLDİ":
+        takip(em, time.time(), ono, odd)
 
 
 def main():
@@ -247,11 +258,7 @@ def main():
                     yaz(dict(em, durum=f"geç sinyal ({em['gecikme']:.0f} sn), oynanmadı", at=time.time()))
                     log(f"ATLA (geç sinyal {em['gecikme']:.0f} sn) {em['mac']} {em['sec']}"); continue
                 log(f"EMİR {em['mac']} | {em['dk']}' {em['skor']} | {em['sec']} @{em['oran']} ({em['tur']}, sinyal {em['sinyal']})")
-                durum, odd, ono = oyna(em)
-                log(f"  -> {durum} @{odd}")
-                yaz(dict(em, durum=durum, gonderilen=odd, tutar=TUTAR, at=time.time()))
-                if durum == "GÖNDERİLDİ":
-                    threading.Thread(target=takip, args=(em, time.time(), ono, odd), daemon=True).start()
+                threading.Thread(target=isle, args=(em,), daemon=True).start()   # 01.12: her emir ayrı iş parçacığında — biri tekrar denerken diğeri beklemez
             json.dump({"ofs": ofs, "oynanan": sorted(oynanan)[-2000:]}, open(DURUM, "w"))
         time.sleep(1)
 
