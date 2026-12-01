@@ -1610,41 +1610,43 @@ def _ng_esle(X):
 
 
 def sbo_tur(c, X, IO, now, at):
-    """01.12: SBOBET — maç sonucu 7M'den (Pinnacle ile aynı dosya); Alt/Üst önce NowGoal/Goaloo'dan (~20 sn daha erken), yoksa 7M.
-    Kurallar Pinnacle ile birebir aynı (75+ ve tüm maç)."""
+    """01.12 kullanıcı: SBOBET oranları GOALOO'dan (canlı sayfa veri dosyası, tüm maçlar tek istek, 4 sn) — maç sonucu + Alt/Üst.
+    Goaloo skoru 1xbet skoruyla aynı değilse o maç Goaloo'dan alınmaz; Goaloo'da olmayan maçlar için yedek 7M. Kurallar Pinnacle ile birebir aynı."""
     P = PW.canli(sirket="SBOBET")
     Q = {k: dict(v) for k, v in (_pinnacle_esle(X, P, dk_min=0, onb=_sesle) if P else {}).items()}
+    for q in Q.values():
+        q["kaynak"] = "7M"
     n_ng = 0
     try:
         NGE = _ng_esle(X)
         S_ = SB.canli(sorted(set(NGE.values())))
         for xid, ngid in NGE.items():
             o = S_.get(ngid); x = X.get(xid)
-            if not o or not x or time.time() - o["t"] > 15:
+            if not o or not x or (o["s1"], o["s2"]) != (x["s1"], x["s2"]):
                 continue
             g = x["s1"] + x["s2"]
-            try:
-                lam = PCL._lam(o["cizgi"], g, o["ust"], o["alt"])
-            except Exception:
-                continue
             au = {}
-            for cz in (g + 0.5, g + 1.5, g + 2.5):
+            if o.get("cizgi") is not None:
                 try:
-                    pu = 1 / PCL._ust_adil(cz, g, lam)
+                    lam = PCL._lam(o["cizgi"], g, o["ust"], o["alt"])
+                    for cz in (g + 0.5, g + 1.5, g + 2.5):
+                        pu = 1 / PCL._ust_adil(cz, g, lam)
+                        if 0.01 < pu < 0.99:
+                            au[cz] = {"ust": round(1 / pu, 3), "alt": round(1 / (1 - pu), 3)}
                 except Exception:
-                    continue
-                if 0.01 < pu < 0.99:
-                    au[cz] = {"ust": round(1 / pu, 3), "alt": round(1 / (1 - pu), 3)}
-            if au:
-                q = Q.setdefault(xid, {"ev": x["ev"], "dep": x["dep"], "skor": (x["s1"], x["s2"]), "ms": {}})
-                q["au"] = au; q["kt"] = o["t"]; n_ng += 1
+                    au = {}
+            if not au and not o.get("ms"):
+                continue
+            q = {"ev": x["ev"], "dep": x["dep"], "lig": x.get("lig"), "skor": (x["s1"], x["s2"]), "ms": o.get("ms") or {}, "au": au,
+                 "t": o["t"], "kt": o["t"], "kaynak": "Goaloo"}
+            Q[xid] = q; n_ng += 1
     except Exception as e:
         _last["ng_hata"] = f"{type(e).__name__}: {str(e)[:100]}"
     n75 = gec_tur(c, X, IO, now, at, "ssinyal", {k: v for k, v in Q.items() if X[k]["dk"] >= GEC_DK - 5}, kupon_tab="skupon")
     nt = gec_tur(c, X, IO, now, at, "ssinyal_t", Q, dk_min=1, kupon_tab="skupon_t")
     for tb in ("ssinyal", "skupon", "ssinyal_t", "skupon_t"):
         sonuclandir(c, X, now, tb)
-    return f"SBOBET 7M'de {len(P)} maç · eşleşen {len(Q)} · Alt/Üst NowGoal/Goaloo'dan {n_ng} · yeni {n75}/{nt}"
+    return f"SBOBET eşleşen {len(Q)} maç · Goaloo'dan {n_ng} · 7M yedek {len(Q) - n_ng} · yeni {n75}/{nt}"
 
 
 KARAR_SN = 120
