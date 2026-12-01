@@ -1609,7 +1609,7 @@ def _ng_esle(X):
     return out
 
 
-def sbo_tur(c, X, IO, now, at):
+def sbo_tur(c, X, IO, now, at, Qp=None):
     """01.12 kullanıcı: SBOBET oranları GOALOO'dan (canlı sayfa veri dosyası, tüm maçlar tek istek, 4 sn) — maç sonucu + Alt/Üst.
     Goaloo skoru 1xbet skoruyla aynı değilse o maç Goaloo'dan alınmaz; Goaloo'da olmayan maçlar için yedek 7M. Kurallar Pinnacle ile birebir aynı."""
     P = PW.canli(sirket="SBOBET")
@@ -1622,6 +1622,8 @@ def sbo_tur(c, X, IO, now, at):
         S_ = SB.canli(sorted(set(NGE.values())))
         for xid, ngid in NGE.items():
             o = S_.get(ngid); x = X.get(xid)
+            if o and x:
+                _SBOH[xid] = o                 # 02.12: hız kaydı (skor farklı olsa da — gol anını kim önce gösteriyor)
             if not o or not x or (o["s1"], o["s2"]) != (x["s1"], x["s2"]):
                 continue
             g = x["s1"] + x["s2"]
@@ -1646,7 +1648,52 @@ def sbo_tur(c, X, IO, now, at):
     nt = gec_tur(c, X, IO, now, at, "ssinyal_t", Q, dk_min=1, kupon_tab="skupon_t")
     for tb in ("ssinyal", "skupon", "ssinyal_t", "skupon_t"):
         sonuclandir(c, X, now, tb)
-    return f"SBOBET eşleşen {len(Q)} maç · Goaloo'dan {n_ng} · 7M yedek {len(Q) - n_ng} · yeni {n75}/{nt}"
+    ort = len(set(Q) & set(Qp or {}))
+    _last["ortak"] = ort
+    return f"SBOBET eşleşen {len(Q)} maç · Goaloo'dan {n_ng} · 7M yedek {len(Q) - n_ng} · Pinnacle ile ortak {ort} · yeni {n75}/{nt}"
+
+
+HIZ = os.path.join(os.path.dirname(EMIR), "hiz.jsonl")
+_IDR, _SBOH, _HIZS = {}, {}, {}
+
+
+def hiz_kayit(X, Qp):
+    """02.12 kullanıcı: aynı maçta Pinnacle (7M), SBOBET (Goaloo) ve iddaa — hangisi önce hareket ediyor. SADECE KAYIT (kurallara etkisi yok).
+    En az iki kaynağı olan maçlar; satır yalnız bir değer değişince yazılır."""
+    t = time.time()
+    satir = []
+    for xid in set(Qp) | set(_SBOH) | set(_IDR):
+        x = X.get(xid)
+        if not x:
+            continue
+        g = x["s1"] + x["s2"]
+        r = {}
+        q = Qp.get(xid)
+        if q:
+            r["p"] = {"sk": "-".join(map(str, q.get("skor") or ())), "ms": [q["ms"].get(k) for k in ("1", "X", "2")] if q.get("ms") else None,
+                      "u": [((q.get("au") or {}).get(c) or {}).get("ust") for c in (g + 0.5, g + 1.5)], "kt": q.get("kt")}
+        o = _SBOH.get(xid)
+        if o and t - o["t"] < 15:
+            r["s"] = {"sk": f"{o['s1']}-{o['s2']}", "ms": [o["ms"][k] for k in ("1", "X", "2")] if o.get("ms") else None,
+                      "cz": o.get("cizgi"), "u": o.get("ust"), "a": o.get("alt")}
+        i = _IDR.get(xid)
+        if i:
+            r["i"] = {"ms": [(i["P"].get("ms") or {}).get(k) for k in ("1", "0", "2")],
+                      "au": {f"{c:g}": [v.get("Üst"), v.get("Alt")] for c, v in sorted((i["P"].get("au") or {}).items())}}
+        if len(r) < 2:
+            continue
+        r.update(x=xid, dk=x["dk"], sk=f"{x['s1']}-{x['s2']}")
+        if _HIZS.get(xid) == r:
+            continue
+        _HIZS[xid] = r
+        satir.append(json.dumps(dict(r, t=round(t, 1)), ensure_ascii=False))
+    if satir:
+        with open(HIZ, "a") as f:
+            f.write("\n".join(satir) + "\n")
+    _last["hiz"] = f"hız kaydı {len(satir)} satır"
+    for d_ in (_IDR, _SBOH, _HIZS):
+        for k in [k for k in d_ if k not in X]:
+            del d_[k]
 
 
 KARAR_SN = 120
@@ -1840,6 +1887,7 @@ def tur():
             continue
         n_es += 1
         ciftler.append((i, x))
+        _IDR[x["I"]] = i                       # 02.12: hız kaydı için iddaa ham oranları (gol beklemesi dahil)
         if time.time() - _skor.get(x["I"], (None, 0))[1] < GOL_BEKLE:
             n_gol += 1                         # 15.11.2026 kullanıcı: gol sonrası 90 sn iddaa sinyali yok (Volkano/Admiral ile aynı)
             continue
@@ -1954,9 +2002,13 @@ def tur():
         except Exception as e:
             _last["pin_hata"] = f"tüm maç: {type(e).__name__}: {str(e)[:120]}"
         try:
-            _last["sbo"] = sbo_tur(c, X, IO, now, at)
+            _last["sbo"] = sbo_tur(c, X, IO, now, at, Qt if P else {})
         except Exception as e:
             _last["sbo_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
+        try:
+            hiz_kayit(X, Qt if P else {})
+        except Exception as e:
+            _last["hiz_hata"] = f"{type(e).__name__}: {str(e)[:120]}"
         try:
             _last["karar_yeni"] = karar_tur(c, X, IO, at)
             sonuclandir(c, X, now, "karsinyal")
