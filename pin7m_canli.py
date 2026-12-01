@@ -68,11 +68,15 @@ def _adlar(mid):
     return None
 
 
-def _son(url, mid, alanlar):
-    """Pinnacle bloğunun skorlu (canlı) EN SON kaydı: (t, p1, p2, p3, g1, g2)"""
-    b = _get(url.format(mid, int(time.time() * 1000)))
+SIRKETLER = ("Pinnacle Sports", "SBOBET")     # 01.12: SBOBET de aynı 7M dosyalarından (NowGoal www kapalı)
+_SE = {"SBOBET": {}}                           # şirket -> {mid: maç}; Pinnacle'ınki _d["E"]
+
+
+def _son(url, mid, alanlar, sirket="Pinnacle Sports", b=None):
+    """şirket bloğunun skorlu (canlı) EN SON kaydı: (t, p1, p2, p3, g1, g2). b verilirse dosya yeniden indirilmez."""
+    b = b if b is not None else _get(url.format(mid, int(time.time() * 1000)))
     for blk in re.split(r"p\['\d+'\]\s*=\s*", b)[1:]:
-        if "'name':'Pinnacle Sports'" not in blk[:120]:
+        if f"'name':'{sirket}'" not in blk[:120]:
             continue
         best = None
         for e in re.findall(r"\{([^{}]*'dt':[^{}]*)\}", blk):
@@ -98,16 +102,23 @@ def _mac(mid, skor):
 
 
 def _mac_(mid, skor):
-    import pin_canli as PC
+    """dosyalar BİR KEZ indirilir; her şirket için ayrı sonuç: {şirket: maç | None}"""
     a = _adlar(mid)
     if not a:
         return None
+    bh = _get(HDA.format(mid, int(time.time() * 1000)))
+    bo = _get(OU.format(mid, int(time.time() * 1000)))
+    return {s_: _sirket_mac(a, skor, bh, bo, s_) for s_ in SIRKETLER}
+
+
+def _sirket_mac(a, skor, bh, bo, sirket):
+    import pin_canli as PC
     ms, au, kt = {}, {}, None
-    h = _son(HDA, mid, ("p1", "p2", "p3"))
+    h = _son(HDA, None, ("p1", "p2", "p3"), sirket, bh)
     if h and (h[4], h[5]) == skor and time.time() - h[0] <= TAZE and min(h[1:4]) > 1:
         ms = {"1": h[1], "X": h[2], "2": h[3]}
         kt = h[0]
-    o = _son(OU, mid, ("p3", "p1", "p2"))           # p3 çizgi, p1 üst, p2 alt
+    o = _son(OU, None, ("p3", "p1", "p2"), sirket, bo)           # p3 çizgi, p1 üst, p2 alt
     if o and (o[4], o[5]) == skor and time.time() - o[0] <= TAZE:
         kt = max(kt or 0, o[0])
         gol = sum(skor)
@@ -124,7 +135,10 @@ def _mac_(mid, skor):
     return {"ev": a[0], "dep": a[1], "lig": a[2], "skor": skor, "ms": ms, "au": au, "t": time.time(), "kt": kt}    # kt: Pinnacle'ın 7M'deki son kayıt anı
 
 
-def canli(gerek=True, aralik=None, oncelik=()):
+def canli(gerek=True, aralik=None, oncelik=(), sirket="Pinnacle Sports"):
+    """sirket='SBOBET': indirme yapmaz, Pinnacle turunda aynı dosyalardan çözülen SBOBET maçlarını döner"""
+    if sirket != "Pinnacle Sports":
+        return dict(_SE.get(sirket, {}))
     bugun = datetime.now(timezone.utc).date().isoformat()
     if _d["istek_gun"] != bugun:
         _d.update(istek_gun=bugun, istek=0)
@@ -136,7 +150,14 @@ def canli(gerek=True, aralik=None, oncelik=()):
             for mid, _ in yap:
                 _d["son"][mid] = time.time()
             with ThreadPoolExecutor(8) as ex:
-                for (mid, sk), r in zip(yap, ex.map(lambda z: _mac(*z), yap)):
+                for (mid, sk), rr in zip(yap, ex.map(lambda z: _mac(*z), yap)):
+                    rr = rr or {}
+                    for s_ in SIRKETLER[1:]:
+                        if rr.get(s_):
+                            _SE[s_][mid] = rr[s_]
+                        elif mid in _SE[s_] and _SE[s_][mid]["skor"] != sk:
+                            del _SE[s_][mid]
+                    r = rr.get("Pinnacle Sports")
                     if r:
                         _d["E"][mid] = r
                         if r.get("kt") and r["kt"] != _kt.get(mid):
@@ -151,6 +172,9 @@ def canli(gerek=True, aralik=None, oncelik=()):
                         del _d["E"][mid]                     # skor değişti, oran henüz yok
             for k in [k for k in _d["E"] if k not in P]:
                 del _d["E"][k]                               # 2. yarıda değil / bitti
+            for s_ in SIRKETLER[1:]:
+                for k in [k for k in _SE[s_] if k not in P]:
+                    del _SE[s_][k]
             _d.update(at=time.time(), hata=None)
             _d["ornek"] = _d["ornek"] or (str(next(iter(_d["E"].values())))[:300] if _d["E"] else None)
         except Exception as e:
@@ -159,8 +183,11 @@ def canli(gerek=True, aralik=None, oncelik=()):
     return dict(_d["E"])
 
 
-def rapor():
-    return {k: _d[k] for k in ("at", "hata", "istek_gun", "istek", "kota", "anahtar", "sport", "mac", "ornek")}
+def rapor(sirket="Pinnacle Sports"):
+    r = {k: _d[k] for k in ("at", "hata", "istek_gun", "istek", "kota", "anahtar", "sport", "mac", "ornek")}
+    if sirket != "Pinnacle Sports":
+        r["mac"] = len(_SE.get(sirket, {}))
+    return r
 
 
 if __name__ == "__main__":
@@ -169,3 +196,7 @@ if __name__ == "__main__":
     print(f"2. yarıda 7M maç {_d.get('n2', '?')} · Pinnacle oranlı {len(E)} · {time.time() - t0:.1f} sn · istek {_d['istek']} · zaman aşımı/hata {_d.get('mac_hata', 0)}" + (f" · HATA {_d['hata']}" if _d["hata"] else ""))
     for mid, x in list(E.items())[:15]:
         print(f"  {mid} {x['ev']} - {x['dep']} [{x['lig']}] {x['skor']} · MS {x['ms']} · A/Ü {x['au']}")
+    S_ = canli(sirket="SBOBET")
+    print(f"\nSBOBET oranlı {len(S_)}")
+    for mid, x in list(S_.items())[:10]:
+        print(f"  {mid} {x['ev']} - {x['dep']} {x['skor']} · MS {x['ms']} · A/Ü {x['au']}")
