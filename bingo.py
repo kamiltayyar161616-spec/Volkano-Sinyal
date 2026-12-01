@@ -1375,6 +1375,20 @@ def _zamanla_yukselir(sec, s1, s2):
     return k != lider
 
 
+def _tek_gol(sec, s1, s2):
+    """01.12 kullanıcı (Pinnacle 17 sinyal: tek gol yeten 8/14 ~+%77, iki gol gereken 0/3): düşen seçenek ancak TEK GOL yetiyorsa oynanır.
+    Beraberlikte MS 1/2 · 1 farkla gerideyken X · Üst (skor+0.5). Geride olanın kazanması, 2+ farkta X, Üst skor+1.5+ -> hayır."""
+    g = s1 + s2
+    if sec.startswith("Üst"):
+        return abs(float(sec.split()[1]) - (g + 0.5)) < 1e-9
+    if sec.startswith("Alt"):
+        return False
+    k = sec[3:]
+    if s1 == s2:
+        return k in ("1", "2")
+    return k == "X" and abs(s1 - s2) == 1
+
+
 def _xb_oran(x, sec):
     if sec.startswith("MS "):
         return x["ms"].get(sec[3:])
@@ -1429,7 +1443,7 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
             # 01.12 kullanıcı: KESKİN sinyalde iki kupon — (a) mevcut skorun Üst +0.5'i [keskin05], (b) düşen seçeneğin kendisi [keskin]. ZAMAN: seçeneğin kendisi.
             if tab == "psinyal" and kes >= PK_ESIK:
                 u05 = f"Üst {x['s1'] + x['s2'] + 0.5:g}"
-                plan = ([(u05, "keskin05")] + ([(sec, "keskin")] if sec != u05 else [])) if tur == "keskin" else [(sec, "zaman")]
+                plan = ([(u05, "keskin05")] + ([(sec, "keskin")] if sec != u05 and _tek_gol(sec, x["s1"], x["s2"]) else [])) if tur == "keskin" else [(sec, "zaman")]
                 for k_sec, k_tur in plan:
                     k_io = (IO.get(x["I"]) or {}).get(k_sec)
                     if not k_io or not PK_MIN <= k_io <= PK_MAX:
