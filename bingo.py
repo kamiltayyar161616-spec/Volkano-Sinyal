@@ -1352,6 +1352,20 @@ def _gec_secenekler(x, q=None):
     return out
 
 
+def _zamanla_yukselir(sec, s1, s2):
+    """01.12 kullanıcı: sadece zaman geçtikçe oranı normalde YÜKSELEN seçeneklerdeki düşüş gerçek para girişidir.
+    Üst: her zaman. MS beraberlikte: 1 ve 2 (X zamanla düşer). MS biri öndeyken: geride olan ve X (öndeki zamanla düşer). Alt: hiç."""
+    if sec.startswith("Üst"):
+        return True
+    if sec.startswith("Alt"):
+        return False
+    k = sec[3:]
+    if s1 == s2:
+        return k in ("1", "2")
+    lider = "1" if s1 > s2 else "2"
+    return k != lider
+
+
 def _xb_oran(x, sec):
     if sec.startswith("MS "):
         return x["ms"].get(sec[3:])
@@ -1374,7 +1388,7 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None):
         if Q is not None and x["I"] not in Q:
             continue
         for sec, (pazar, cz, o, p) in _gec_secenekler(x, Q[x["I"]] if Q is not None else None).items():
-            if not o or o <= 1.0:
+            if not o or o <= 1.0 or not _zamanla_yukselir(sec, x["s1"], x["s2"]):
                 continue
             h = _xgec.setdefault((tab, x["I"], sec), [])
             h.append((t, o))
