@@ -19,6 +19,20 @@
   .o{ font-size:11.5px; padding:2px 8px; border-radius:10px; background:rgba(255,255,255,.06); } .o b{ font-size:13px; }
   .chip{ display:inline-block; margin:0 6px 8px 0; padding:5px 10px; border-radius:16px; border:1px solid var(--navy-line); color:var(--chalk); text-decoration:none; font-size:12.5px; }
   .kasa{ margin:4px 16px 14px; padding:12px 14px; border-radius:14px; background:var(--navy); border:1px solid #e0a030; }
+  .kx{ margin:4px 16px 14px; padding:14px; border-radius:16px; background:var(--navy); border:1px solid rgba(224,160,48,.55); font-family:inherit; }
+  .kx-top{ display:flex; justify-content:space-between; align-items:flex-end; }
+  .kx-l{ font-size:10px; letter-spacing:.12em; color:var(--chalk-faint); }
+  .kx-big{ font-size:24px; font-weight:800; line-height:1.15; } .kx-s{ font-size:11px; color:var(--chalk-faint); }
+  .kx-st{ display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:12px 0; }
+  .kx-st div{ text-align:center; padding:7px 0; border-radius:10px; background:rgba(255,255,255,.04); }
+  .kx-st b{ display:block; font-size:16px; } .kx-st span{ font-size:10px; color:var(--chalk-faint); }
+  .kx-tur{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .kx-t{ padding:10px; border-radius:12px; background:rgba(255,255,255,.04); border-left:3px solid #e0a030; }
+  .kx-t.zaman{ border-left-color:#7a8aa8; }
+  .kx-th{ font-size:12px; font-weight:800; } .kx-td{ font-size:10px; color:var(--chalk-faint); margin:2px 0 6px; min-height:24px; }
+  .kx-tn{ font-size:19px; font-weight:800; } .kx-ts{ font-size:11px; color:var(--chalk-faint); margin-top:2px; }
+  .kx-b{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; } .kx-b span{ font-size:11px; padding:3px 9px; border-radius:10px; background:rgba(255,255,255,.06); }
+  .kx-f{ font-size:10.5px; color:var(--chalk-faint); margin-top:10px; }
   .chip.on{ border-color:#e0a030; color:#e0a030; }
 </style>
 <meta http-equiv="refresh" content="10">
@@ -28,12 +42,30 @@
 <div class="section-sub">{{ d.last.log or 'başlıyor…' }}{% if sekme == 'pgec' %}<br>📌 Pinnacle canlı oranı <b>7M</b> üzerinden (ücretsiz, sınırsız){% if d.pin %} · 2. yarıda Pinnacle oranlı {{ d.pin.mac }} maç · bugün {{ d.pin.istek }} istek{% endif %} · oran ~20 sn'de bir okunur (düşüş penceresi 60 sn) · A/Ü oranları ana çizgiden hesaplanan adil oran{% if d.last.pin %} · {{ d.last.pin }}{% endif %}{% if d.last.pin_hata %} · ⚠ {{ d.last.pin_hata }}{% endif %}{% if d.pin and d.pin.hata %} · ⚠ {{ d.pin.hata }}{% endif %}{% elif d.last.gec_hata %} · ⚠ {{ d.last.gec_hata }}{% endif %}</div>
 <div style="margin:8px 16px 4px"><a class="chip " href="/bingo">🎱 iddaa Sinyal</a><a class="chip {{ 'on' if sekme == 'kupon' else '' }}" href="/bingo?sekme=kupon">🎫 iddaa Kupon</a><a class="chip {{ 'on' if sekme == 'volkano' else '' }}" href="/bingo?sekme=volkano">🌋 Volkano Sinyal</a><a class="chip {{ 'on' if sekme == 'vkupon' else '' }}" href="/bingo?sekme=vkupon">🎫 Volkano Kupon</a><a class="chip {{ 'on' if sekme == 'admiral' else '' }}" href="/bingo?sekme=admiral">🟦 Admiral Sinyal</a><a class="chip {{ 'on' if sekme == 'akupon' else '' }}" href="/bingo?sekme=akupon">🎫 Admiral Kupon</a><a class="chip {{ 'on' if sekme == 'gec' else '' }}" href="/bingo?sekme=gec">⏱ 75+ 1xbet Düşüş</a><a class="chip {{ 'on' if sekme == 'pgec' else '' }}" href="/bingo?sekme=pgec">📌 75+ Pinnacle Düşüş</a></div>
 {% if sekme == 'pgec' and d.kupon %}{% set k = d.kupon %}
-<h2 class="section">🎫 SANAL KUPON — Pinnacle 60 sn içinde %{{ (100*k.esik)|round|int }}+ düştü → o anki iddaa oranıyla {{ k.tutar|int }} ₺</h2>
-<div class="kasa"><b style="font-size:18px">Kasa {{ '{:,.0f}'.format(k.bakiye).replace(',', '.') }} ₺</b> <span class="meta">(başlangıç {{ '{:,.0f}'.format(k.kasa0).replace(',', '.') }} ₺)</span><br>
-kupon {{ k.n }} · biten {{ k.biten }} · tutan {{ k.tutan }} · açık {{ k.acik }} · net <span class="{{ 'p' if k.kar >= 0 else 'n' }}">{{ '%+.0f'|format(k.kar) }} ₺</span>{% if k.roi is not none %} · ROI {{ roi(k.roi) }}{% endif %}
-{% for tn, tz in k.tur.items() %}<br><b>{{ '⚡ KESKİN' if tn == 'keskin' else '⏳ ZAMAN' }}</b> <span class="meta">({{ 'Üst · beraberlikte MS 1/2 · geride olan ve X' if tn == 'keskin' else 'Alt · öndeki takım — zamanla doğal düşen' }})</span>: kupon {{ tz.n }} · biten {{ tz.biten }} · tutan {{ tz.tutan }} · açık {{ tz.acik }} · net <span class="{{ 'p' if tz.kar >= 0 else 'n' }}">{{ '%+.0f'|format(tz.kar) }} ₺</span>{% if tz.roi is not none %} · ROI {{ roi(tz.roi) }}{% endif %}{% endfor %}
-{% if k.bant %}<br>{% for b in k.bant %}<span class="o">düşüş {{ b.ad }}: {{ b.w }}/{{ b.n }} {{ roi(b.roi) }}</span> {% endfor %}{% endif %}
-<br><span class="meta">iddaa oranı {{ k.min }} ve üstü açıksa (üst sınır yok) · maç+seçenek başına bir kupon · gerçek para yok</span></div>
+<h2 class="section">🎫 SANAL KUPON</h2><div class="section-sub" style="margin-top:-6px">Pinnacle 60 sn içinde %{{ (100*k.esik)|round|int }}+ düştü → o anki iddaa oranıyla {{ k.tutar|int }} ₺</div>
+<div class="kx">
+  <div class="kx-top">
+    <div><div class="kx-l">KASA</div><div class="kx-big">{{ '{:,.0f}'.format(k.bakiye).replace(',', '.') }} ₺</div><div class="kx-s">başlangıç {{ '{:,.0f}'.format(k.kasa0).replace(',', '.') }} ₺</div></div>
+    <div style="text-align:right"><div class="kx-l">NET</div><div class="kx-big {{ 'p' if k.kar >= 0 else 'n' }}">{{ '%+.0f'|format(k.kar) }} ₺</div><div class="kx-s">ROI {{ roi(k.roi) if k.roi is not none else '-' }}</div></div>
+  </div>
+  <div class="kx-st">
+    <div><b>{{ k.n }}</b><span>kupon</span></div><div><b>{{ k.biten }}</b><span>biten</span></div>
+    <div><b class="p">{{ k.tutan }}</b><span>tutan</span></div><div><b style="color:#e0a030">{{ k.acik }}</b><span>açık</span></div>
+    <div><b>{{ '%d'|format(100*k.tutan/k.biten) if k.biten else '-' }}%</b><span>isabet</span></div>
+  </div>
+  <div class="kx-tur">
+  {% for tn, tz in k.tur.items() %}
+    <div class="kx-t {{ tn }}">
+      <div class="kx-th">{{ '⚡ KESKİN' if tn == 'keskin' else '⏳ ZAMAN' }}</div>
+      <div class="kx-td">{{ 'Üst · beraberlikte MS 1/2 · geride olan, X' if tn == 'keskin' else 'Alt · öndeki takım' }}</div>
+      <div class="kx-tn {{ 'p' if tz.kar >= 0 else 'n' }}">{{ '%+.0f'|format(tz.kar) }} ₺</div>
+      <div class="kx-ts">{{ tz.tutan }}/{{ tz.biten }} tuttu · ROI {{ roi(tz.roi) if tz.roi is not none else '-' }}{% if tz.acik %} · {{ tz.acik }} açık{% endif %}</div>
+    </div>
+  {% endfor %}
+  </div>
+  {% if k.bant %}<div class="kx-b">{% for b in k.bant %}<span>düşüş {{ b.ad }} · {{ b.w }}/{{ b.n }} · {{ roi(b.roi) }}</span>{% endfor %}</div>{% endif %}
+  <div class="kx-f">iddaa ≥ {{ k.min }} açıksa · maç+seçenek başına 1 kupon · {{ k.tutar|int }} ₺ · sanal</div>
+</div>
 {% for x in k.L[:20] %}<div class="kc {{ 'ok' if x.sonuc == 'tuttu' else 'no' if x.sonuc == 'yattı' else 'canli' }}">
   <div class="r1"><span class="dk">{{ x.dk }}'</span><span class="tk">{{ x.ev }} – {{ x.dep }}</span><span class="sn {{ 'p' if x.sonuc == 'tuttu' else 'n' if x.sonuc == 'yattı' else '' }}">{{ x.sonuc or 'açık' }}{% if x.final %} · {{ x.final }}{% endif %}</span></div>
   <div class="r2">{{ x.saat }} · {{ x.lig or '' }} · o an {{ x.skor }}</div>
