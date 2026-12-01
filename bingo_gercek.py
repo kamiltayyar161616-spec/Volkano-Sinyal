@@ -21,6 +21,7 @@ LISTE_URL = "https://betslipv2.iddaa.com/played-betslips-and-pendings?page=1&lim
 RED_TEKRAR_SURE = 90          # 01.12: iddaa kuponu oluşturmazsa (MBS reddi) sinyalden sonra 90 sn'ye kadar yeniden dene
 _kilit = threading.Lock()
 TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
+SOV_BEKLE = 30          # 01.12: iddaa'nın tek A/Ü pazarının çizgisi REST'te geç güncelleniyor — en fazla 30 sn beklenir
 KOA.TUTAR = TUTAR
 # 01.12: kupon_oyna_api'nin canlı bülteni (type=0) sadece ana Alt/Üst çizgisini içeriyor — Üst 4.5/5.5/6.5 gibi çizgiler orada yok
 # ("pazar/seçenek bültende yok"). Bingo'nun okuduğu tam canlı bülten (type=1) önce aranır, sonra eskisi.
@@ -122,12 +123,17 @@ def takip(em, t_gon, ono, odd):
 
 
 def secenek_bul(eid, sec):
-    """canlı bültenlerde (eid) seçeneği bul: (mid, ono, oran, pazar_durum, mn, cn) — type=1 önce, bulunamazsa diğerleri"""
+    """maç detayı/bültenlerde (eid) seçeneği bul: (mid, ono, oran, pazar_durum, mn, cn).
+    01.12: iddaa canlıda TEK Alt/Üst pazarı tutup çizgisini kaydırıyor; REST soketten geride kalabilir.
+    Pazar var ama çizgi farklıysa ("SOV", o anki REST çizgisi) döner -> oyna() REST yetişene kadar bekler."""
+    fark = None
     for _u, E in _eventler(eid):
         r = _secenek(E, eid, sec)
-        if r:
+        if r and r[0] == "SOV":
+            fark = fark or r
+        elif r:
             return r
-    return None
+    return fark
 
 
 def _secenek(E, eid, sec):
@@ -135,12 +141,16 @@ def _secenek(E, eid, sec):
         if e.get("i") != int(eid):
             continue
         a, b = sec.split(" ", 1)
+        sov_fark = None
         for m in e.get("m", []):
             st = m.get("st")
             if a == "MS" and st == 4:
                 ad = {"1": ("1",), "X": ("X", "0"), "2": ("2",)}[b]
                 mn = "Maç Sonucu"
-            elif a in ("Üst", "Alt") and st == 14 and m.get("sov") is not None and abs(float(m["sov"]) - float(b)) < 1e-9:
+            elif a in ("Üst", "Alt") and st == 14 and m.get("sov") is not None:
+                if abs(float(m["sov"]) - float(b)) > 1e-9:
+                    sov_fark = m["sov"]
+                    continue
                 ad = (a,)
                 mn = sec
             else:
@@ -148,7 +158,7 @@ def _secenek(E, eid, sec):
             for o in m.get("o", []):
                 if str(o.get("n")) in ad:
                     return m["i"], o.get("no"), o.get("odd"), m.get("s"), mn, e.get("cn") or ""
-        return None
+        return ("SOV", sov_fark) if sov_fark is not None else None
     return None
 
 
@@ -162,6 +172,13 @@ def oyna(em):
             r = None; log("bülten hatası:", ex)
         if not r:
             return "pazar/seçenek bültende yok", None, None
+        if r[0] == "SOV":                               # REST'te çizgi henüz eski — yetişene kadar 3 sn arayla bekle
+            sebep = f"iddaa çizgisi REST'te henüz {r[1]} (bekleniyor)"
+            if time.time() - bas + 3 > SOV_BEKLE:
+                return f"çizgi {em['sec'].split()[1]} iddaa'da {SOV_BEKLE} sn'de açılmadı (REST {r[1]})", None, None
+            log(f"{key}: {sebep}")
+            time.sleep(3)
+            continue
         mid, ono, odd, ms, mn, cn = r
         if ms != 1 or not odd:
             sebep = f"pazar kapalı (s={ms})"
