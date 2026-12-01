@@ -11,11 +11,11 @@ import requests
 KOK = os.path.dirname(os.path.abspath(__file__))
 AD_DB = os.path.join(os.path.dirname(KOK), "iddaa-bot", "m7_ad.db")
 # 01.12: nowgoal.world kapalı — maç listesi ve oran için yedek adresler sırayla denenir, çalışan kullanılır (Goaloo = NowGoal'ın kardeş sitesi)
-SITEMAPS = ("https://www.nowgoal.world/football/match/sitemap.xml", "https://www.nowgoal.net/football/match/sitemap.xml",
-            "https://www.goaloo.com/football/match/sitemap.xml", "https://www.goaloo.mobi/football/match/sitemap.xml",
-            "https://www.nowgoal.net/sitemap.xml", "https://www.goaloo.com/sitemap.xml")
-SAYFA = ("https://www.nowgoal.net/oddscomp/{}", "https://www.goaloo.com/oddscomp/{}")
-ODDSL = ("https://www.nowgoal.net/ajax/soccerajax?type=14&t=13&id={}&h=0", "https://www.goaloo.com/ajax/soccerajax?type=14&t=13&id={}&h=0")
+SITEMAPS = ("https://www.goaloo.com/football/match/sitemap.xml", "https://www.goaloo.mobi/football/match/sitemap.xml", "https://www.goaloo.com/sitemap.xml",
+            "https://www.nowgoal.net/football/match/sitemap.xml", "https://www.nowgoal.world/football/match/sitemap.xml", "https://www.nowgoal.net/sitemap.xml")
+# 01.12 kullanıcı: öncelik GOALOO (hızlı taraf) — çalışmazsa NowGoal
+SAYFA = ("https://www.goaloo.com/oddscomp/{}", "https://www.nowgoal.net/oddscomp/{}")
+ODDSL = ("https://www.goaloo.com/ajax/soccerajax?type=14&t=13&id={}&h=0", "https://www.nowgoal.net/ajax/soccerajax?type=14&t=13&id={}&h=0")
 _cal = {"site": None, "sayfa": 0, "odds": 0}
 SBO = 31
 ARALIK = 5                  # aynı maçın oranı en fazla 5 sn'de bir
