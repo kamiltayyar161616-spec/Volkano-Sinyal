@@ -33,7 +33,7 @@
 kupon {{ k.n }} · biten {{ k.biten }} · tutan {{ k.tutan }} · açık {{ k.acik }} · net <span class="{{ 'p' if k.kar >= 0 else 'n' }}">{{ '%+.0f'|format(k.kar) }} ₺</span>{% if k.roi is not none %} · ROI {{ roi(k.roi) }}{% endif %}
 {% for tn, tz in k.tur.items() %}<br><b>{{ '⚡ KESKİN' if tn == 'keskin' else '⏳ ZAMAN' }}</b> <span class="meta">({{ 'Üst · beraberlikte MS 1/2 · geride olan ve X' if tn == 'keskin' else 'Alt · öndeki takım — zamanla doğal düşen' }})</span>: kupon {{ tz.n }} · biten {{ tz.biten }} · tutan {{ tz.tutan }} · açık {{ tz.acik }} · net <span class="{{ 'p' if tz.kar >= 0 else 'n' }}">{{ '%+.0f'|format(tz.kar) }} ₺</span>{% if tz.roi is not none %} · ROI {{ roi(tz.roi) }}{% endif %}{% endfor %}
 {% if k.bant %}<br>{% for b in k.bant %}<span class="o">düşüş {{ b.ad }}: {{ b.w }}/{{ b.n }} {{ roi(b.roi) }}</span> {% endfor %}{% endif %}
-<br><span class="meta">iddaa oranı {{ k.min }}–10 arası açıksa · maç+seçenek başına bir kupon · gerçek para yok</span></div>
+<br><span class="meta">iddaa oranı {{ k.min }} ve üstü açıksa (üst sınır yok) · maç+seçenek başına bir kupon · gerçek para yok</span></div>
 {% for x in k.L[:20] %}<div class="kc {{ 'ok' if x.sonuc == 'tuttu' else 'no' if x.sonuc == 'yattı' else 'canli' }}">
   <div class="r1"><span class="dk">{{ x.dk }}'</span><span class="tk">{{ x.ev }} – {{ x.dep }}</span><span class="sn {{ 'p' if x.sonuc == 'tuttu' else 'n' if x.sonuc == 'yattı' else '' }}">{{ x.sonuc or 'açık' }}{% if x.final %} · {{ x.final }}{% endif %}</span></div>
   <div class="r2">{{ x.saat }} · {{ x.lig or '' }} · o an {{ x.skor }}</div>
