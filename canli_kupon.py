@@ -4,7 +4,7 @@ Ihtimal kaynağı: Pinnacle canlı 1X2 (7M _hda, marjı ayrılmış) ve Pinnacle
 Seçim (maç başına en yüksek ihtimalli 1 seçenek): ihtimal ≥ PMIN, iddaa oranı ≥ MIN_ORAN (kilitli sonuç değil), değer (iddaa × ihtimal) ≥ MIN_DEGER, pazar açık, dk ≤ 85,
 skor iddaa = 7M, Pinnacle kaydı ≤ 3 dk eski.
 Kupon: en yüksek ihtimalliler sırayla eklenir, toplam oran HEDEF'e ulaşınca ya da MAX_MAC olunca durur.
-Kullanım: python3 canli_kupon.py [PMIN=0.75] [HEDEF=2.5] [MAX_MAC=4]"""
+Kullanım: python3 canli_kupon.py [PMIN=0.75] [HEDEF=2.5] [MAX_MAC=4] [MIN_DEGER=0.80]"""
 import sys, time
 import ucuz_bot as U
 import pin7m_canli as P7
@@ -12,7 +12,8 @@ import pin7m_canli as P7
 PMIN = float(sys.argv[1]) if len(sys.argv) > 1 else 0.75
 HEDEF = float(sys.argv[2]) if len(sys.argv) > 2 else 2.5
 MAX_MAC = int(sys.argv[3]) if len(sys.argv) > 3 else 4
-MIN_ORAN, MIN_DEGER, DK_MAX, TAZE = 1.20, 0.88, 85, 180
+MIN_DEGER = float(sys.argv[4]) if len(sys.argv) > 4 else 0.80     # iddaa canlıda değer normalde ~0.80-0.88
+MIN_ORAN, DK_MAX, TAZE = 1.20, 85, 180
 
 
 def novig(a, b, c):
@@ -28,7 +29,7 @@ def main():
     U.program()
     E = [x for x in b.s.get(b.EVENTS, timeout=15).json().get("data", {}).get("events", []) if x.get("il")]
     now = time.time()
-    ADAY, n_esl, n_pin = [], 0, 0
+    ADAY, n_esl, n_pin, YAKIN = [], 0, 0, []
     for e in E:
         mid = U.esles(e)
         if not mid:
@@ -85,6 +86,10 @@ def main():
                 if od.get("Alt"):
                     P.append((f"Alt {L:g}", 1 - pu, od["Alt"]))
         uygun = [(sec, p, o, o * p) for sec, p, o in P if p >= PMIN and o >= MIN_ORAN and o * p >= MIN_DEGER]
+        aday2 = [(sec, p, o, o * p) for sec, p, o in P if o >= MIN_ORAN and p >= 0.55]
+        if aday2:
+            z = max(aday2, key=lambda z: z[1])
+            YAKIN.append((z[1], z[0], z[2], z[3], int(dk), f"{g1}-{g2}", mac))
         if uygun:
             sec, p, o, r = max(uygun, key=lambda z: (z[1], z[3]))
             ADAY.append({"mac": mac, "lig": lig, "dk": int(dk), "skor": f"{g1}-{g2}", "sec": sec, "p": p, "o": o, "r": r, "iid": e["i"]})
@@ -94,6 +99,10 @@ def main():
     print("== EN YÜKSEK İHTİMALLİLER (maç başına 1)")
     for a in ADAY[:15]:
         print(f"  %{100 * a['p']:4.1f}  {a['sec']:8s} @{a['o']:<5}  değer {a['r']:.2f} · {a['dk']:2d}' {a['skor']} · {a['mac'][:40]} [{a['lig'][:22]}]")
+    if not ADAY and YAKIN:
+        print("  (kurala uyan yok) — maç başına en yüksek ihtimalli seçenek, oranı ≥ 1.20 olan:")
+        for p, sec, o, r, dk, sk, mac in sorted(YAKIN, reverse=True)[:12]:
+            print(f"    %{100 * p:4.1f}  {sec:8s} @{o:<5}  değer {r:.2f} · {dk:2d}' {sk} · {mac[:40]}")
     K, top, pk = [], 1.0, 1.0
     for a in ADAY:
         if len(K) >= MAX_MAC or top >= HEDEF:
