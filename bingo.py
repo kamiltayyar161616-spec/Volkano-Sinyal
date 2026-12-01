@@ -296,6 +296,9 @@ def db():
             c.execute(f"ALTER TABLE pkupon ADD COLUMN {kol if ' ' in kol else kol + ' TEXT'}")    # gecikme: Pinnacle kaydından tespite sn; idd_once: iddaa'nın son 60 sn'deki en yüksek oranı    # sinyal: düşen seçenek (keskinde oynanan Üst skor+0.5)
     c.execute("CREATE TABLE IF NOT EXISTS pkupon_t AS SELECT * FROM pkupon WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS pkupon_t_k ON pkupon_t (xid, sec)")
+    for tb in ("psinyal", "psinyal_t", "pkupon", "pkupon_t"):      # 01.12 PİNN: son golden (ya da maç başından) bu yana sn — Bingo tablolarına dokunulmaz
+        if "gol_sn" not in [r[1] for r in c.execute(f"PRAGMA table_info({tb})")]:
+            c.execute(f"ALTER TABLE {tb} ADD COLUMN gol_sn INTEGER")
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1444,6 +1447,9 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=Non
                            round(dus, 4), round(adil, 3), io, round(io / adil, 4) if io else None, round(dus, 4), at, _xb_oran(x, sec), tur))
             else:
                 c.execute(f"UPDATE {tab} SET max_dusus=MAX(max_dusus, ?), son_at=? WHERE xid=? AND sec=?", (round(dus, 4), at, x["I"], sec))
+            gsn = int(t - _skor[x["I"]][1]) if _skor.get(x["I"], (None, 0))[1] else (int(x["dk"] * 60) if x["s1"] + x["s2"] == 0 else None)    # son golden bu yana; 0-0'da maç başından
+            if r is None and tab.startswith("psinyal"):
+                c.execute(f"UPDATE {tab} SET gol_sn=? WHERE xid=? AND sec=?", (gsn, x["I"], sec))
             kes = 0.0
             if kupon_tab:
                 onceki = [v for tt, v in h if t - PK_SN <= tt < t]      # son 60 sn'deki önceki okumalar
@@ -1463,9 +1469,9 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=Non
                     gec = round(t - kt, 1) if kt else None
                     io60 = [v for tt, v in _ihist.get((x["I"], k_sec), []) if t - tt <= 60]
                     idd_once = max(io60) if io60 else None
-                    cur = c.execute(f"""INSERT OR IGNORE INTO {kupon_tab} (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once)
-                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec, gec, idd_once))
+                    cur = c.execute(f"""INSERT OR IGNORE INTO {kupon_tab} (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once, gol_sn)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec, gec, idd_once, gsn))
                     if kupon_tab == "pkupon" and cur.rowcount == 1 and k_tur in GERCEK_TUR and _ide.get(x["I"]):
                         try:
                             os.makedirs(os.path.dirname(EMIR), exist_ok=True)
