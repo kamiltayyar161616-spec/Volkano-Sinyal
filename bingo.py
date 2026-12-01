@@ -1538,6 +1538,19 @@ def gec_page_data(gun=None, tab="gsinyal"):
             K = [dict(r) for r in c.execute("SELECT * FROM pkupon ORDER BY at DESC")]
         except sqlite3.OperationalError:
             K = []
+        # 01.12 kullanıcı: gerçekte iddaa'nın REDDETTİĞİ kupon sanal kasadan da düşülür (oynanamayan kupon sayılmaz)
+        red = set()
+        yol = os.path.join(os.path.dirname(EMIR), "gercek.jsonl")
+        if os.path.exists(yol):
+            son = {}
+            for s_ in open(yol).read().splitlines():
+                try:
+                    g = json.loads(s_); son[(g["xid"], g["sec"])] = g.get("durum", "")
+                except Exception:
+                    pass
+            red = {k for k, d in son.items() if str(d).startswith("RED")}
+        out["red_n"] = sum((k["xid"], k["sec"]) in red for k in K)
+        K = [k for k in K if (k["xid"], k["sec"]) not in red]
         net = lambda k: (k["iddaa"] - 1) * k["tutar"] if k["sonuc"] == "tuttu" else -k["tutar"] if k["sonuc"] == "yattı" else 0
         B = [k for k in K if k["sonuc"] in ("tuttu", "yattı")]
         A = [k for k in K if not k["sonuc"]]
