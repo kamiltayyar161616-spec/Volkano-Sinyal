@@ -27,7 +27,24 @@ KOA.TUTAR = TUTAR
 BULTENLER = tuple(u for u in ("https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=1&version=0", KOA.BULTEN_CANLI, getattr(KOA, "BULTEN_NORMAL", None)) if u)
 
 
-def _eventler():
+DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
+
+
+def _detay(eid):
+    """01.12: maç detayı TÜM Alt/Üst çizgilerini içerir (bültende sadece ana çizgi var, o da gecikmeli)"""
+    try:
+        d = requests.get(DETAY.format(int(eid)), headers=KOA.H, timeout=10).json().get("data") or {}
+    except Exception as ex:
+        log("maç detayı okunamadı:", type(ex).__name__); return []
+    if not d.get("m"):
+        return []
+    d.setdefault("i", int(eid))
+    return [d]
+
+
+def _eventler(eid=None):
+    if eid is not None:
+        yield "detay", _detay(eid)
     for u in BULTENLER:
         try:
             yield u, requests.get(u, headers=KOA.H, timeout=15).json()["data"]["events"]
@@ -37,7 +54,7 @@ def _eventler():
 
 def guncel_veri(eid, mid, ono):
     """kupon_oyna_api.guncel_veri'nin aynısı ama tüm bültenlerde arar (biri bulamazsa diğerine geçer)"""
-    for u, E in _eventler():
+    for u, E in _eventler(eid):
         for e in E:
             if e.get("i") != int(eid):
                 continue
@@ -106,7 +123,7 @@ def takip(em, t_gon, ono, odd):
 
 def secenek_bul(eid, sec):
     """canlı bültenlerde (eid) seçeneği bul: (mid, ono, oran, pazar_durum, mn, cn) — type=1 önce, bulunamazsa diğerleri"""
-    for _u, E in _eventler():
+    for _u, E in _eventler(eid):
         r = _secenek(E, eid, sec)
         if r:
             return r
