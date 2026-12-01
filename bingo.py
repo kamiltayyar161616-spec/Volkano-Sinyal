@@ -1510,7 +1510,9 @@ def _gercek_ozet(c):
     for g in L:
         if g.get("durum") == "OLUŞTU" or str(g.get("durum", "")).startswith("GÖNDERİLDİ"):
             g["durum_k"] = "GÖNDERİLDİ"            # sayılır (OLUŞTU = iddaa onayladı; GÖNDERİLDİ = onay bekliyor)
-    G = [g for g in L if g.get("durum_k") == "GÖNDERİLDİ"]
+    oynanamayan = sum(1 for g in L if g.get("durum_k") != "GÖNDERİLDİ")
+    L = [g for g in L if g.get("durum_k") == "GÖNDERİLDİ"]     # 01.12 kullanıcı: oynanamayanlar listeden ve hesaptan çıkar
+    G = L
     kar = 0.0; biten = tutan = 0
     for g in L:
         g["saat"] = datetime.fromtimestamp(g.get("at") or g["t"], TR).strftime("%d.%m %H:%M")
@@ -1523,7 +1525,7 @@ def _gercek_ozet(c):
             o = float(g.get("gonderilen") or g["oran"])
             g["net"] = (o - 1) * g.get("tutar", 50) if r[0] == "tuttu" else -g.get("tutar", 50)
             kar += g["net"]; biten += 1; tutan += r[0] == "tuttu"
-    return {"n": len(G), "biten": biten, "tutan": tutan, "acik": len(G) - biten, "kar": kar, "deneme": len(L),
+    return {"n": len(G), "biten": biten, "tutan": tutan, "acik": len(G) - biten, "kar": kar, "deneme": len(L), "oynanamayan": oynanamayan,
             "roi": 100 * kar / (50 * biten) if biten else None, "L": list(reversed(L))[:25]}
 
 
@@ -1539,18 +1541,30 @@ def gec_page_data(gun=None, tab="gsinyal"):
         except sqlite3.OperationalError:
             K = []
         # 01.12 kullanıcı: gerçekte iddaa'nın REDDETTİĞİ kupon sanal kasadan da düşülür (oynanamayan kupon sayılmaz)
-        red = set()
+        son = {}
         yol = os.path.join(os.path.dirname(EMIR), "gercek.jsonl")
         if os.path.exists(yol):
-            son = {}
             for s_ in open(yol).read().splitlines():
                 try:
                     g = json.loads(s_); son[(g["xid"], g["sec"])] = g.get("durum", "")
                 except Exception:
                     pass
-            red = {k for k, d in son.items() if str(d).startswith("RED")}
-        out["red_n"] = sum((k["xid"], k["sec"]) in red for k in K)
-        K = [k for k in K if (k["xid"], k["sec"]) not in red]
+        # 01.12 kullanıcı: "oynanamayanları sil" — KESKİN kuponlar sadece iddaa'da gerçekten oynandıysa (OLUŞTU / onay bekliyor) sayılır.
+        # ZAMAN grubu gerçeğe bağlı değil (sadece sanal), olduğu gibi kalır. Silme yok: sadece gösterim/hesap dışı.
+        def keskin_mi(k):
+            if k.get("tur") in ("keskin05", "keskin"):
+                return True
+            if k.get("tur") == "zaman":
+                return False
+            try:
+                a_, b_ = (int(v) for v in k["skor"].split("-"))
+                return _zamanla_yukselir(k["sec"], a_, b_)
+            except Exception:
+                return False
+        oynandi = {k for k, d in son.items() if d == "OLUŞTU" or str(d).startswith("GÖNDERİLDİ")} if os.path.exists(yol) else set()
+        K0 = len(K)
+        K = [k for k in K if not keskin_mi(k) or (k["xid"], k["sec"]) in oynandi]
+        out["red_n"] = K0 - len(K)
         net = lambda k: (k["iddaa"] - 1) * k["tutar"] if k["sonuc"] == "tuttu" else -k["tutar"] if k["sonuc"] == "yattı" else 0
         B = [k for k in K if k["sonuc"] in ("tuttu", "yattı")]
         A = [k for k in K if not k["sonuc"]]

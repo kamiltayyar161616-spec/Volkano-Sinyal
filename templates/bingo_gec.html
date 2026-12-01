@@ -54,6 +54,7 @@
     <div><div class="kx-l">KASA</div><div class="kx-big">{{ '{:,.0f}'.format(k.bakiye).replace(',', '.') }} ₺</div><div class="kx-s">başlangıç {{ '{:,.0f}'.format(k.kasa0).replace(',', '.') }} ₺</div></div>
     <div style="text-align:right"><div class="kx-l">NET</div><div class="kx-big {{ 'p' if k.kar >= 0 else 'n' }}">{{ '%+.0f'|format(k.kar) }} ₺</div><div class="kx-s">ROI {{ roi(k.roi) if k.roi is not none else '-' }}</div></div>
   </div>
+  {% if d.red_n %}<div class="kx-s" style="margin-top:6px">gerçekte oynanamayan {{ d.red_n }} keskin kupon hesaptan çıkarıldı</div>{% endif %}
   <div class="kx-st">
     <div><b>{{ k.n }}</b><span>kupon</span></div><div><b>{{ k.biten }}</b><span>biten</span></div>
     <div><b class="p">{{ k.tutan }}</b><span>tutan</span></div><div><b style="color:#e0a030">{{ k.acik }}</b><span>açık</span></div>
@@ -81,7 +82,7 @@
 <div class="kx" style="border-color:rgba(60,207,122,.55)">
   <div class="kx-top">
     <div><div class="kx-l">GERÇEK NET</div><div class="kx-big {{ 'p' if g.kar >= 0 else 'n' }}">{{ '%+.0f'|format(g.kar) }} ₺</div><div class="kx-s">ROI {{ roi(g.roi) if g.roi is not none else '–' }}</div></div>
-    <div style="text-align:right"><div class="kx-l">EMİR</div><div class="kx-big">{{ g.deneme }}</div><div class="kx-s">{{ g.n }} gönderildi</div></div>
+    <div style="text-align:right"><div class="kx-l">OYNANAN</div><div class="kx-big">{{ g.n }}</div><div class="kx-s">iddaa'da oluşan kupon</div></div>
   </div>
   <div class="kx-st" style="grid-template-columns:repeat(4,1fr)">
     <div><b>{{ g.n }}</b><span>kupon</span></div><div><b>{{ g.biten }}</b><span>biten</span></div>
