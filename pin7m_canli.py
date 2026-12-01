@@ -17,6 +17,7 @@ HDA = "https://odds.7m.com.cn/DataByLive2/{}_hda.js?f={}"
 OU = "https://odds.7m.com.cn/DataByLive2/{}_ou.js?f={}"
 GMT8 = timezone(timedelta(hours=8))
 ARALIK = 20            # aynı maçın oranını en fazla 20 sn'de bir oku
+ARALIK_ONC = 8         # 01.12: öncelikli maçlar (Bingo'da 70. dk+ eşleşmiş) 8 sn'de bir
 TAZE = 600             # Pinnacle kaydı en fazla 10 dk eski olabilir
 S = requests.Session(); S.headers.update({"User-Agent": "Mozilla/5.0", "Referer": "https://www.7msport.com/"})
 _d = {"at": None, "hata": None, "istek_gun": None, "istek": 0, "kota": "sınırsız", "anahtar": "7M (ücretsiz)", "sport": "futbol",
@@ -119,7 +120,7 @@ def _mac_(mid, skor):
     return {"ev": a[0], "dep": a[1], "lig": a[2], "skor": skor, "ms": ms, "au": au, "t": time.time()}
 
 
-def canli(gerek=True, aralik=None):
+def canli(gerek=True, aralik=None, oncelik=()):
     bugun = datetime.now(timezone.utc).date().isoformat()
     if _d["istek_gun"] != bugun:
         _d.update(istek_gun=bugun, istek=0)
@@ -127,7 +128,7 @@ def canli(gerek=True, aralik=None):
         try:
             P = _program()
             _d["n2"] = len(P)
-            yap = [(mid, sk) for mid, sk in P.items() if time.time() - _d["son"].get(mid, 0) >= ARALIK]
+            yap = [(mid, sk) for mid, sk in P.items() if time.time() - _d["son"].get(mid, 0) >= (ARALIK_ONC if mid in oncelik else ARALIK)]
             for mid, _ in yap:
                 _d["son"][mid] = time.time()
             with ThreadPoolExecutor(8) as ex:

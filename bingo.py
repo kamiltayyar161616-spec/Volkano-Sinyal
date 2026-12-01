@@ -1736,7 +1736,8 @@ def tur():
         _last["gec_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
     try:                                       # 15.11.2026: aynı takip Pinnacle canlı oranıyla
         gerek = any(GEC_DK - 5 <= x["dk"] <= MAX_DK for x in X.values())
-        P = _kaynak("pinnacle", lambda: PW.canli(gerek), 10) if PIN_AKTIF else None
+        onc = {v for xid, v in _pesle.items() if v and not isinstance(v, float) and xid in X and X[xid]["dk"] >= GEC_DK - 5}
+        P = _kaynak("pinnacle", lambda: PW.canli(gerek, oncelik=onc), 6) if PIN_AKTIF else None     # 01.12: 10 -> 6 sn, 70'+ maçlar 8 sn'de bir okunur
         Q = _pinnacle_esle(X, P) if P else {}
         _last["pin"] = f"Pinnacle canlı {len(P or {})} maç · 75+ eşleşen {len(Q)}"
         if P:

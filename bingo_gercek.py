@@ -2,7 +2,7 @@
 bingo.py keskin sinyalde data/bingo/emir.jsonl'e emir yazar (keskin05 = mevcut skor Üst +0.5, keskin = düşen seçeneğin kendisi).
 Bu servis emirleri okur, iddaa canlı bülteninden pazarı/seçeneği bulur, güncel oranı kontrol eder ve kupon_oyna_api ile oynar.
 Çalışma klasörü /root/iddaa-bot olmalı (kupon_oyna_api.py ve iddaa_oturum.json orada).
-Kurallar: emir en fazla 30 sn eski · pazar açık (s=1) · güncel oran ≥ 1.20 · aynı maç+seçenek bir kez · iddaa kilidinde (BO-51-10) 6 sn arayla 60 sn'ye kadar tekrar.
+Kurallar: emir en fazla 30 sn eski · pazar açık (s=1) · güncel oran ≥ 1.20 · aynı maç+seçenek bir kez · pazar kapalı/kilitliyse 6 sn arayla 30 sn'ye kadar tekrar.
 Sonuçlar data/bingo/gercek.jsonl (sayfa buradan okur)."""
 import json, os, sys, time
 from datetime import datetime
@@ -17,7 +17,7 @@ EMIR = os.path.join(KOK, "data", "bingo", "emir.jsonl")
 SONUC = os.path.join(KOK, "data", "bingo", "gercek.jsonl")
 DURUM = os.path.join(KOK, "data", "bingo", "gercek_ofset.json")
 TR = ZoneInfo("Europe/Istanbul")
-TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 60
+TUTAR, MIN_ORAN, MAX_YAS, TEKRAR_SN, TEKRAR_SURE = 50, 1.20, 30, 6, 30     # 01.12: kapalı pazarda tekrar 60 -> 30 sn
 KOA.TUTAR = TUTAR
 
 
