@@ -67,7 +67,7 @@
     </div>
   {% endif %}{% endfor %}
   </div>
-  {% if k.bant %}<div class="kx-b">{% for b in k.bant|sort(attribute='ad') %}<span>düşüş {{ b.ad }} · {{ b.w }}/{{ b.n }} · {{ roi(b.roi) }}</span>{% endfor %}</div>{% endif %}
+  {% if k.bant %}<div class="kx-b">{% for b in k.bant %}<span>düşüş {{ b.ad }} · {{ b.w }}/{{ b.n }} · {{ roi(b.roi) }}</span>{% endfor %}</div>{% endif %}
   <div class="kx-f">iddaa ≥ {{ k.min }} açıksa · maç+seçenek başına 1 kupon · {{ k.tutar|int }} ₺ · sanal</div>
 </div>
 {% for x in k.L[:20] %}<div class="kc {{ 'ok' if x.sonuc == 'tuttu' else 'no' if x.sonuc == 'yattı' else 'canli' }}">

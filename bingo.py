@@ -1511,7 +1511,7 @@ def gec_page_data(gun=None, tab="gsinyal"):
         out["kupon"] = {"kasa0": PK_KASA, "tutar": PK_TUTAR, "esik": PK_ESIK, "min": PK_MIN, "n": len(K), "biten": len(B),
                         "tutan": sum(k["sonuc"] == "tuttu" for k in B), "acik": len(A), "kar": kar,
                         "bakiye": PK_KASA + kar - PK_TUTAR * len(A), "roi": 100 * kar / (PK_TUTAR * len(B)) if B else None,
-                        "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items())],
+                        "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items(), key=lambda kv: ("%5–10", "%10–15", "%15+").index(kv[0]))],
                         "tur": TURS,
                         "L": K[:60]}
     try:
