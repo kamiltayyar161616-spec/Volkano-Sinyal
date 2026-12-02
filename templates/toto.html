@@ -67,7 +67,24 @@
   </div>{% endif %}
 </div>{% endmacro %}
 {% block content %}
-{% set canli_var = d.yaklasan | selectattr("skor") | list | length > 0 %}{% if canli_var %}<script>setTimeout(function(){ if(!document.querySelector('textarea:focus,input:focus')) location.reload(); }, 60000);</script><div class="section-sub">🔴 Canlı maç var: sayfa dakikada bir kendini yeniler.</div>{% endif %}
+{% set canli_var = d.yaklasan | selectattr("skor") | list | length > 0 %}{% if canli_var %}<script>/* 03.12: sayfa yenilenmeden içerik arka planda güncellenir (titreme yok; kaydırma, açık bölümler ve yazılan metin korunur) */
+(function(MS){
+  window.__sessizYukle = window.__sessizYukle || function(){
+    if (document.hidden || document.querySelector("textarea:focus, input:focus, select:focus")) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      var acik = Array.prototype.map.call(eski.querySelectorAll("details"), function(e){ return e.open; });
+      eski.innerHTML = yeni.innerHTML;
+      Array.prototype.forEach.call(eski.querySelectorAll("details"), function(e, i){ if (acik[i]) e.open = true; });
+      Array.prototype.forEach.call(eski.querySelectorAll("script"), function(s){ if (s.textContent.indexOf("__sessizYukle") < 0) { try { (0, eval)(s.textContent); } catch (e) {} } });
+      window.scrollTo(0, y);
+    }).catch(function(){});
+  };
+  if (MS > 0 && !window.__sessizZaman) window.__sessizZaman = setInterval(window.__sessizYukle, MS);
+})(60000);</script><div class="section-sub">🔴 Canlı maç var: sayfa dakikada bir kendini yeniler.</div>{% endif %}
 <div style="margin:12px 16px 0"><a href="/toto/indir" style="display:block;text-align:center;padding:10px;border-radius:10px;text-decoration:none;background:var(--navy);border:1px solid var(--navy-line);color:var(--chalk)">⬇ TOTO verisini indir (JSON)</a></div>
 <div class="section-sub" style="margin-top:8px">Haftalık Toto bülteni ve kupon önerisi: <a href="/toto-bulten">📋 TOTO BÜLTEN</a> sekmesinde.</div>
 

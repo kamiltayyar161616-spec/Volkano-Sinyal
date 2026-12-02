@@ -28,7 +28,26 @@
   .hes div{ background:var(--navy-deep); padding:7px 9px; display:flex; justify-content:space-between; }
   .hes .kz{ grid-column:1 / 3; background:#1a6b1a; font-size:16px; font-weight:800; }
 </style>
-<meta http-equiv="refresh" content="{{ 30 if d.hesaplaniyor else 60 if d.sekme == 'canli' else 300 }}">
+<script>
+/* 03.12: sayfa yenilenmeden içerik arka planda güncellenir (titreme yok; kaydırma, açık bölümler ve yazılan metin korunur) */
+(function(MS){
+  window.__sessizYukle = window.__sessizYukle || function(){
+    if (document.hidden || document.querySelector("textarea:focus, input:focus, select:focus")) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      var acik = Array.prototype.map.call(eski.querySelectorAll("details"), function(e){ return e.open; });
+      eski.innerHTML = yeni.innerHTML;
+      Array.prototype.forEach.call(eski.querySelectorAll("details"), function(e, i){ if (acik[i]) e.open = true; });
+      Array.prototype.forEach.call(eski.querySelectorAll("script"), function(s){ if (s.textContent.indexOf("__sessizYukle") < 0) { try { (0, eval)(s.textContent); } catch (e) {} } });
+      window.scrollTo(0, y);
+    }).catch(function(){});
+  };
+  if (MS > 0 && !window.__sessizZaman) window.__sessizZaman = setInterval(window.__sessizYukle, MS);
+})({{ (30 if d.hesaplaniyor else 60 if d.sekme == 'canli' else 300) * 1000 }});
+</script>
 {% endblock %}
 {% block content %}
 {% if d.hesaplaniyor %}<div class="section-sub" style="color:#e0a030">⏳ PATRON şu an hesaplıyor (yaklaşık 1 dakika). Sayfa kendiliğinden yenilenir.</div>{% endif %}
