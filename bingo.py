@@ -2190,6 +2190,8 @@ def sonuclandir(c, X, now, s_tab="sinyal"):
 
 # ---------- sayfa ----------
 def _kova(v, sinir, adlar):
+    if v is None:                          # 02.12: KARAR satırlarında değer yok (iki kaynaktan teyit) -> sayfa çökmesin
+        return "bilinmiyor"
     for s, a in zip(sinir, adlar):
         if v < s:
             return a
