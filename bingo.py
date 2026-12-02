@@ -328,6 +328,11 @@ def db():
     except Exception:
         pass
     # 02.12 kullanıcı: 🎯 FİLTRE — veriden çıkan pencere (zaman 61–75. dk + keskin→Üst+0.5 80. dk öncesi), Pinnacle veya SBOBET
+    c.execute("CREATE TABLE IF NOT EXISTS _surum (ad TEXT PRIMARY KEY)")
+    if not c.execute("SELECT 1 FROM _surum WHERE ad = 'filtre_v2'").fetchone():      # 02.12 kullanıcı: "filtreyi temizle" — yeni tanımla sıfırdan
+        for tb in ("fsinyal", "fkupon"):
+            c.execute(f"DROP TABLE IF EXISTS {tb}")
+        c.execute("INSERT INTO _surum VALUES ('filtre_v2')")
     for yeni, kaynak in (("fsinyal", "psinyal_t"), ("fkupon", "pkupon_t")):
         c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
         c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
@@ -1771,7 +1776,7 @@ def karar_tur(c, X, IO, at, Qp=None):
     return n
 
 
-FILTRE_KOSUL = "((tur = 'zaman' AND dk BETWEEN 61 AND 75) OR (tur = 'keskin05' AND dk < 80))"
+FILTRE_KOSUL = "(tur = 'keskin05' AND dk < 80)"     # 02.12 kullanıcı: temiz veride sadece keskin → Üst+0.5 (80. dk öncesi) ayakta kaldı; zaman 61–75 çıkarıldı
 
 
 def filtre_tur(c):
