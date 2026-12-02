@@ -46,6 +46,9 @@ def db():
                  pin REAL, p REAL, dus REAL, vk REAL, PRIMARY KEY (mid, sec, g1, g2, tm))""")
     c.execute("""CREATE TABLE IF NOT EXISTS coklu (mid INTEGER, g1 INTEGER, g2 INTEGER, t INTEGER, mac TEXT, dk INTEGER, n INTEGER,
                  orta REAL, orta_idd REAL, orta_vk REAL, p1 REAL, p1_idd REAL, p1_vk REAL, PRIMARY KEY (mid, g1, g2))""")
+    if "p2" not in [r[1] for r in c.execute("PRAGMA table_info(coklu)")]:       # 03.12 kullanıcı: skor+2 gol (Üst +1.5) de
+        for k in ("p2 REAL", "p2_idd REAL", "p2_vk REAL"):
+            c.execute(f"ALTER TABLE coklu ADD COLUMN {k}")
     return c
 
 
@@ -314,13 +317,16 @@ def coklu_sinyal(c, now):
             continue
         pz = VK_PZ.get(mid) or {}
         vo = lambda cz: ((pz.get("18") or {}).get(str(float(cz))) or {}).get("OVER")
-        ov, pv = vo(x["orta"]), vo(x["p1"])
+        p2 = x["p1"] + 1                 # 03.12 kullanıcı: 2+ gol (Üst +1.5) — iddaa oranı barem listesinden
+        p2i = next((b_.get("ust") for b_ in x.get("barem") or [] if abs(b_.get("c", -1) - p2) < 1e-9), None)
+        ov, pv, p2v = vo(x["orta"]), vo(x["p1"]), vo(p2)
         if not pz:
             continue                     # Volkano'da yok: bir sonraki turda (60 sn içinde) eşleşirse yazılır
-        c.execute("INSERT INTO coklu VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (mid, x["g1"], x["g2"], int(now), x["mac"], x["dk"], x["n"],
-                                                                          x["orta"], x["orta_oran"], ov, x["p1"], x["p1_oran"], pv))
+        c.execute("""INSERT INTO coklu (mid, g1, g2, t, mac, dk, n, orta, orta_idd, orta_vk, p1, p1_idd, p1_vk, p2, p2_idd, p2_vk)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (mid, x["g1"], x["g2"], int(now), x["mac"], x["dk"], x["n"],
+                                                                 x["orta"], x["orta_oran"], ov, x["p1"], x["p1_oran"], pv, p2, p2i, p2v))
         n += 1
-        log(f"🔥 3+ SANAL VOLKANO {x['mac']} | {x['dk']}' {x['skor']} | orta Üst {x['orta']:g} iddaa {x['orta_oran']} Volkano {ov} · skor+1 Üst {x['p1']:g} iddaa {x['p1_oran']} Volkano {pv}")
+        log(f"🔥 3+ SANAL VOLKANO {x['mac']} | {x['dk']}' {x['skor']} | orta Üst {x['orta']:g} iddaa {x['orta_oran']} Volkano {ov} · skor+1 Üst {x['p1']:g} iddaa {x['p1_oran']} Volkano {pv} · skor+2 Üst {p2:g} iddaa {p2i} Volkano {p2v}")
     return n
 
 
@@ -454,18 +460,18 @@ def rapor():
     for x in I[-15:]:
         so = f"{x[3]}-{x[4]} {'✓' if ik(x[0], x[1], x[3], x[4]) else '✗'}" if x[3] is not None else "bekliyor"
         print(f"    {datetime.fromtimestamp(x[9], TR):%d.%m %H:%M} {'K' if x[13] else 'g'} {x[5][:28]:28s} {x[6]}' {x[7]}-{x[8]} {x[0]:8s} idd {x[10]} pin {x[11]} vk {x[2]} r {x[12]} | {so}")
-    C = c.execute("SELECT x.mac, x.dk, x.g1, x.g2, x.n, x.orta, x.orta_idd, x.orta_vk, x.p1, x.p1_idd, x.p1_vk, s.h, s.a, x.t FROM coklu x LEFT JOIN sonuc s ON s.mid=x.mid ORDER BY x.t").fetchall()
+    C = c.execute("SELECT x.mac, x.dk, x.g1, x.g2, x.n, x.orta, x.orta_idd, x.orta_vk, x.p1, x.p1_idd, x.p1_vk, s.h, s.a, x.t, x.p2, x.p2_idd, x.p2_vk FROM coklu x LEFT JOIN sonuc s ON s.mid=x.mid ORDER BY x.t").fetchall()
     print(f"\n🔥 AYNI ANDA 3+ iddaa ÜST SİNYALİ -> Volkano (sanal): {len(C)} maç")
-    for ad, io, iv, ic in (("orta çizgi", 6, 7, 5), ("skor+1 gol", 9, 10, 8)):
+    for ad, io, iv, ic in (("orta çizgi", 6, 7, 5), ("skor+1 gol", 9, 10, 8), ("skor+2 gol", 15, 16, 14)):
         for kay, oi in (("Volkano", iv), ("iddaa", io)):
-            Bt = [x for x in C if x[11] is not None and x[oi]]
+            Bt = [x for x in C if x[11] is not None and x[oi] and x[ic] is not None]
             w = sum(x[11] + x[12] > x[ic] for x in Bt)
             vg = VERGI if kay == "Volkano" else 0
             nt = sum(((x[oi] - 1) * (1 - vg)) if x[11] + x[12] > x[ic] else -1 for x in Bt)
             print(f"  {ad:11s} @{kay:7s}: biten {len(Bt)} · tutan {w}" + (f" · net {nt:+.2f} birim · ROI {100 * nt / len(Bt):+.1f}%" if Bt else ""))
     for x in C[-15:]:
         so = f"{x[11]}-{x[12]}" if x[11] is not None else "bekliyor"
-        print(f"    {datetime.fromtimestamp(x[13], TR):%d.%m %H:%M} {x[0][:28]:28s} {x[1]}' {x[2]}-{x[3]} ({x[4]} sinyal) orta Ü{x[5]:g} idd {x[6]} vk {x[7]} · +1 Ü{x[8]:g} idd {x[9]} vk {x[10]} | {so}")
+        print(f"    {datetime.fromtimestamp(x[13], TR):%d.%m %H:%M} {x[0][:28]:28s} {x[1]}' {x[2]}-{x[3]} ({x[4]} sinyal) orta Ü{x[5]:g} idd {x[6]} vk {x[7]} · +1 Ü{x[8]:g} idd {x[9]} vk {x[10]}" + (f" · +2 Ü{x[14]:g} idd {x[15]} vk {x[16]}" if x[14] is not None else "") + f" | {so}")
     # kayıtlı seriden eşik taraması: (maç, seçenek, skor) başına eşiği ilk geçtiği an
     R = {r[0]: (r[1], r[2]) for r in c.execute("SELECT mid, h, a FROM sonuc")}
     Z = c.execute("SELECT t, mid, dk, g1, g2, p1, px, p2, v1, vx, v2, d1, dx, d2 FROM seri WHERE mid IN (SELECT mid FROM sonuc) ORDER BY mid, t").fetchall()
