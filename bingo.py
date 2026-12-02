@@ -305,18 +305,26 @@ def db():
     for yeni, kaynak in (("ssinyal", "psinyal"), ("ssinyal_t", "psinyal"), ("karsinyal", "psinyal"), ("skupon", "pkupon"), ("skupon_t", "pkupon"), ("karkupon", "pkupon")):   # (ksinyal adı Bingo'da dolu)
         c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
         c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
+    for tb in ("pkupon", "pkupon_t", "skupon", "skupon_t", "karkupon"):      # 02.12: kuponun kendi seçeneğinin kaynak adil oranı (oran filtresi)
+        if "k_adil" not in [r[1] for r in c.execute(f"PRAGMA table_info({tb})")]:
+            c.execute(f"ALTER TABLE {tb} ADD COLUMN k_adil REAL")
+    if "p_sig" not in [r[1] for r in c.execute("PRAGMA table_info(karkupon)")]:
+        c.execute("ALTER TABLE karkupon ADD COLUMN p_sig TEXT")
     # 02.12 kullanıcı: KARAR kartında SBOBET düşüşü de görünsün (eski satırlar skupon_t'den doldurulur)
     kk = [r[1] for r in c.execute("PRAGMA table_info(karkupon)")]
     if "s_dusus" not in kk:
         for kol in ("s_sec TEXT", "s_once REAL", "s_oran REAL", "s_dusus REAL"):
             c.execute(f"ALTER TABLE karkupon ADD COLUMN {kol}")
-    try:                                       # boş kalan eski satırlar — Python'da eşleştirilir (eski SQLite dış tabloyu ORDER BY içinde tanımıyor)
-        for rid, xid, sk, kat in c.execute("SELECT rowid, xid, skor, at FROM karkupon WHERE s_dusus IS NULL").fetchall():
-            S_ = c.execute("SELECT sec, pin_once, pin_oran, dusus, at FROM skupon_t WHERE xid = ? AND skor = ? AND tur IN ('keskin05','keskin')",
-                           (xid, sk)).fetchall()
-            if S_:
-                e0 = min(S_, key=lambda r: abs((datetime.fromisoformat(r[4]) - datetime.fromisoformat(kat)).total_seconds()))
-                c.execute("UPDATE karkupon SET s_sec = ?, s_once = ?, s_oran = ?, s_dusus = ? WHERE rowid = ?", (*e0[:4], rid))
+    try:                                       # 02.12: eski KARAR satırları — gerçek düşen seçenekler (Pinnacle / SBOBET) ve oranları, aynı kupon satırından
+        for rid, xid, sec, sk, kat in c.execute("SELECT rowid, xid, sec, skor, at FROM karkupon WHERE p_sig IS NULL").fetchall():
+            p_ = c.execute("SELECT sinyal, pin_once, pin_oran, dusus FROM pkupon_t WHERE xid = ? AND sec = ?", (xid, sec)).fetchone()
+            s_ = c.execute("SELECT sinyal, pin_once, pin_oran, dusus FROM skupon_t WHERE xid = ? AND sec = ?", (xid, sec)).fetchone()
+            if p_:
+                c.execute("UPDATE karkupon SET p_sig = ?, pin_once = ?, pin_oran = ?, dusus = ? WHERE rowid = ?", (*p_, rid))
+            if s_:
+                c.execute("UPDATE karkupon SET s_sec = ?, s_once = ?, s_oran = ?, s_dusus = ? WHERE rowid = ?", (*s_, rid))
+            if p_ or s_:
+                c.execute("UPDATE karkupon SET sinyal = ? WHERE rowid = ?", (f"P:{p_[0] if p_ else '?'} + S:{s_[0] if s_ else '?'}", rid))
     except Exception:
         pass
     # 02.12 kullanıcı: 🎯 FİLTRE — veriden çıkan pencere (zaman 61–75. dk + keskin→Üst+0.5 80. dk öncesi), Pinnacle veya SBOBET
@@ -1373,6 +1381,7 @@ def adaylar(i, x, v=None):
 # ---------- 75+ 1xbet düşüş takibi ----------
 GEC_DK, GEC_PENCERE, GEC_ESIK = 75, 60, 0.03    # 01.12: 75. dk+, son 60 sn'deki en yüksek orana göre en az %3 KESKİN düşüş (zamanla kayma sayılmaz)
 PK_ESIK, PK_MIN, PK_MAX, PK_TUTAR, PK_KASA = 0.05, 1.20, 1e9, 50.0, 10000.0  # Pinnacle %5+ düştü, iddaa ≥1.20 açık -> 50 ₺ sanal (01.12: üst sınır yok) · 01.12 kullanıcı: PİNN kasaları 10.000 ₺
+ORAN_ALT, ORAN_UST = 0.6, 1.3   # 02.12 kullanıcı: iddaa / kaynak adil oranı bu aralık dışındaysa oran donmuş/bozuk -> kupon yok
 PK_DUSEN_MAX = 6.5   # 01.12 kullanıcı: düşen seçenek kuponu iddaa oranı 1.20–6.5 ise (5+ oranlı MS 0/3) — üstündeyse sadece Üst +0.5
 PK_SN = 60          # KESKİN: düşüş son 60 sn içinde olmalı (zamanla doğal kayan Alt/favori oranları sayılmaz)
 _xgec = {}                  # (xid, sec) -> [(t, oran)]
@@ -1448,7 +1457,8 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=Non
             continue
         if Q is not None and x["I"] not in Q:
             continue
-        for sec, (pazar, cz, o, p) in _gec_secenekler(x, Q[x["I"]] if Q is not None else None).items():
+        SEC_ = _gec_secenekler(x, Q[x["I"]] if Q is not None else None)
+        for sec, (pazar, cz, o, p) in SEC_.items():
             if not o or o <= 1.0:
                 continue
             tur = "keskin" if _zamanla_yukselir(sec, x["s1"], x["s2"]) else "zaman"    # 01.12: ikisi ayrı izlenir
@@ -1491,13 +1501,18 @@ def gec_tur(c, X, IO, now, at, tab="gsinyal", Q=None, dk_min=None, kupon_tab=Non
                         continue
                     if k_tur == "keskin" and k_io > PK_DUSEN_MAX:
                         continue
+                    kf = SEC_.get(k_sec)                 # 02.12 kullanıcı: donmuş/bozuk iddaa oranı ayıklanır — iddaa, kaynağın adil oranının 0.6–1.3 katı olmalı
+                    k_adil = round(1 / kf[3], 3) if kf and kf[3] else None
+                    if not k_adil or not ORAN_ALT <= k_io / k_adil <= ORAN_UST:
+                        _last["oran_red"] = _last.get("oran_red", 0) + 1
+                        continue
                     kt = (Q or {}).get(x["I"], {}).get("kt")
                     gec = round(t - kt, 1) if kt else None
                     io60 = [v for tt, v in _ihist.get((x["I"], k_sec), []) if t - tt <= 60]
                     idd_once = max(io60) if io60 else None
-                    cur = c.execute(f"""INSERT OR IGNORE INTO {kupon_tab} (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once, gol_sn)
-                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec, gec, idd_once, gsn))
+                    cur = c.execute(f"""INSERT OR IGNORE INTO {kupon_tab} (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal, gecikme, idd_once, gol_sn, k_adil)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                              (x["I"], k_sec, at, x["ev"], x["dep"], x["lig"], x["dk"], f"{x['s1']}-{x['s2']}", round(kes, 4), tepe60, o, round(adil, 3), k_io, PK_TUTAR, k_tur, sec, gec, idd_once, gsn, k_adil))
                     if kupon_tab == "pkupon" and cur.rowcount == 1 and k_tur in GERCEK_TUR and _ide.get(x["I"]):
                         try:
                             os.makedirs(os.path.dirname(EMIR), exist_ok=True)
@@ -1719,13 +1734,13 @@ def hiz_kayit(X, Qp):
 KARAR_SN = 120
 
 
-def karar_tur(c, X, IO, at):
+def karar_tur(c, X, IO, at, Qp=None):
     """01.12 kullanıcı: KARAR = çift teyit. Aynı maçta, aynı skorda, 120 sn içinde hem Pinnacle hem SBOBET KESKİN düşüş verdiyse
     mevcut skorun Üst +0.5'i iddaa oranıyla 50 ₺ sanal (maç+skor başına bir kez)."""
     n = 0
     sinir = (datetime.now(timezone.utc) - timedelta(seconds=KARAR_SN + 60)).isoformat(timespec="seconds")
-    P_ = c.execute("SELECT xid, skor, at, sec, dusus, pin_once, pin_oran, pin_adil, dk FROM pkupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
-    S_ = c.execute("SELECT xid, skor, at, sec, dusus, pin_once, pin_oran FROM skupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
+    P_ = c.execute("SELECT xid, skor, at, sinyal, dusus, pin_once, pin_oran, pin_adil, dk FROM pkupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
+    S_ = c.execute("SELECT xid, skor, at, sinyal, dusus, pin_once, pin_oran FROM skupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
     for xid, sk, pat, psec, pdus, p1, p2, padil, dk in P_:
         es = [s_ for s_ in S_ if s_[0] == xid and s_[1] == sk and abs((datetime.fromisoformat(s_[2]) - datetime.fromisoformat(pat)).total_seconds()) <= KARAR_SN]
         x = X.get(xid)
@@ -1736,12 +1751,18 @@ def karar_tur(c, X, IO, at):
         io = (IO.get(xid) or {}).get(u05)
         if not io or io < PK_MIN:
             continue
+        uo = (((Qp or {}).get(xid) or {}).get("au") or {}).get(g + 0.5) or {}       # 02.12: Üst +0.5'in Pinnacle adil oranı — iddaa oranı donmuşsa kupon yok
+        nv = _novig(uo.get("ust"), uo.get("alt"))
+        k_adil = round(1 / nv[0], 3) if nv else None
+        if not k_adil or not ORAN_ALT <= io / k_adil <= ORAN_UST:
+            _last["oran_red"] = _last.get("oran_red", 0) + 1
+            continue
         e0 = es[0]
         cur = c.execute("""INSERT OR IGNORE INTO karkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal,
-                                                          s_sec, s_once, s_oran, s_dusus)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                                          s_sec, s_once, s_oran, s_dusus, p_sig, k_adil)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (xid, u05, at, x["ev"], x["dep"], x["lig"], x["dk"], sk, pdus, p1, p2, padil, io, PK_TUTAR, "keskin05", f"P:{psec} + S:{e0[3]}",
-                         e0[3], e0[5], e0[6], e0[4]))
+                         e0[3], e0[5], e0[6], e0[4], psec, k_adil))
         if cur.rowcount == 1:
             n += 1
             c.execute("""INSERT OR IGNORE INTO karsinyal (xid, sec, at, ev, dep, lig, pazar, cizgi, dk, skor, x_once, x_oran, dusus, x_adil, iddaa, deger, max_dusus, son_at, tur)
@@ -2058,7 +2079,7 @@ def tur():
         except Exception as e:
             _last["hiz_hata"] = f"{type(e).__name__}: {str(e)[:120]}"
         try:
-            _last["karar_yeni"] = karar_tur(c, X, IO, at)
+            _last["karar_yeni"] = karar_tur(c, X, IO, at, Qt if P else {})
             sonuclandir(c, X, now, "karsinyal")
             sonuclandir(c, X, now, "karkupon")
         except Exception as e:
