@@ -3,7 +3,7 @@ Kullanım: python3 pinn_kz.py   ·   python3 pinn_kz.py dk  (dakika aralığı +
 import sqlite3, sys
 import bingo as B
 
-TAB = (("pkupon", "Pinnacle 75+"), ("pkupon_t", "Pinnacle Tüm"), ("skupon", "SBOBET 75+"), ("skupon_t", "SBOBET Tüm"), ("karkupon", "KARAR"))
+TAB = (("pkupon", "Pinnacle 75+"), ("pkupon_t", "Pinnacle Tüm"), ("skupon", "SBOBET 75+"), ("skupon_t", "SBOBET Tüm"), ("karkupon", "KARAR"), ("fkupon", "FİLTRE"))
 BANT = ((0.03, 0.05), (0.05, 0.07), (0.07, 0.10), (0.10, 0.15), (0.15, 9))
 DK = len(sys.argv) > 1 and sys.argv[1] == "dk"
 c = sqlite3.connect(f"file:{B.DB}?mode=ro", uri=True, timeout=20)
