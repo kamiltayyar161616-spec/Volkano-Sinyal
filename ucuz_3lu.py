@@ -19,7 +19,7 @@ def cizgi_oranlari(cj):
 
 
 def kumeler(c):
-    R = c.execute("SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, cizgiler, h, a FROM iz WHERE h IS NOT NULL AND sinyal LIKE 'Üst%' ORDER BY t").fetchall()
+    R = c.execute("SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, cizgiler, h, a, adil FROM iz WHERE h IS NOT NULL AND sinyal LIKE 'Üst%' ORDER BY t").fetchall()
     G = defaultdict(list)
     for row in R:
         k = (row[1], row[4], row[5])
@@ -40,7 +40,8 @@ def kumeler(c):
             for z, oa in cizgi_oranlari(x[9]).items():
                 CZ.setdefault(z, oa)
         g = g1 + g2
-        K.append(dict(t=t, mac=mac, dk=dk, skor=f"{g1}-{g2}", son=f"{h}-{a}", n=n, g=g, ek=h + a - g, CZ=CZ))
+        AD = {x[7]: x[12] for x in en if x[12]}      # sinyal veren çizgilerin Pinnacle adil Üst oranı
+        K.append(dict(t=t, mac=mac, dk=dk, skor=f"{g1}-{g2}", son=f"{h}-{a}", n=n, g=g, ek=h + a - g, CZ=CZ, AD=AD))
     return K
 
 
@@ -63,10 +64,18 @@ def tablo(ad, K):
                 continue
             kaz = k["ek"] > ek if yon == "ust" else k["ek"] < ek
             o_n += 1; w += kaz; net += (o - 1) if kaz else -1; top_o += o
+        pn = pw = 0; pnet = 0.0; pto = 0.0
+        if yon == "ust":
+            for k in K:
+                o = k["AD"].get(k["g"] + ek)
+                if o:
+                    kaz = k["ek"] > ek
+                    pn += 1; pw += kaz; pnet += (o - 1) if kaz else -1; pto += o
+        pin = f" | Pinnacle adil: {pw}/{pn} ort {pto / pn:4.2f} ROI %{100 * pnet / pn:+4.0f}" if pn else ""
         if o_n:
-            print(f"   {bad:24} iddaa oranı olan {o_n:3} · tuttu {w:3} (%{100 * w / o_n:3.0f}) · ort oran {top_o / o_n:4.2f} · ROI %{100 * net / o_n:+4.0f}")
-        else:
-            print(f"   {bad:24} iddaa oranı kayıtlı değil")
+            print(f"   {bad:24} iddaa oranı olan {o_n:3} · tuttu {w:3} (%{100 * w / o_n:3.0f}) · ort oran {top_o / o_n:4.2f} · ROI %{100 * net / o_n:+4.0f}{pin}")
+        elif pin:
+            print(f"   {bad:24} iddaa oranı yok{pin}")
 
 
 def main():
@@ -87,7 +96,7 @@ def main():
         for k in sorted(K, key=lambda k: k["t"]):
             o = lambda e, y: (k["CZ"].get(k["g"] + e) or (None, None))[y]
             print(f"  {U.datetime.fromtimestamp(k['t'], U.TR):%d.%m %H:%M} {k['mac'][:30]:30} {k['dk']:3.0f}' {k['skor']} -> {k['son']} (+{k['ek']})"
-                  f" · Ü+0.5 {o(0.5, 0)} · Ü+1.5 {o(1.5, 0)} · A+2.5 {o(2.5, 1)}")
+                  f" · iddaa Ü+0.5 {o(0.5, 0)} Ü+1.5 {o(1.5, 0)} · Pinnacle Ü+0.5 {k['AD'].get(k['g'] + 0.5)} Ü+1.5 {k['AD'].get(k['g'] + 1.5)}")
 
 
 if __name__ == "__main__":
