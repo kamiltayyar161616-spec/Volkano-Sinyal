@@ -310,11 +310,15 @@ def db():
     if "s_dusus" not in kk:
         for kol in ("s_sec TEXT", "s_once REAL", "s_oran REAL", "s_dusus REAL"):
             c.execute(f"ALTER TABLE karkupon ADD COLUMN {kol}")
-    if c.execute("SELECT 1 FROM karkupon WHERE s_dusus IS NULL LIMIT 1").fetchone():     # boş kalan eski satırlar (her turda dener, ucuz)
-        for alan, ks in (("s_sec", "sec"), ("s_once", "pin_once"), ("s_oran", "pin_oran"), ("s_dusus", "dusus")):
-            c.execute(f"""UPDATE karkupon SET {alan} = (SELECT s.{ks} FROM skupon_t s WHERE s.xid = karkupon.xid AND s.skor = karkupon.skor
-                          AND s.tur IN ('keskin05','keskin') ORDER BY abs(julianday(s.at) - julianday(karkupon.at)) LIMIT 1)
-                          WHERE s_dusus IS NULL""")
+    try:                                       # boş kalan eski satırlar — Python'da eşleştirilir (eski SQLite dış tabloyu ORDER BY içinde tanımıyor)
+        for rid, xid, sk, kat in c.execute("SELECT rowid, xid, skor, at FROM karkupon WHERE s_dusus IS NULL").fetchall():
+            S_ = c.execute("SELECT sec, pin_once, pin_oran, dusus, at FROM skupon_t WHERE xid = ? AND skor = ? AND tur IN ('keskin05','keskin')",
+                           (xid, sk)).fetchall()
+            if S_:
+                e0 = min(S_, key=lambda r: abs((datetime.fromisoformat(r[4]) - datetime.fromisoformat(kat)).total_seconds()))
+                c.execute("UPDATE karkupon SET s_sec = ?, s_once = ?, s_oran = ?, s_dusus = ? WHERE rowid = ?", (*e0[:4], rid))
+    except Exception:
+        pass
     # 02.12 kullanıcı: 🎯 FİLTRE — veriden çıkan pencere (zaman 61–75. dk + keskin→Üst+0.5 80. dk öncesi), Pinnacle veya SBOBET
     for yeni, kaynak in (("fsinyal", "psinyal_t"), ("fkupon", "pkupon_t")):
         c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
