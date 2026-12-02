@@ -305,6 +305,12 @@ def db():
     for yeni, kaynak in (("ssinyal", "psinyal"), ("ssinyal_t", "psinyal"), ("karsinyal", "psinyal"), ("skupon", "pkupon"), ("skupon_t", "pkupon"), ("karkupon", "pkupon")):   # (ksinyal adı Bingo'da dolu)
         c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
         c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
+    # 02.12 kullanıcı: 🎯 FİLTRE — veriden çıkan pencere (zaman 61–75. dk + keskin→Üst+0.5 80. dk öncesi), Pinnacle veya SBOBET
+    for yeni, kaynak in (("fsinyal", "psinyal_t"), ("fkupon", "pkupon_t")):
+        c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
+        c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
+        if "kaynak" not in [r[1] for r in c.execute(f"PRAGMA table_info({yeni})")]:
+            c.execute(f"ALTER TABLE {yeni} ADD COLUMN kaynak TEXT")
     c.execute("CREATE TABLE IF NOT EXISTS abahis AS SELECT * FROM vbahis WHERE 0")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS asinyal_k ON asinyal(xid, sec)")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS abahis_k2 ON abahis(xid, sec)")
@@ -1727,8 +1733,33 @@ def karar_tur(c, X, IO, at):
     return n
 
 
+FILTRE_KOSUL = "((tur = 'zaman' AND dk BETWEEN 61 AND 75) OR (tur = 'keskin05' AND dk < 80))"
+
+
+def filtre_tur(c):
+    """02.12 kullanıcı: 🎯 FİLTRE — Pinnacle Tüm / SBOBET Tüm kuponlarından sadece kârlı çıkan pencere (yeni kural yok, aynı kupon,
+    aynı iddaa oranı, 50 ₺). Aynı maç+seçenek iki kaynaktan gelirse ilk gelen sayılır. Sadece sanal."""
+    n = 0
+    sinir = (datetime.now(timezone.utc) - timedelta(seconds=600)).isoformat(timespec="seconds")
+    for ktb, stb, ad in (("pkupon_t", "psinyal_t", "Pinnacle"), ("skupon_t", "ssinyal_t", "SBOBET")):
+        for hedef, kay in (("fkupon", ktb), ("fsinyal", stb)):
+            kol = [r[1] for r in c.execute(f"PRAGMA table_info({hedef})") if r[1] != "kaynak"]
+            var = {r[1] for r in c.execute(f"PRAGMA table_info({kay})")}
+            kol = [k for k in kol if k in var]
+            ks = ", ".join(kol)
+            if hedef == "fkupon":
+                cur = c.execute(f"""INSERT OR IGNORE INTO fkupon ({ks}, kaynak) SELECT {ks}, ? FROM {kay}
+                                    WHERE at >= ? AND {FILTRE_KOSUL}""", (ad, sinir))
+                n += cur.rowcount
+            else:
+                c.execute(f"""INSERT OR IGNORE INTO fsinyal ({ks}, kaynak) SELECT {ks}, ? FROM {kay} s
+                              WHERE at >= ? AND EXISTS (SELECT 1 FROM fkupon f WHERE f.xid = s.xid AND f.kaynak = ?
+                                    AND (f.sec = s.sec OR f.sinyal = s.sec))""", (ad, sinir, ad))
+    return n
+
+
 def gec_page_data(gun=None, tab="gsinyal"):
-    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t", "ssinyal": "skupon", "ssinyal_t": "skupon_t", "karsinyal": "karkupon"}.get(tab)
+    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t", "ssinyal": "skupon", "ssinyal_t": "skupon_t", "karsinyal": "karkupon", "fsinyal": "fkupon"}.get(tab)
     out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if ktab else None,
            "sbo": PW.rapor("SBOBET") if tab.startswith("ssinyal") else None, "ng": SB.rapor() if tab.startswith("ssinyal") else None}
     if not os.path.exists(DB):
@@ -2015,6 +2046,13 @@ def tur():
             sonuclandir(c, X, now, "karkupon")
         except Exception as e:
             _last["karar_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
+        try:
+            _last["filtre_yeni"] = filtre_tur(c)
+            sonuclandir(c, X, now, "fsinyal")
+            sonuclandir(c, X, now, "fkupon")
+            _last["filtre_hata"] = None
+        except Exception as e:
+            _last["filtre_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
         _last["pin_hata"] = None
     except Exception as e:
         _last["pin_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
