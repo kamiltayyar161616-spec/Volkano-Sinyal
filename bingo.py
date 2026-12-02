@@ -305,6 +305,14 @@ def db():
     for yeni, kaynak in (("ssinyal", "psinyal"), ("ssinyal_t", "psinyal"), ("karsinyal", "psinyal"), ("skupon", "pkupon"), ("skupon_t", "pkupon"), ("karkupon", "pkupon")):   # (ksinyal adı Bingo'da dolu)
         c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
         c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
+    # 02.12 kullanıcı: KARAR kartında SBOBET düşüşü de görünsün (eski satırlar skupon_t'den doldurulur)
+    kk = [r[1] for r in c.execute("PRAGMA table_info(karkupon)")]
+    if "s_dusus" not in kk:
+        for kol in ("s_sec TEXT", "s_once REAL", "s_oran REAL", "s_dusus REAL"):
+            c.execute(f"ALTER TABLE karkupon ADD COLUMN {kol}")
+        for alan, ks in (("s_sec", "sec"), ("s_once", "pin_once"), ("s_oran", "pin_oran"), ("s_dusus", "dusus")):
+            c.execute(f"""UPDATE karkupon SET {alan} = (SELECT s.{ks} FROM skupon_t s WHERE s.xid = karkupon.xid AND s.skor = karkupon.skor
+                          AND s.tur IN ('keskin05','keskin') ORDER BY abs(julianday(s.at) - julianday(karkupon.at)) LIMIT 1)""")
     # 02.12 kullanıcı: 🎯 FİLTRE — veriden çıkan pencere (zaman 61–75. dk + keskin→Üst+0.5 80. dk öncesi), Pinnacle veya SBOBET
     for yeni, kaynak in (("fsinyal", "psinyal_t"), ("fkupon", "pkupon_t")):
         c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
@@ -1711,7 +1719,7 @@ def karar_tur(c, X, IO, at):
     n = 0
     sinir = (datetime.now(timezone.utc) - timedelta(seconds=KARAR_SN + 60)).isoformat(timespec="seconds")
     P_ = c.execute("SELECT xid, skor, at, sec, dusus, pin_once, pin_oran, pin_adil, dk FROM pkupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
-    S_ = c.execute("SELECT xid, skor, at, sec, dusus FROM skupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
+    S_ = c.execute("SELECT xid, skor, at, sec, dusus, pin_once, pin_oran FROM skupon_t WHERE at >= ? AND tur IN ('keskin05','keskin')", (sinir,)).fetchall()
     for xid, sk, pat, psec, pdus, p1, p2, padil, dk in P_:
         es = [s_ for s_ in S_ if s_[0] == xid and s_[1] == sk and abs((datetime.fromisoformat(s_[2]) - datetime.fromisoformat(pat)).total_seconds()) <= KARAR_SN]
         x = X.get(xid)
@@ -1722,9 +1730,12 @@ def karar_tur(c, X, IO, at):
         io = (IO.get(xid) or {}).get(u05)
         if not io or io < PK_MIN:
             continue
-        cur = c.execute("""INSERT OR IGNORE INTO karkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        (xid, u05, at, x["ev"], x["dep"], x["lig"], x["dk"], sk, pdus, p1, p2, padil, io, PK_TUTAR, "keskin05", f"P:{psec} + S:{es[0][3]}"))
+        e0 = es[0]
+        cur = c.execute("""INSERT OR IGNORE INTO karkupon (xid, sec, at, ev, dep, lig, dk, skor, dusus, pin_once, pin_oran, pin_adil, iddaa, tutar, tur, sinyal,
+                                                          s_sec, s_once, s_oran, s_dusus)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (xid, u05, at, x["ev"], x["dep"], x["lig"], x["dk"], sk, pdus, p1, p2, padil, io, PK_TUTAR, "keskin05", f"P:{psec} + S:{e0[3]}",
+                         e0[3], e0[5], e0[6], e0[4]))
         if cur.rowcount == 1:
             n += 1
             c.execute("""INSERT OR IGNORE INTO karsinyal (xid, sec, at, ev, dep, lig, pazar, cizgi, dk, skor, x_once, x_oran, dusus, x_adil, iddaa, deger, max_dusus, son_at, tur)
