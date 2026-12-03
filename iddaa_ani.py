@@ -421,7 +421,7 @@ def goaloo_sonuc(mac, bas):
 
 def sonuclandir(c):
     import iddaa_skor
-    for sid, tur, iid, mac, bas in c.execute("SELECT id, tur, iid, mac, bas FROM sinyal WHERE h IS NULL AND t < ?", (int(time.time()) - 5400,)).fetchall():
+    for sid, tur, iid, mac, bas in c.execute("SELECT id, tur, iid, mac, bas FROM sinyal WHERE h IS NULL AND t < ?", (int(time.time()) - 300,)).fetchall():
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
@@ -529,7 +529,7 @@ def calis():
             lig_doldur(c); sonuclandir(c); ozet(c)
         except Exception as ex:
             log("HATA özet", type(ex).__name__, str(ex)[:200])
-        time.sleep(120)
+        time.sleep(60)
 
 
 def rapor():
