@@ -657,11 +657,15 @@ def ani_page():
         L = sorted([x for x in L if x.get("bas_ts") and 0 < x["bas_ts"] - now <= saat * 3600], key=lambda x: x["bas_ts"])
     else:
         L = L[:60]
+    sira = request.args.get("sira") if request.args.get("sira") in ("dus", "dus_az") else ""     # 04.12: düşüş yüzdesine göre sıralama
+    if sira:
+        mx = lambda x: max([y.get("dus") or 0 for y in x.get("d") or []] or [0])
+        L = sorted(L, key=mx, reverse=(sira == "dus"))
     for x in L:
         if x.get("bas_ts"):
             z = int(x["bas_ts"] - time.time())
             x["simdi"] = "başladı" if z <= 0 else ((f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk sonra")
-    return render_template("ani.html", d=d, sekme=sekme, active_page="ani", saat=saat, LL=L)
+    return render_template("ani.html", d=d, sekme=sekme, active_page="ani", saat=saat, LL=L, sira=sira)
 
 
 @app.route("/joe")

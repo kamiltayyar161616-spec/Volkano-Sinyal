@@ -92,7 +92,8 @@ Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>T
 {% endif %}
 
 {% if sekme == 'onu' %}<div class="an-f"><span>Başlamasına:</span>{% for h, a in ((0, 'Tümü'), (1, '1 saat'), (2, '2 saat'), (3, '3 saat'), (6, '6 saat'), (12, '12 saat')) %}<a href="/ani?sekme=onu{{ ('&saat=' ~ h) if h }}" class="{{ 'on' if saat == h }}">{{ a }}</a>{% endfor %}</div>{% endif %}
-<div class="an-h">⚡ SİNYALLER{% if saat %} — {{ saat }} saat içinde başlayacak · {{ LL|length }} sinyal (en yakın maç üstte){% elif LL %} — son {{ LL|length }}{% endif %}</div>
+{% if sekme == 'canli' %}<div class="an-f"><span>Sırala:</span><a href="/ani?sekme=canli" class="{{ 'on' if not sira }}">🕒 en yeni</a><a href="/ani?sekme=canli&sira={{ 'dus_az' if sira == 'dus' else 'dus' }}" class="{{ 'on' if sira }}">⇅ düşüş % {{ '↓ en yüksek' if sira == 'dus' else '↑ en düşük' if sira == 'dus_az' else '' }}</a></div>{% endif %}
+<div class="an-h">⚡ SİNYALLER{% if saat %} — {{ saat }} saat içinde başlayacak · {{ LL|length }} sinyal (en yakın maç üstte){% elif LL %} — son {{ LL|length }}{% if sira %} · en büyük düşüşe göre {{ 'yüksekten düşüğe' if sira == 'dus' else 'düşükten yükseğe' }}{% endif %}{% endif %}</div>
 {% macro satir(x) %}<div class="sk-r {{ 'w' if x.kaz == 1 else 'l' if x.kaz == 0 }}">
 <div><div class="sk-pz">{{ x.pazar }}</div><div class="sk-sc">{% if x.sov %}<i>{{ x.sov }}</i>{% endif %}{{ x.sec }}</div></div>
 <div class="sk-or"><span class="o">{{ x.once }} → <b>{{ x.oran }}</b></span><span class="d {{ 'b' if (x.dus or 0) >= 0.10 }}">-%{{ '%.0f'|format(100 * (x.dus or 0)) }}</span>{% if x.kaz == 1 %}<span class="s ok">✓ tuttu</span>{% elif x.kaz == 0 %}<span class="s no">✗ yattı</span>{% endif %}</div>
