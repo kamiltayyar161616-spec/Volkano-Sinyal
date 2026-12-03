@@ -17,7 +17,7 @@ TR = timezone(timedelta(hours=3))
 ESIK = 0.05                     # düşüş
 EN_AZ = 3                       # aynı anda en az kaç seçenek
 C_PENCERE, C_ESZ, C_SOGUK, C_TUR = 120, 60, 600, 30          # canlı: tepe penceresi, eşzamanlılık, maç soğuması, tur sn
-O_PENCERE, O_SOGUK, O_SAAT, O_ARA = 3600, 3600, 12, 0.6       # maç öncesi: tepe penceresi, soğuma, kaç saat ileri, istek arası sn
+O_PENCERE, O_SOGUK, O_SAAT, O_ARA = 3600, 3600, 24, 0.6       # maç öncesi: tepe penceresi, soğuma, kaç saat ileri, istek arası sn
 
 import requests
 SI = requests.Session(); SI.headers.update({"User-Agent": "Mozilla/5.0"})
