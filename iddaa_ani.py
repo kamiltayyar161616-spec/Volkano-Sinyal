@@ -168,6 +168,39 @@ def _events_onu():
     return _events()
 
 
+_LIG = {"t": 0, "v": {}}
+
+
+def lig_ad(ci):
+    """iddaa lig no (ci) -> lig adı (sportsbook/competitions, 6 saatte bir)"""
+    if not ci:
+        return ""
+    if not _LIG["v"] or time.time() - _LIG["t"] > 6 * 3600:
+        try:
+            d = SI.get("https://sportsbookv2.iddaa.com/sportsbook/competitions", timeout=20).json()
+            L = d.get("data") if isinstance(d, dict) else d
+            v = {x["i"]: x.get("n") or x.get("sn") for x in (L or []) if isinstance(x, dict) and "i" in x}
+            if v:
+                _LIG["v"], _LIG["t"] = v, time.time()
+        except Exception:
+            pass
+    return _LIG["v"].get(ci) or ""
+
+
+def lig_doldur(c):
+    """ligi boş eski sinyaller: iddaa maç detayından ci -> ad"""
+    for sid, iid in c.execute("SELECT id, iid FROM sinyal WHERE lig IS NULL OR lig = '' LIMIT 30").fetchall():
+        try:
+            d = SI.get(DETAY.format(iid), timeout=10).json().get("data") or {}
+            d = (d.get("events") or [d])[0] if isinstance(d, dict) and d.get("events") else d
+            ad = lig_ad((d or {}).get("ci"))
+        except Exception:
+            ad = ""
+        if ad:
+            c.execute("UPDATE sinyal SET lig=? WHERE id=?", (ad, sid))
+    c.commit()
+
+
 def _bas(e):
     d = e.get("d") or 0
     return d / 1000 if d > 1e12 else d
@@ -176,7 +209,7 @@ def _bas(e):
 def _yaz(c, tur, e, dk, g1, g2, D):
     mac = f"{e.get('hn')} - {e.get('an')}"
     cur = c.execute("INSERT INTO sinyal (tur, iid, mac, lig, t, dk, g1, g2, n) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (tur, e["i"], mac, str(e.get("cn") or e.get("ln") or ""), int(time.time()), dk, g1, g2, len(D)))
+                    (tur, e["i"], mac, lig_ad(e.get("ci")), int(time.time()), dk, g1, g2, len(D)))
     sid = cur.lastrowid
     for (st, sov, n), (once, oran) in D.items():
         c.execute("INSERT INTO dusen (sid, st, sov, pazar, sec, once, oran, dus) VALUES (?,?,?,?,?,?,?,?)",
@@ -365,7 +398,7 @@ def calis():
     c = db()
     while True:
         try:
-            sonuclandir(c); ozet(c)
+            lig_doldur(c); sonuclandir(c); ozet(c)
         except Exception as ex:
             log("HATA özet", type(ex).__name__, str(ex)[:200])
         time.sleep(120)
