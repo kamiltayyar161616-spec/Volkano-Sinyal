@@ -341,8 +341,16 @@ _fold = lambda s: unicodedata.normalize("NFKD", (s or "").lower().replace("ı", 
 _STOP = {"fk", "fc", "sk", "afc", "cf", "ac", "sc", "as", "ss", "us", "jk", "spor", "kulubu", "the", "club", "de", "cd", "rc", "sv"}
 
 
+# 04.12: Toto listesindeki Türkçe şehir/takım adları -> NowGoal'daki karşılığı (Marsilya - Nice eşleşmiyordu)
+_TR_EN = {"marsilya": "marseille", "lizbon": "lisbon", "munih": "munich", "kopenhag": "copenhagen", "prag": "praha",
+          "viyana": "wien", "bruksel": "brussels", "atina": "athens", "varsova": "warszawa", "belgrad": "belgrade",
+          "kizilyildiz": "zvezda", "londra": "london", "moskova": "moscow", "bukres": "bucuresti", "lahey": "hague",
+          "sevilla": "sevilla", "torino": "torino", "milano": "milan", "napoli": "napoli", "cenova": "genoa", "floransa": "fiorentina",
+          "bavyera": "bayern", "monako": "monaco", "brugge": "brugge", "zurih": "zurich", "cenevre": "geneve"}
+
+
 def _tok(s):
-    return [w for w in re.sub(r"[^a-z0-9 ]", " ", _fold(s)).split() if w not in _STOP and len(w) >= 3]
+    return [_TR_EN.get(w, w) for w in re.sub(r"[^a-z0-9 ]", " ", _fold(s)).split() if w not in _STOP and len(w) >= 3]
 
 
 def _benzer(a, b):
