@@ -421,7 +421,7 @@ def goaloo_sonuc(mac, bas):
 
 def sonuclandir(c):
     import iddaa_skor
-    for sid, tur, iid, mac, bas in c.execute("SELECT id, tur, iid, mac, bas FROM sinyal WHERE h IS NULL AND t < ?", (int(time.time()) - 300,)).fetchall():
+    for sid, tur, iid, mac, bas in c.execute("SELECT id, tur, iid, mac, bas FROM sinyal WHERE h IS NULL AND t <= ?", (int(time.time()),)).fetchall():
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
