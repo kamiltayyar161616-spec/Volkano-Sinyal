@@ -363,14 +363,75 @@ def onu_tur(c):
 
 
 # ---------------------------------------------------------------- sonuç + özet
+# ---------------------------------------------------------------- Goaloo sonuç yedeği (04.12 kullanıcı)
+GL_RE = re.compile(r"\[(\d{6,}),[^\[\]]*?'((?:[^'\\]|\\.)*)','((?:[^'\\]|\\.)*)','(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)','(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)',(-?\d+),(-?\d+),(-?\d+),(-?\d*),(-?\d*)")
+_GL = {"t": 0, "L": []}
+_GURL = ("https://live.goaloo.live/gf/data/bf_us.js", "https://www.goaloo.com/gf/data/bf_us.js")
+_STOP = {"fc", "sc", "cf", "cd", "ac", "fk", "nk", "afc", "club", "ud", "sd", "if", "bk", "sk", "the", "de", "al", "el", "united", "city", "w", "women", "u21", "u23", "u19"}
+
+
+def _norm(x):
+    import unicodedata
+    x = unicodedata.normalize("NFKD", re.sub(r"<[^>]+>|\\", "", str(x))).encode("ascii", "ignore").decode().lower()
+    return {w for w in re.findall(r"[a-z0-9]+", x) if len(w) > 1 and w not in _STOP}
+
+
+def goaloo_liste():
+    """Goaloo canlı skor listesi (bugün + biten): [(ev_tok, dep_tok, bas_utc_ts, durum, h, a, ih, ia)] — 60 sn önbellek"""
+    if time.time() - _GL["t"] < 60 and _GL["L"]:
+        return _GL["L"]
+    for u in _GURL:
+        try:
+            t = SI.get(u, headers={"Referer": u.rsplit("/gf/", 1)[0] + "/"}, timeout=15).text
+            L = []
+            for no, ev, dep, bas, yari, durum, h, a, ih, ia in GL_RE.findall(t):
+                try:
+                    bt = datetime.strptime(bas, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+                except Exception:
+                    continue
+                L.append((_norm(ev), _norm(dep), bt, int(durum), int(h), int(a), int(ih) if ih not in ("",) else None, int(ia) if ia not in ("",) else None))
+            if len(L) > 20:
+                _GL.update(t=time.time(), L=L)
+                return L
+        except Exception:
+            continue
+    return _GL["L"]
+
+
+def goaloo_sonuc(mac, bas):
+    """iddaa 'Ev - Dep' + başlama (ts, yoksa None) -> (h, a, ih, ia) yalnız Goaloo'da BİTMİŞ (durum -1) ve iki takım adı da eşleşirse"""
+    try:
+        ev, dep = mac.split(" - ", 1)
+    except ValueError:
+        return None
+    e, d = _norm(ev), _norm(dep)
+    if not e or not d:
+        return None
+    aday = []
+    for ge, gd, bt, du, h, a, ih, ia in goaloo_liste():
+        if du != -1 or not (e & ge) or not (d & gd):
+            continue
+        if bas and abs(bt - bas) > 3 * 3600:
+            continue
+        aday.append((len(e & ge) + len(d & gd), (h, a, ih, ia)))
+    if len(aday) == 1 or (len(aday) > 1 and sorted(aday)[-1][0] > sorted(aday)[-2][0]):
+        return max(aday)[1]
+    return None
+
+
 def sonuclandir(c):
     import iddaa_skor
-    for sid, tur, iid in c.execute("SELECT id, tur, iid FROM sinyal WHERE h IS NULL AND t < ?", (int(time.time()) - 5400,)).fetchall():
+    for sid, tur, iid, mac, bas in c.execute("SELECT id, tur, iid, mac, bas FROM sinyal WHERE h IS NULL AND t < ?", (int(time.time()) - 5400,)).fetchall():
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
             r = None
-        if not r or r[0] is None:                                   # 04.12: iddaa_skor'da yoksa kendi canlı takibimiz
+        if not r or r[0] is None:                                   # 04.12: iddaa_skor'da yoksa Goaloo (bitmiş + iki takım adı eşleşmeli)
+            try:
+                r = goaloo_sonuc(mac, bas)
+            except Exception:
+                r = None
+        if not r or r[0] is None:                                   # 04.12: o da yoksa kendi canlı takibimiz
             t_ = c.execute("SELECT g1, g2, ih, ia FROM takip WHERE iid=? AND bitti=1", (iid,)).fetchone()
             r = t_ if t_ else None
         if not r or r[0] is None:
