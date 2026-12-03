@@ -37,6 +37,7 @@
   .an-it .t{ font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:13px; } .an-it .m{ color:var(--chalk-faint); font-size:10.5px; margin-top:3px; }
   .an-d{ display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; } .an-d span{ font-size:10.5px; padding:3px 7px; border-radius:6px; background:var(--navy-deep); white-space:nowrap; }
   .an-d .ok{ color:var(--turf-bright); border:1px solid rgba(80,200,120,.35); } .an-d .no{ color:var(--clay); border:1px solid rgba(220,90,70,.3); }
+  .kal{ margin-top:4px; font-size:12px; color:#ffb347; } .kal b{ color:#fff; }
   .an-btn{ display:inline-block; margin-top:8px; padding:6px 14px; border-radius:8px; background:var(--amber,#f0b429); color:#111 !important; font-weight:800; font-size:12px; text-decoration:none; }
 </style>
 {% endblock %}
@@ -61,6 +62,7 @@ Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>T
 <div class="an-h">⚡ SİNYALLER{% if X.L %} — son {{ X.L|length }}{% endif %}</div>
 {% for s in X.L or [] %}<div class="an-it {{ 'ac' if not s.son }}">
 <div class="t">{{ s.mac }}</div>
+{% if s.kalan %}<div class="kal">⏱ sinyal anında maça <b>{{ s.kalan }}</b> vardı · başlama {{ s.bas }}</div>{% endif %}
 <div class="m">{{ s.t }}{% if s.lig %} · {{ s.lig }}{% endif %}{% if s.dk is not none %} · {{ s.dk }}' {{ s.skor }}{% endif %} · <b>{{ s.n }} seçenek düştü</b> · {{ ('son ' ~ s.son) if s.son else '⏳ sürüyor' }}</div>
 <div class="an-d">{% for x in s.d %}<span class="{{ 'ok' if x.kaz == 1 else 'no' if x.kaz == 0 else '' }}">{{ x.pazar }}{% if x.sov %} {{ x.sov }}{% endif %} <b>{{ x.sec }}</b> {{ x.once }}→{{ x.oran }} (-%{{ '%.0f'|format(100 * (x.dus or 0)) }}){% if x.kaz == 1 %} ✓{% elif x.kaz == 0 %} ✗{% endif %}</span>{% endfor %}</div>
 {% if not s.son %}<a class="an-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç</a>{% endif %}

@@ -36,6 +36,8 @@ def db():
                  dk REAL, g1 INTEGER, g2 INTEGER, n INTEGER, h INTEGER, a INTEGER, ih INTEGER, ia INTEGER)""")
     c.execute("""CREATE TABLE IF NOT EXISTS dusen (sid INTEGER, st TEXT, sov TEXT, pazar TEXT, sec TEXT, once REAL, oran REAL, dus REAL, kaz INTEGER)""")
     c.execute("CREATE INDEX IF NOT EXISTS ix_dusen ON dusen(sid)")
+    if "bas" not in [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]:          # 03.12 kullanıcı: maçın başlama zamanı (sinyal anında kalan süre)
+        c.execute("ALTER TABLE sinyal ADD COLUMN bas INTEGER")
     return c
 
 
@@ -111,8 +113,43 @@ CANLI = {
 }
 
 
+_MK = {"t": 0, "v": {}}
+_AD_ALAN = ("n", "name", "mn", "marketName", "dn", "displayName", "title", "t")
+
+
+def _mk_yuru(o, out, ust=None):
+    """get_market_config içinde st -> ad (yapıyı bilmeden: st/i/id alanı + ad alanı olan sözlükler; ya da st anahtarlı sözlük)"""
+    if isinstance(o, dict):
+        ad = next((o[k] for k in _AD_ALAN if isinstance(o.get(k), str) and len(o[k]) > 1), None)
+        kod = next((o[k] for k in ("st", "mst", "subType", "i", "id") if isinstance(o.get(k), (int, str)) and str(o.get(k)).isdigit()), None)
+        if kod is None and ust is not None and str(ust).isdigit():
+            kod = ust
+        if ad and kod is not None:
+            out.setdefault(str(kod), ad)
+        for k, v in o.items():
+            _mk_yuru(v, out, k)
+    elif isinstance(o, list):
+        for v in o:
+            _mk_yuru(v, out)
+
+
+def pazar_cfg(st):
+    if not _MK["v"] or time.time() - _MK["t"] > 12 * 3600:
+        try:
+            H = {"origin": "https://www.iddaa.com", "referer": "https://www.iddaa.com/", "platform": "web"}
+            d = SI.get("https://sportsbookv2.iddaa.com/sportsbook/get_market_config", headers=H, timeout=20).json()
+            v = {}
+            _mk_yuru(d.get("data", d) if isinstance(d, dict) else d, v)
+            if v:
+                _MK["v"], _MK["t"] = v, time.time()
+        except Exception:
+            pass
+    return _MK["v"].get(str(st))
+
+
 def pazar_ad(tur, st):
-    return (CANLI if tur == "canli" else ONU).get(str(st), (f"st{st}",))[0]
+    k = (CANLI if tur == "canli" else ONU).get(str(st))
+    return k[0] if k else (pazar_cfg(st) or f"st{st}")
 
 
 def sonuc_hesap(tur, st, sov, sec, ih, ia, h, a):
@@ -208,8 +245,8 @@ def _bas(e):
 
 def _yaz(c, tur, e, dk, g1, g2, D):
     mac = f"{e.get('hn')} - {e.get('an')}"
-    cur = c.execute("INSERT INTO sinyal (tur, iid, mac, lig, t, dk, g1, g2, n) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (tur, e["i"], mac, lig_ad(e.get("ci")), int(time.time()), dk, g1, g2, len(D)))
+    cur = c.execute("INSERT INTO sinyal (tur, iid, mac, lig, t, dk, g1, g2, n, bas) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (tur, e["i"], mac, lig_ad(e.get("ci")), int(time.time()), dk, g1, g2, len(D), int(_bas(e)) if _bas(e) else None))
     sid = cur.lastrowid
     for (st, sov, n), (once, oran) in D.items():
         c.execute("INSERT INTO dusen (sid, st, sov, pazar, sec, once, oran, dus) VALUES (?,?,?,?,?,?,?,?)",
@@ -340,10 +377,12 @@ def _kz(R):
 def ozet(c):
     out = {"at": int(time.time())}
     for tur in ("canli", "onu"):
-        S = c.execute("SELECT id, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia FROM sinyal WHERE tur=? ORDER BY t DESC", (tur,)).fetchall()
+        S = c.execute("SELECT id, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia, bas FROM sinyal WHERE tur=? ORDER BY t DESC", (tur,)).fetchall()
         Dm = {}
         for sid, st, sov, pazar, sec, once, oran, dus, kaz in c.execute(
                 "SELECT d.sid, d.st, d.sov, d.pazar, d.sec, d.once, d.oran, d.dus, d.kaz FROM dusen d JOIN sinyal s ON s.id=d.sid WHERE s.tur=?", (tur,)):
+            if pazar.startswith("st") and pazar[2:].isdigit():
+                pazar = pazar_cfg(st) or pazar                  # 03.12: bilinmeyen kod -> iddaa'nın pazar adı
             Dm.setdefault(sid, []).append({"st": st, "sov": sov, "pazar": pazar, "sec": sec, "once": once, "oran": oran, "dus": dus, "kaz": kaz})
         biten = [s for s in S if s[9] is not None]
         T = [(x["oran"], x["kaz"]) for s in biten for x in Dm.get(s[0], [])]
@@ -364,8 +403,12 @@ def ozet(c):
         pazar = sorted(((k, _kz(v)) for k, v in PZ.items()), key=lambda z: -z[1].get("n", 0))
         L = []
         for s in S[:60]:
-            sid, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia = s
-            L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M"), "dk": None if dk is None else int(dk),
+            sid, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia, bas = s
+            kal = None
+            if bas and tur == "onu":
+                z = max(0, bas - t); kal = (f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk {z % 60} sn"
+            L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "dk": None if dk is None else int(dk), "kalan": kal,
+                      "bas": datetime.fromtimestamp(bas, TR).strftime("%H:%M") if bas else None,
                       "skor": None if g1 is None else f"{g1}-{g2}", "n": n, "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
                       "link": f"https://www.iddaa.com/program/futbol/mac-detay/2/{iid}/tum-oranlar",
                       "d": sorted(Dm.get(sid, []), key=lambda x: -(x["dus"] or 0))})
