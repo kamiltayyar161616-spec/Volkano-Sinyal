@@ -133,7 +133,12 @@ def _mk_yuru(o, out, ust=None):
             _mk_yuru(v, out)
 
 
+PAZ_KAPALI = True    # 03.12: get_market_config yapısı yanlış eşleşti (birden çok spor) — doğru okunana kadar ad yok, kod gösterilir
+
+
 def pazar_cfg(st):
+    if PAZ_KAPALI:
+        return None
     if not _MK["v"] or time.time() - _MK["t"] > 12 * 3600:
         try:
             H = {"origin": "https://www.iddaa.com", "referer": "https://www.iddaa.com/", "platform": "web"}
