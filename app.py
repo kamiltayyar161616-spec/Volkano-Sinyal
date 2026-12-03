@@ -651,7 +651,8 @@ def ani_page():
     saat = request.args.get("saat", "")                     # 04.12: maç öncesi — başlamasına kalan süre filtresi
     saat = int(saat) if saat.isdigit() and int(saat) in (1, 2, 3, 6, 12) else 0
     X = (d.get(sekme) or {}) if d else {}
-    L = X.get("L") or []
+    biten = request.args.get("biten") == "1"                 # 04.12: biten maçlar varsayılan listeden düşer; ✓ Bitenler ile görülür
+    L = [x for x in (X.get("L") or []) if bool(x.get("son")) == biten]
     if sekme == "onu" and saat:
         now = time.time()
         L = sorted([x for x in L if x.get("bas_ts") and 0 < x["bas_ts"] - now <= saat * 3600], key=lambda x: x["bas_ts"])
@@ -665,7 +666,7 @@ def ani_page():
         if x.get("bas_ts"):
             z = int(x["bas_ts"] - time.time())
             x["simdi"] = "başladı" if z <= 0 else ((f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk sonra")
-    return render_template("ani.html", d=d, sekme=sekme, active_page="ani", saat=saat, LL=L, sira=sira)
+    return render_template("ani.html", d=d, sekme=sekme, active_page="ani", saat=saat, LL=L, sira=sira, biten=biten)
 
 
 @app.route("/joe")
