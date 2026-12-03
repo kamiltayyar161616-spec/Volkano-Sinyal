@@ -36,6 +36,9 @@ def db():
                  dk REAL, g1 INTEGER, g2 INTEGER, n INTEGER, h INTEGER, a INTEGER, ih INTEGER, ia INTEGER)""")
     c.execute("""CREATE TABLE IF NOT EXISTS dusen (sid INTEGER, st TEXT, sov TEXT, pazar TEXT, sec TEXT, once REAL, oran REAL, dus REAL, kaz INTEGER)""")
     c.execute("CREATE INDEX IF NOT EXISTS ix_dusen ON dusen(sid)")
+    # 04.12: kendi canlı skor takibi — iddaa_skor'da olmayan maçlar (küçük ligler) için yedek sonuç kaynağı
+    c.execute("""CREATE TABLE IF NOT EXISTS takip (iid INTEGER PRIMARY KEY, g1 INTEGER, g2 INTEGER, ih INTEGER, ia INTEGER, dk REAL,
+                 son_t INTEGER, bitti INTEGER DEFAULT 0)""")
     if "bas" not in [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]:          # 03.12 kullanıcı: maçın başlama zamanı (sinyal anında kalan süre)
         c.execute("ALTER TABLE sinyal ADD COLUMN bas INTEGER")
     return c
@@ -277,6 +280,13 @@ def canli_tur(c):
         if not var:
             continue
         n_mac += 1
+        try:                                   # skor takibi: ilk yarı skoru = 46. dk'ya kadar son görülen skor
+            r0 = c.execute("SELECT ih, ia FROM takip WHERE iid=?", (e["i"],)).fetchone()
+            ih, ia = (g1, g2) if dk and dk <= 46 else (r0 if r0 and r0[0] is not None else (None, None))
+            c.execute("INSERT OR REPLACE INTO takip (iid, g1, g2, ih, ia, dk, son_t, bitti) VALUES (?,?,?,?,?,?,?,0)",
+                      (e["i"], g1, g2, ih, ia, dk, int(now)))
+        except Exception:
+            pass
         sk = (g1, g2)
         H = _CH.setdefault(e["i"], {})
         O = oranlar(d)
@@ -302,6 +312,12 @@ def canli_tur(c):
         time.sleep(0.12)
     for i in [i for i in _CH if i not in {e["i"] for e in E}]:
         _CH.pop(i, None)
+    # canlı listeden düşen ve son görüldüğünde 80+. dakikada olan maç = bitti (son görülen skor). 80'den önce düşen = belirsiz, yazılmaz.
+    canli_id = {e["i"] for e in E}
+    for iid, dk_, son_t in c.execute("SELECT iid, dk, son_t FROM takip WHERE bitti=0").fetchall():
+        if iid not in canli_id and now - son_t > 120:
+            c.execute("UPDATE takip SET bitti=? WHERE iid=?", (1 if (dk_ or 0) >= 80 else -1, iid))
+    c.commit()
     _last["canli"] = {"at": int(now), "mac": n_mac, "yeni": n_sin}
     return n_mac, n_sin
 
@@ -354,6 +370,9 @@ def sonuclandir(c):
             r = iddaa_skor.sonuc(iid)
         except Exception:
             r = None
+        if not r or r[0] is None:                                   # 04.12: iddaa_skor'da yoksa kendi canlı takibimiz
+            t_ = c.execute("SELECT g1, g2, ih, ia FROM takip WHERE iid=? AND bitti=1", (iid,)).fetchone()
+            r = t_ if t_ else None
         if not r or r[0] is None:
             continue
         h, a, ih, ia = r
