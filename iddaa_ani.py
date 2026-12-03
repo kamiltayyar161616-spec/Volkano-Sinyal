@@ -1,0 +1,379 @@
+"""⚡ iddaa ANİ (03.12.2026 kullanıcı): iddaa'nın kendi oranlarında AYNI ANDA 3+ seçeneğin birden düşmesi = "iddaa bir şey biliyor".
+SANAL — bahis yapmaz, sadece kaydeder ve sonuçlandırır. İki ayrı bölüm:
+  CANLI      : bütün canlı maçlar, bütün pazarlar, ~30 sn'de bir. Bir seçenek son 2 dk'daki en yüksek oranına göre ≥%5 düştüyse "düştü".
+               Skor değişmemiş olmalı. DOĞAL DÜŞÜŞ SAYILMAZ: maç şu skorla biterse kazanacak seçenekler (Alt, öndeki takım, X, KG Yok...)
+               gol olmadıkça zaten düşer -> dışarıda. Aynı maçta 60 sn içinde ≥3 seçenek düştüyse SİNYAL (maç başına 10 dk'da bir).
+  MAÇ ÖNCESİ : önümüzdeki 12 saatte başlayacak maçlar sırayla taranır (her maç ~10-15 dk'da bir). Bir seçenek son 60 dk'daki en yüksek
+               oranına göre ≥%5 düştüyse "düştü"; aynı taramada ≥3 seçenek düştüyse SİNYAL (maç başına 60 dk'da bir).
+Sonuç: iddaa_skor (maç sonu + ilk yarı). Her düşen seçenek ayrı sonuçlanır; düştükten sonraki iddaa oranıyla 1 birim ROI.
+  python3 iddaa_ani.py calis | rapor"""
+import json, os, re, sqlite3, sys, threading, time, traceback
+from datetime import datetime, timedelta, timezone
+
+KOK = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, KOK)
+DB = os.path.join(KOK, "data", "iddaa_ani.db")
+OZET = os.path.join(KOK, "data", "iddaa_ani.json")
+TR = timezone(timedelta(hours=3))
+ESIK = 0.05                     # düşüş
+EN_AZ = 3                       # aynı anda en az kaç seçenek
+C_PENCERE, C_ESZ, C_SOGUK, C_TUR = 120, 60, 600, 30          # canlı: tepe penceresi, eşzamanlılık, maç soğuması, tur sn
+O_PENCERE, O_SOGUK, O_SAAT, O_ARA = 3600, 3600, 12, 0.6       # maç öncesi: tepe penceresi, soğuma, kaç saat ileri, istek arası sn
+
+import requests
+SI = requests.Session(); SI.headers.update({"User-Agent": "Mozilla/5.0"})
+DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
+_last = {"canli": {}, "onu": {}}
+
+
+def log(*a):
+    print(datetime.now(TR).strftime("%d.%m %H:%M:%S"), *a, flush=True)
+
+
+def db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    c = sqlite3.connect(DB, timeout=30)
+    c.execute("""CREATE TABLE IF NOT EXISTS sinyal (id INTEGER PRIMARY KEY AUTOINCREMENT, tur TEXT, iid INTEGER, mac TEXT, lig TEXT, t INTEGER,
+                 dk REAL, g1 INTEGER, g2 INTEGER, n INTEGER, h INTEGER, a INTEGER, ih INTEGER, ia INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS dusen (sid INTEGER, st TEXT, sov TEXT, pazar TEXT, sec TEXT, once REAL, oran REAL, dus REAL, kaz INTEGER)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_dusen ON dusen(sid)")
+    return c
+
+
+# ---------------------------------------------------------------- pazarlar
+def _ms(a, b):
+    return "1" if a > b else "0" if a == b else "2"
+
+
+def _sk(x):
+    m = re.match(r"^\s*(\d+)\s*[:\-]\s*(\d+)\s*$", str(x))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _f(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _au(top, L, n):
+    return None if L is None or abs(top - L) < 1e-9 else (top > L) == (n == "Üst") if n in ("Alt", "Üst") else None
+
+
+def _iki(n):
+    z = [s.strip() for s in str(n).split(" ve ")]
+    return z if len(z) == 2 else (None, None)
+
+
+# maç öncesi pazar kodları (03.12 iddaa çıktısından). f(ih, ia, h, a, L, n) -> True/False/None (None = bilinmiyor/geçersiz)
+ONU = {
+    "1": ("MS", lambda ih, ia, h, a, L, n: _ms(h, a) == n if n in "102" else None),
+    "88": ("İY", lambda ih, ia, h, a, L, n: _ms(ih, ia) == n if n in "102" else None),
+    "36": ("2Y", lambda ih, ia, h, a, L, n: _ms(h - ih, a - ia) == n if n in "102" else None),
+    "92": ("Çifte Şans", lambda ih, ia, h, a, L, n: _ms(h, a) in _iki(n) if None not in _iki(n) else None),
+    "77": ("İY Çifte Şans", lambda ih, ia, h, a, L, n: _ms(ih, ia) in _iki(n) if None not in _iki(n) else None),
+    "101": ("Alt/Üst", lambda ih, ia, h, a, L, n: _au(h + a, L, n)),
+    "60": ("İY Alt/Üst", lambda ih, ia, h, a, L, n: _au(ih + ia, L, n)),
+    "603": ("Ev Alt/Üst", lambda ih, ia, h, a, L, n: _au(h, L, n)),
+    "604": ("Dep Alt/Üst", lambda ih, ia, h, a, L, n: _au(a, L, n)),
+    "722": ("İY Ev Alt/Üst", lambda ih, ia, h, a, L, n: _au(ih, L, n)),
+    "723": ("İY Dep Alt/Üst", lambda ih, ia, h, a, L, n: _au(ia, L, n)),
+    "89": ("KG", lambda ih, ia, h, a, L, n: (h > 0 and a > 0) == (n == "Var") if n in ("Var", "Yok") else None),
+    "720": ("İY KG", lambda ih, ia, h, a, L, n: (ih > 0 and ia > 0) == (n == "Var") if n in ("Var", "Yok") else None),
+    "821": ("2Y KG", lambda ih, ia, h, a, L, n: (h - ih > 0 and a - ia > 0) == (n == "Var") if n in ("Var", "Yok") else None),
+    "91": ("Tek/Çift", lambda ih, ia, h, a, L, n: ((h + a) % 2 == 1) == (n == "Tek") if n in ("Tek", "Çift") else None),
+    "719": ("İY Tek/Çift", lambda ih, ia, h, a, L, n: ((ih + ia) % 2 == 1) == (n == "Tek") if n in ("Tek", "Çift") else None),
+    "90": ("İY/MS", lambda ih, ia, h, a, L, n: (lambda z: _ms(ih, ia) == z[0] and _ms(h, a) == z[1] if len(z) == 2 else None)(str(n).split("/"))),
+    "86": ("Skor", lambda ih, ia, h, a, L, n: (h, a) == _sk(n) if _sk(n) else None),
+    "717": ("İY Skor", lambda ih, ia, h, a, L, n: (ih, ia) == _sk(n) if _sk(n) else None),
+    "718": ("İY+MS Skor", lambda ih, ia, h, a, L, n: (lambda z: (ih, ia) == _sk(z[0]) and (h, a) == _sk(z[1])
+                                                     if len(z) == 2 and _sk(z[0]) and _sk(z[1]) else None)(str(n).split())),
+    "4": ("Toplam Gol", lambda ih, ia, h, a, L, n: (lambda m: (int(m.group(1)) <= h + a <= int(m.group(2) or 99)) if m else None)(
+        re.match(r"^(\d+)(?:-(\d+))?\+? gol$", str(n)))),
+    "7": ("MS+A/Ü", lambda ih, ia, h, a, L, n: (lambda z: _ms(h, a) == z[0] and _au(h + a, L, z[1]) if z[0] in ("1", "0", "2") else None)(_iki(n))),
+    "724": ("İY MS+A/Ü", lambda ih, ia, h, a, L, n: (lambda z: _ms(ih, ia) == z[0] and _au(ih + ia, L, z[1]) if z[0] in ("1", "0", "2") else None)(_iki(n))),
+    "700": ("A/Ü+KG", lambda ih, ia, h, a, L, n: (lambda z: _au(h + a, L, z[0]) and ((h > 0 and a > 0) == (z[1] == "Var"))
+                                                  if z[1] in ("Var", "Yok") else None)(_iki(n))),
+    "698": ("MS+KG", lambda ih, ia, h, a, L, n: (lambda z: _ms(h, a) == z[0] and ((h > 0 and a > 0) == (z[1] == "Var"))
+                                                if z[0] in ("1", "0", "2") and z[1] in ("Var", "Yok") else None)(_iki(n))),
+    "100": ("Handikaplı MS", lambda ih, ia, h, a, L, n: _ms(h + L, a) == n if L is not None and n in "102" else None),
+    "11": ("Kazanma Farkı", lambda ih, ia, h, a, L, n: (h == a) if str(n) == "0" else (lambda m: (
+        ((h - a) * (1 if m.group(1) == "Ev" else -1) >= int(m.group(2))) if m.group(3) else ((h - a) * (1 if m.group(1) == "Ev" else -1) == int(m.group(2))))
+        if m else None)(re.match(r"^(Ev|Dep) (\d)(\+?)$", str(n)))),
+}
+# canlı pazar kodları (03.12 iddaa çıktısı, canlı maç). Sadece bilinenler: doğal düşüş kontrolü bunlarla yapılabiliyor.
+CANLI = {
+    "4": ("MS", ONU["1"][1]),
+    "14": ("Alt/Üst", ONU["101"][1]),
+    "131": ("KG", ONU["89"][1]),
+    "136": ("Tek/Çift", ONU["91"][1]),
+    "12": ("Handikaplı MS", ONU["100"][1]),
+}
+
+
+def pazar_ad(tur, st):
+    return (CANLI if tur == "canli" else ONU).get(str(st), (f"st{st}",))[0]
+
+
+def sonuc_hesap(tur, st, sov, sec, ih, ia, h, a):
+    f = (CANLI if tur == "canli" else ONU).get(str(st))
+    if not f or None in (h, a):
+        return None
+    if ih is None and str(st) in ("88", "36", "77", "60", "722", "723", "720", "821", "719", "90", "717", "718", "724"):
+        return None
+    try:
+        r = f[1](ih or 0, ia or 0, h, a, _f(sov), str(sec).strip())
+        return None if r is None else bool(r)
+    except Exception:
+        return None
+
+
+def oranlar(d):
+    """etkinlik detayı -> {(st, sov, seçenek): oran} (yalnız açık pazarlar)"""
+    O = {}
+    for m in d.get("m", []) or []:
+        if m.get("s") != 1:
+            continue
+        for o in m.get("o", []) or []:
+            v = _f(o.get("odd"))
+            if v and v > 1:
+                O[(str(m.get("st")), str(m.get("sov")) if m.get("sov") is not None else "", str(o.get("n")).strip())] = v
+    return O
+
+
+def _skor(d):
+    sc = d.get("sc") or {}
+    try:
+        return int((sc.get("ht") or {}).get("c") or 0), int((sc.get("at") or {}).get("c") or 0), float(_f(sc.get("min")) or 0), bool(sc)
+    except Exception:
+        return 0, 0, 0.0, False
+
+
+def _events():
+    import ucuz_bot as U
+    b = U.B()
+    return b.s.get(b.EVENTS, timeout=20).json().get("data", {}).get("events", [])
+
+
+def _bas(e):
+    d = e.get("d") or 0
+    return d / 1000 if d > 1e12 else d
+
+
+def _yaz(c, tur, e, dk, g1, g2, D):
+    mac = f"{e.get('hn')} - {e.get('an')}"
+    cur = c.execute("INSERT INTO sinyal (tur, iid, mac, lig, t, dk, g1, g2, n) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (tur, e["i"], mac, str(e.get("cn") or e.get("ln") or ""), int(time.time()), dk, g1, g2, len(D)))
+    sid = cur.lastrowid
+    for (st, sov, n), (once, oran) in D.items():
+        c.execute("INSERT INTO dusen (sid, st, sov, pazar, sec, once, oran, dus) VALUES (?,?,?,?,?,?,?,?)",
+                  (sid, st, sov, pazar_ad(tur, st), n, once, oran, round(1 - oran / once, 4)))
+    c.commit()
+    log(f"⚡ {'CANLI' if tur == 'canli' else 'MAÇ ÖNCESİ'} {mac}{f' {dk:.0f} dk {g1}-{g2}' if tur == 'canli' else ''} · {len(D)} seçenek düştü: "
+        + ", ".join(f"{pazar_ad(tur, st)} {sov + ' ' if sov else ''}{n} {o:g}->{r:g}" for (st, sov, n), (o, r) in list(D.items())[:6]))
+
+
+# ---------------------------------------------------------------- CANLI
+_CH = {}          # iid -> {anahtar: [(t, oran, skor)]}
+_CS = {}          # iid -> son sinyal t
+
+
+def canli_tur(c):
+    E = [e for e in _events() if e.get("il")]
+    now = time.time()
+    n_mac = n_sin = 0
+    for e in E:
+        if _bas(e) and _bas(e) > now + 120:
+            continue
+        try:
+            d = SI.get(DETAY.format(e["i"]), timeout=10).json().get("data") or {}
+        except Exception:
+            continue
+        g1, g2, dk, var = _skor(d)
+        if not var:
+            continue
+        n_mac += 1
+        sk = (g1, g2)
+        H = _CH.setdefault(e["i"], {})
+        O = oranlar(d)
+        D = {}
+        for k, v in O.items():
+            st, sov, n = k
+            if st not in CANLI:
+                continue
+            h_ = [x for x in H.get(k, []) if now - x[0] <= C_PENCERE and x[2] == sk]
+            h_.append((now, v, sk)); H[k] = h_
+            if len(h_) < 2:
+                continue
+            if sonuc_hesap("canli", st, sov, n, None, None, g1, g2):          # şu skorla bitse kazanır -> doğal düşer, sayılmaz
+                continue
+            tp = max(x[1] for x in h_)
+            if (tp - v) / tp < ESIK:
+                continue
+            t_hi = max(x[0] for x in h_[:-1] if (x[1] - v) / x[1] >= ESIK)      # oranın hâlâ ≥%5 yüksek olduğu son an
+            if now - t_hi <= C_ESZ + C_TUR:                                       # düşüş son ~1 dk içinde oldu -> eşzamanlı say
+                D[k] = (tp, v)
+        for k in [k for k in H if k not in O]:
+            del H[k]
+        if len(D) >= EN_AZ and now - _CS.get(e["i"], 0) > C_SOGUK:
+            _CS[e["i"]] = now
+            _yaz(c, "canli", e, dk, g1, g2, D); n_sin += 1
+        time.sleep(0.12)
+    for i in [i for i in _CH if i not in {e["i"] for e in E}]:
+        _CH.pop(i, None)
+    _last["canli"] = {"at": int(now), "mac": n_mac, "yeni": n_sin}
+    return n_mac, n_sin
+
+
+# ---------------------------------------------------------------- MAÇ ÖNCESİ
+_OH = {}          # iid -> {anahtar: [(t, oran)]}
+_OS = {}
+
+
+def onu_tur(c):
+    """bir tam geçiş: önümüzdeki O_SAAT saatte başlayacak bütün maçlar (sıra ile)"""
+    now = time.time()
+    E = [e for e in _events() if now + 120 < _bas(e) < now + O_SAAT * 3600]
+    n_mac = n_sin = 0
+    for e in sorted(E, key=_bas):
+        try:
+            d = SI.get(DETAY.format(e["i"]), timeout=10).json().get("data") or {}
+        except Exception:
+            continue
+        t = time.time()
+        if _bas(e) <= t + 60:
+            continue
+        n_mac += 1
+        H = _OH.setdefault(e["i"], {})
+        O = oranlar(d)
+        D = {}
+        for k, v in O.items():
+            h_ = [x for x in H.get(k, []) if t - x[0] <= O_PENCERE]
+            if h_:
+                tp = max(x[1] for x in h_)
+                if (tp - v) / tp >= ESIK and h_[-1][1] > v:            # bu taramada düştü (bir önceki taramaya göre de aşağıda)
+                    D[k] = (tp, v)
+            h_.append((t, v)); H[k] = h_
+        if len(D) >= EN_AZ and t - _OS.get(e["i"], 0) > O_SOGUK:
+            _OS[e["i"]] = t
+            _yaz(c, "onu", e, None, None, None, D); n_sin += 1
+        time.sleep(O_ARA)
+    canli_ids = {e["i"] for e in E}
+    for i in [i for i in _OH if i not in canli_ids]:
+        _OH.pop(i, None)
+    _last["onu"] = {"at": int(now), "mac": n_mac, "yeni": n_sin, "gecis_sn": int(time.time() - now)}
+    return n_mac, n_sin
+
+
+# ---------------------------------------------------------------- sonuç + özet
+def sonuclandir(c):
+    import iddaa_skor
+    for sid, tur, iid in c.execute("SELECT id, tur, iid FROM sinyal WHERE h IS NULL AND t < ?", (int(time.time()) - 5400,)).fetchall():
+        try:
+            r = iddaa_skor.sonuc(iid)
+        except Exception:
+            r = None
+        if not r or r[0] is None:
+            continue
+        h, a, ih, ia = r
+        c.execute("UPDATE sinyal SET h=?, a=?, ih=?, ia=? WHERE id=?", (h, a, ih, ia, sid))
+        for rid, st, sov, sec in c.execute("SELECT rowid, st, sov, sec FROM dusen WHERE sid=?", (sid,)).fetchall():
+            k = sonuc_hesap(tur, st, sov, sec, ih, ia, h, a)
+            c.execute("UPDATE dusen SET kaz=? WHERE rowid=?", (None if k is None else int(k), rid))
+    c.commit()
+
+
+def _kz(R):
+    """R: [(oran, kaz)] -> {n, tut, roi, o, beklenen, gercek}"""
+    R = [x for x in R if x[1] is not None]
+    if not R:
+        return {"n": 0}
+    n = len(R); w = sum(x[1] for x in R)
+    net = sum((o - 1) if k else -1 for o, k in R)
+    return {"n": n, "tut": w, "roi": round(100 * net / n), "o": round(sum(o for o, _ in R) / n, 2),
+            "beklenen": round(100 * sum(1 / o for o, _ in R) / n), "gercek": round(100 * w / n)}
+
+
+def ozet(c):
+    out = {"at": int(time.time())}
+    for tur in ("canli", "onu"):
+        S = c.execute("SELECT id, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia FROM sinyal WHERE tur=? ORDER BY t DESC", (tur,)).fetchall()
+        Dm = {}
+        for sid, st, sov, pazar, sec, once, oran, dus, kaz in c.execute(
+                "SELECT d.sid, d.st, d.sov, d.pazar, d.sec, d.once, d.oran, d.dus, d.kaz FROM dusen d JOIN sinyal s ON s.id=d.sid WHERE s.tur=?", (tur,)):
+            Dm.setdefault(sid, []).append({"st": st, "sov": sov, "pazar": pazar, "sec": sec, "once": once, "oran": oran, "dus": dus, "kaz": kaz})
+        biten = [s for s in S if s[9] is not None]
+        T = [(x["oran"], x["kaz"]) for s in biten for x in Dm.get(s[0], [])]
+        satir = [("TOPLAM", T)]
+        for a_, b_, ad in ((3, 3, "3 seçenek"), (4, 5, "4–5 seçenek"), (6, 999, "6+ seçenek")):
+            satir.append((ad, [(x["oran"], x["kaz"]) for s in biten if a_ <= s[8] <= b_ for x in Dm.get(s[0], [])]))
+        for a_, b_, ad in ((0, 0.08, "düşüş %5–8"), (0.08, 0.15, "%8–15"), (0.15, 9, "%15+")):
+            satir.append((ad, [(x["oran"], x["kaz"]) for s in biten for x in Dm.get(s[0], []) if a_ <= (x["dus"] or 0) < b_]))
+        for a_, b_, ad in ((1, 1.6, "oran <1.60"), (1.6, 2.5, "1.60–2.50"), (2.5, 5, "2.50–5"), (5, 999, "5+")):
+            satir.append((ad, [(x["oran"], x["kaz"]) for s in biten for x in Dm.get(s[0], []) if a_ <= x["oran"] < b_]))
+        if tur == "canli":
+            for a_, b_, ad in ((0, 31, "0–30. dk"), (31, 61, "31–60. dk"), (61, 76, "61–75. dk"), (76, 200, "76+. dk")):
+                satir.append((ad, [(x["oran"], x["kaz"]) for s in biten if s[5] is not None and a_ <= s[5] < b_ for x in Dm.get(s[0], [])]))
+        PZ = {}
+        for s in biten:
+            for x in Dm.get(s[0], []):
+                PZ.setdefault(x["pazar"], []).append((x["oran"], x["kaz"]))
+        pazar = sorted(((k, _kz(v)) for k, v in PZ.items()), key=lambda z: -z[1].get("n", 0))
+        L = []
+        for s in S[:60]:
+            sid, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia = s
+            L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M"), "dk": None if dk is None else int(dk),
+                      "skor": None if g1 is None else f"{g1}-{g2}", "n": n, "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
+                      "link": f"https://www.iddaa.com/program/futbol/mac-detay/2/{iid}/tum-oranlar",
+                      "d": sorted(Dm.get(sid, []), key=lambda x: -(x["dus"] or 0))})
+        out[tur] = {"n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R)} for ad, R in satir], "pazar": [{"ad": k, **v} for k, v in pazar[:25]],
+                    "L": L, "durum": _last.get(tur) or {}}
+    json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
+    return out
+
+
+def _dongu(ad, f):
+    c = db()
+    while True:
+        t0 = time.time()
+        try:
+            a, b = f(c)
+            if ad == "onu" or int(t0) % 300 < C_TUR:
+                log(f"{ad}: {a} maç · yeni sinyal {b} · {time.time() - t0:.0f} sn")
+        except Exception as ex:
+            log("HATA", ad, type(ex).__name__, str(ex)[:200]); traceback.print_exc(); time.sleep(20)
+        if ad == "canli":
+            time.sleep(max(3, C_TUR - (time.time() - t0)))
+        else:
+            time.sleep(30)
+
+
+def calis():
+    log(f"⚡ iddaa ANİ başladı · aynı anda ≥{EN_AZ} seçenek ≥%{ESIK * 100:.0f} düşüş · canlı {C_TUR} sn · maç öncesi {O_SAAT} saat ileri · SANAL")
+    threading.Thread(target=_dongu, args=("canli", canli_tur), daemon=True).start()
+    threading.Thread(target=_dongu, args=("onu", onu_tur), daemon=True).start()
+    c = db()
+    while True:
+        try:
+            sonuclandir(c); ozet(c)
+        except Exception as ex:
+            log("HATA özet", type(ex).__name__, str(ex)[:200])
+        time.sleep(120)
+
+
+def rapor():
+    o = ozet(db())
+    for tur, ad in (("canli", "CANLI"), ("onu", "MAÇ ÖNCESİ")):
+        x = o[tur]
+        print(f"\n== {ad} · sinyal {x['n']} · biten {x['biten']}  (her satır: düşen seçenekler, iddaa oranıyla 1 birim)")
+        for r in x["tablo"]:
+            if r.get("n"):
+                print(f"   {r['ad']:14} {r['n']:4} seçenek · tuttu {r['tut']:4} (%{r['gercek']:3}, oranın ima ettiği %{r['beklenen']:3}) · ort {r['o']:5.2f} · ROI %{r['roi']:+4}")
+        print("   -- pazara göre")
+        for r in x["pazar"][:15]:
+            if r.get("n"):
+                print(f"   {r['ad']:16} {r['n']:4} · tuttu %{r['gercek']:3} (ima %{r['beklenen']:3}) · ort {r['o']:5.2f} · ROI %{r['roi']:+4}")
+
+
+if __name__ == "__main__":
+    (calis if (sys.argv[1:] or ["rapor"])[0] == "calis" else rapor)()

@@ -609,6 +609,18 @@ def ucuz_page():
     return render_template("ucuz.html", d=d, active_page="ucuz")
 
 
+@app.route("/ani")
+def ani_page():
+    """03.12 iddaa ANİ: aynı anda 3+ seçenek düşüşü (data/iddaa_ani.json, iddaa_ani.py yazar)"""
+    import json as _j
+    sekme = request.args.get("sekme") if request.args.get("sekme") in ("canli", "onu") else "canli"
+    try:
+        d = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "iddaa_ani.json")))
+    except Exception:
+        d = {}
+    return render_template("ani.html", d=d, sekme=sekme, active_page="ani")
+
+
 @app.route("/joe")
 def joe_page():
     return render_template("joe.html", d=joe.get_page_data(), active_page="joe")

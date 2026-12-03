@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}SAHA — iddaa ANİ{% endblock %}
+{% block page_tag %}iddaa ANİ{% endblock %}
+{% block subtitle %}iddaa'nın kendi oranlarında aynı anda 3+ seçeneğin birden düşmesi — "iddaa bir şey biliyor". Bütün pazarlar. Sanal: bahis yok, sadece kayıt ve sonuç.{% endblock %}
+{% block extra_style %}
+<script>
+/* 03.12: sayfa yenilenmeden içerik arka planda güncellenir (titreme yok; kaydırma, açık bölümler ve yazılan metin korunur) */
+(function(MS){
+  window.__sessizYukle = window.__sessizYukle || function(){
+    if (document.hidden || document.querySelector("textarea:focus, input:focus, select:focus")) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      var acik = Array.prototype.map.call(eski.querySelectorAll("details"), function(e){ return e.open; });
+      eski.innerHTML = yeni.innerHTML;
+      Array.prototype.forEach.call(eski.querySelectorAll("details"), function(e, i){ if (acik[i]) e.open = true; });
+      Array.prototype.forEach.call(eski.querySelectorAll("script"), function(s){ if (s.textContent.indexOf("__sessizYukle") < 0) { try { (0, eval)(s.textContent); } catch (e) {} } });
+      window.scrollTo(0, y);
+    }).catch(function(){});
+  };
+  if (MS > 0 && !window.__sessizZaman) window.__sessizZaman = setInterval(window.__sessizYukle, MS);
+})(30000);
+</script>
+<style>
+  .an-tabs{ display:flex; gap:8px; margin:6px 16px 12px; } .an-tabs a{ flex:1; text-align:center; padding:10px; border-radius:10px; background:var(--navy-soft); border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:700; font-size:13px; }
+  .an-tabs a.on{ border-color:var(--amber); color:#fff; background:rgba(240,180,41,.12); }
+  .an-h{ margin:16px 16px 8px; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:12px; letter-spacing:.06em; color:var(--chalk-dim); }
+  .an-not{ margin:0 16px 10px; font-size:10.5px; color:var(--chalk-faint); line-height:1.5; }
+  .an-w{ overflow-x:auto; margin:0 16px 8px; }
+  .an-t{ width:100%; border-collapse:collapse; font-size:11px; } .an-t th{ color:var(--chalk-faint); font-weight:600; padding:5px 4px; font-size:9.5px; text-align:right; } .an-t th:first-child{ text-align:left; }
+  .an-t td{ padding:6px 4px; border-top:1px solid var(--navy-line); text-align:right; white-space:nowrap; } .an-t td:first-child{ text-align:left; color:var(--chalk-dim); }
+  .pos{ color:var(--turf-bright); font-weight:700; } .neg{ color:var(--clay); font-weight:700; } .mut{ color:var(--chalk-faint); }
+  .an-it{ margin:0 16px 8px; padding:10px 12px; border-radius:10px; background:var(--navy-soft); border:1px solid var(--navy-line); }
+  .an-it.ac{ border-left:3px solid var(--amber); }
+  .an-it .t{ font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:13px; } .an-it .m{ color:var(--chalk-faint); font-size:10.5px; margin-top:3px; }
+  .an-d{ display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; } .an-d span{ font-size:10.5px; padding:3px 7px; border-radius:6px; background:var(--navy-deep); white-space:nowrap; }
+  .an-d .ok{ color:var(--turf-bright); border:1px solid rgba(80,200,120,.35); } .an-d .no{ color:var(--clay); border:1px solid rgba(220,90,70,.3); }
+  .an-btn{ display:inline-block; margin-top:8px; padding:6px 14px; border-radius:8px; background:var(--amber,#f0b429); color:#111 !important; font-weight:800; font-size:12px; text-decoration:none; }
+</style>
+{% endblock %}
+{% block content %}
+{% set X = (d.get(sekme) if d else None) or {} %}
+<div class="an-tabs"><a href="/ani?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🔴 CANLI</a><a href="/ani?sekme=onu" class="{{ 'on' if sekme == 'onu' }}">⏳ MAÇ ÖNCESİ</a></div>
+<div class="an-not">{% if sekme == 'canli' %}Bütün canlı maçlar ~30 sn'de bir. Bir seçenek son 2 dk'daki en yüksek oranına göre <b>%5+</b> düşerse ve aynı maçta ~1 dk içinde <b>3+</b> seçenek düşerse sinyal. Skor değişmemiş olmalı. Doğal düşüş sayılmaz: maç şu skorla bitse kazanacak seçenekler (Alt, öndeki takım, X, KG Yok…) gol olmadıkça zaten düşer. Canlıda şimdilik MS, Alt/Üst, KG, Tek/Çift, Handikaplı MS izleniyor.{% else %}Önümüzdeki 12 saatte başlayacak bütün maçlar sırayla (her maç ~10-15 dk'da bir), bütün pazarlar. Bir seçenek son 60 dk'daki en yüksek oranına göre <b>%5+</b> düşerse ve aynı taramada <b>3+</b> seçenek düşerse sinyal.{% endif %}
+Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>Tuttu %</b> ile <b>ima %</b> (oranın söylediği ihtimal) karşılaştırması iddaa'nın gerçekten bir şey bilip bilmediğini gösterir.
+{% if X.durum and X.durum.at %} · son tarama {{ X.durum.mac }} maç{% endif %}</div>
+
+{% if X.tablo %}
+<div class="an-h">📊 KÂR / ZARAR — {{ X.n }} sinyal · biten {{ X.biten }}</div>
+<div class="an-w"><table class="an-t"><tr><th></th><th>seçenek</th><th>tuttu</th><th>ima</th><th>ort oran</th><th>ROI</th></tr>
+{% for r in X.tablo %}{% if r.n %}<tr><td>{{ r.ad }}</td><td>{{ r.n }}</td><td>{{ r.tut }} (%{{ r.gercek }})</td><td class="mut">%{{ r.beklenen }}</td><td>{{ r.o }}</td><td class="{{ 'pos' if r.roi > 0 else 'neg' }}">{{ '%+d'|format(r.roi) }}%</td></tr>{% endif %}{% endfor %}
+</table></div>
+{% if X.pazar %}<div class="an-h">PAZARA GÖRE</div>
+<div class="an-w"><table class="an-t"><tr><th></th><th>seçenek</th><th>tuttu</th><th>ima</th><th>ort oran</th><th>ROI</th></tr>
+{% for r in X.pazar %}{% if r.n %}<tr><td>{{ r.ad }}</td><td>{{ r.n }}</td><td>{{ r.tut }} (%{{ r.gercek }})</td><td class="mut">%{{ r.beklenen }}</td><td>{{ r.o }}</td><td class="{{ 'pos' if r.roi > 0 else 'neg' }}">{{ '%+d'|format(r.roi) }}%</td></tr>{% endif %}{% endfor %}
+</table></div>{% endif %}
+{% endif %}
+
+<div class="an-h">⚡ SİNYALLER{% if X.L %} — son {{ X.L|length }}{% endif %}</div>
+{% for s in X.L or [] %}<div class="an-it {{ 'ac' if not s.son }}">
+<div class="t">{{ s.mac }}</div>
+<div class="m">{{ s.t }}{% if s.lig %} · {{ s.lig }}{% endif %}{% if s.dk is not none %} · {{ s.dk }}' {{ s.skor }}{% endif %} · <b>{{ s.n }} seçenek düştü</b> · {{ ('son ' ~ s.son) if s.son else '⏳ sürüyor' }}</div>
+<div class="an-d">{% for x in s.d %}<span class="{{ 'ok' if x.kaz == 1 else 'no' if x.kaz == 0 else '' }}">{{ x.pazar }}{% if x.sov %} {{ x.sov }}{% endif %} <b>{{ x.sec }}</b> {{ x.once }}→{{ x.oran }} (-%{{ '%.0f'|format(100 * (x.dus or 0)) }}){% if x.kaz == 1 %} ✓{% elif x.kaz == 0 %} ✗{% endif %}</span>{% endfor %}</div>
+{% if not s.son %}<a class="an-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç</a>{% endif %}
+</div>{% else %}<div class="an-it mut">Henüz sinyal yok.</div>{% endfor %}
+{% endblock %}
