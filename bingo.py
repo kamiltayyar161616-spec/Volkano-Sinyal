@@ -328,6 +328,9 @@ def db():
     except Exception:
         pass
     # 02.12 kullanıcı: 🎯 FİLTRE — veriden çıkan pencere (zaman 61–75. dk + keskin→Üst+0.5 80. dk öncesi), Pinnacle veya SBOBET
+    for yeni, kaynak in (("k4sinyal", "psinyal_t"), ("k4kupon", "pkupon_t")):      # 03.12 kullanıcı: 🎯 PİN≤4 KUPON (yarım Kelly)
+        c.execute(f"CREATE TABLE IF NOT EXISTS {yeni} AS SELECT * FROM {kaynak} WHERE 0")
+        c.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {yeni}_k ON {yeni} (xid, sec)")
     c.execute("CREATE TABLE IF NOT EXISTS _surum (ad TEXT PRIMARY KEY)")
     if not c.execute("SELECT 1 FROM _surum WHERE ad = 'filtre_v2'").fetchone():      # 02.12 kullanıcı: "filtreyi temizle" — yeni tanımla sıfırdan
         for tb in ("fsinyal", "fkupon"):
@@ -1801,8 +1804,48 @@ def filtre_tur(c):
     return n
 
 
+K4_KASA, K4_MIN, K4_ORAN = 5000.0, 100.0, 4.0
+K4_KOSUL = "(tur = 'keskin05' AND sinyal LIKE 'MS%' AND pin_oran <= 4.0 AND dk < 80)"
+
+
+def k4_bakiye(c):
+    R = c.execute("SELECT iddaa, tutar, sonuc FROM k4kupon").fetchall()
+    kar = sum((o - 1) * t if s_ == "tuttu" else -t if s_ == "yattı" else 0 for o, t, s_ in R)
+    acik = sum(t for o, t, s_ in R if not s_)
+    return K4_KASA + kar - acik
+
+
+def k4_tur(c):
+    """03.12 kullanıcı: Pinnacle Tüm maç keskin → Üst +0.5 kuponlarından SADECE düşen Pinnacle MS oranı ≤ 4 ve 80. dk öncesi olanlar.
+    Ayrı sanal kasa 5.000 ₺; tutar yarım Kelly (p = Üst +0.5'in Pinnacle adil ihtimali, iddaa oranıyla), en az 100 ₺."""
+    n = 0
+    sinir = (datetime.now(timezone.utc) - timedelta(seconds=600)).isoformat(timespec="seconds")
+    kk = [r[1] for r in c.execute("PRAGMA table_info(k4kupon)")]
+    ks_ = [r[1] for r in c.execute("PRAGMA table_info(k4sinyal)")]
+    pk = {r[1] for r in c.execute("PRAGMA table_info(pkupon_t)")}
+    ps = {r[1] for r in c.execute("PRAGMA table_info(psinyal_t)")}
+    for row in c.execute(f"SELECT * FROM pkupon_t WHERE at >= ? AND {K4_KOSUL}", (sinir,)).fetchall():
+        d = dict(zip([x[0] for x in c.execute("SELECT * FROM pkupon_t LIMIT 0").description], row))
+        if c.execute("SELECT 1 FROM k4kupon WHERE xid=? AND sec=?", (d["xid"], d["sec"])).fetchone():
+            continue
+        o = d["iddaa"]; ka = d.get("k_adil")
+        f = ((o / ka) - 1) / (o - 1) if ka and o and o > 1 else 0
+        bak = k4_bakiye(c)
+        tutar = max(K4_MIN, round(bak * max(f, 0) / 2 / 10) * 10)
+        if bak < tutar:
+            _last["k4_not"] = f"kasa yetersiz ({bak:.0f} ₺)"; continue
+        d["tutar"] = tutar
+        kol = [k for k in kk if k in pk]
+        c.execute(f"INSERT OR IGNORE INTO k4kupon ({', '.join(kol)}) VALUES ({', '.join('?' * len(kol))})", [d.get(k) for k in kol])
+        kol2 = [k for k in ks_ if k in ps]
+        c.execute(f"""INSERT OR IGNORE INTO k4sinyal ({', '.join(kol2)}) SELECT {', '.join(kol2)} FROM psinyal_t
+                      WHERE xid = ? AND sec = ? ORDER BY at DESC LIMIT 1""", (d["xid"], d["sinyal"]))
+        n += 1
+    return n
+
+
 def gec_page_data(gun=None, tab="gsinyal"):
-    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t", "ssinyal": "skupon", "ssinyal_t": "skupon_t", "karsinyal": "karkupon", "fsinyal": "fkupon"}.get(tab)
+    ktab = {"psinyal": "pkupon", "psinyal_t": "pkupon_t", "ssinyal": "skupon", "ssinyal_t": "skupon_t", "karsinyal": "karkupon", "fsinyal": "fkupon", "k4sinyal": "k4kupon"}.get(tab)
     out = {"last": dict(_last), "ozet": [], "L": [], "gunler": [], "gun": gun, "pin": PW.rapor() if ktab else None,
            "sbo": PW.rapor("SBOBET") if tab.startswith("ssinyal") else None, "ng": SB.rapor() if tab.startswith("ssinyal") else None}
     if not os.path.exists(DB):
@@ -1860,19 +1903,20 @@ def gec_page_data(gun=None, tab="gsinyal"):
             Bt = [k for k in B if k["tur"] == tr_]; At = [k for k in A if k["tur"] == tr_]
             kt = sum(net(k) for k in Bt)
             TURS[tr_] = {"n": len(Bt) + len(At), "biten": len(Bt), "tutan": sum(k["sonuc"] == "tuttu" for k in Bt), "acik": len(At),
-                         "kar": kt, "roi": 100 * kt / (PK_TUTAR * len(Bt)) if Bt else None}
+                         "kar": kt, "roi": 100 * kt / sum(k["tutar"] for k in Bt) if Bt else None}
         bant = {}
         for k in B:
             b = _kova(100 * k["dusus"], (10, 15), ("%5–10", "%10–15", "%15+"))
-            z = bant.setdefault(b, [0, 0, 0.0]); z[0] += 1; z[1] += k["sonuc"] == "tuttu"; z[2] += net(k)
+            z = bant.setdefault(b, [0, 0, 0.0, 0.0]); z[0] += 1; z[1] += k["sonuc"] == "tuttu"; z[2] += net(k); z[3] += k["tutar"]
         for k in K:
             k["saat"] = datetime.fromisoformat(k["at"]).astimezone(TR).strftime("%d.%m %H:%M")
             k["net"] = net(k)
         kar = sum(net(k) for k in B)
-        out["kupon"] = {"kasa0": PK_KASA, "tutar": PK_TUTAR, "esik": PK_ESIK, "min": PK_MIN, "n": len(K), "biten": len(B),
-                        "tutan": sum(k["sonuc"] == "tuttu" for k in B), "acik": len(A), "kar": kar,
-                        "bakiye": PK_KASA + kar - PK_TUTAR * len(A), "roi": 100 * kar / (PK_TUTAR * len(B)) if B else None,
-                        "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / (PK_TUTAR * z[0])} for a, z in sorted(bant.items(), key=lambda kv: ("%5–10", "%10–15", "%15+").index(kv[0]))],
+        kasa0 = K4_KASA if ktab == "k4kupon" else PK_KASA          # 03.12: tutar kupon başına (Kelly sekmesinde değişken)
+        out["kupon"] = {"kasa0": kasa0, "tutar": PK_TUTAR, "esik": PK_ESIK, "min": PK_MIN, "n": len(K), "biten": len(B),
+                        "tutan": sum(k["sonuc"] == "tuttu" for k in B), "acik": len(A), "kar": kar, "kelly": ktab == "k4kupon",
+                        "bakiye": kasa0 + kar - sum(k["tutar"] for k in A), "roi": 100 * kar / sum(k["tutar"] for k in B) if B else None,
+                        "bant": [{"ad": a, "n": z[0], "w": z[1], "roi": 100 * z[2] / z[3]} for a, z in sorted(bant.items(), key=lambda kv: ("%5–10", "%10–15", "%15+").index(kv[0]))],
                         "tur": TURS,
                         "gercek": _gercek_ozet(c) if ktab == "pkupon" else None,
                         "L": K[:60]}
@@ -2091,6 +2135,13 @@ def tur():
             _last["karar_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
         try:
             _last["filtre_yeni"] = filtre_tur(c)
+            try:
+                _last["k4_yeni"] = k4_tur(c)
+                sonuclandir(c, X, now, "k4sinyal")
+                sonuclandir(c, X, now, "k4kupon")
+                _last["k4_hata"] = None
+            except Exception as e:
+                _last["k4_hata"] = f"{type(e).__name__}: {str(e)[:150]}"
             sonuclandir(c, X, now, "fsinyal")
             sonuclandir(c, X, now, "fkupon")
             _last["filtre_hata"] = None

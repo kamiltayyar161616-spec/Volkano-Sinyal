@@ -557,7 +557,7 @@ def iyms_av_page():
 @app.route("/pinn")
 def pinn_page():
     """01.12 kullanıcı: PİNN bölümü — Pinnacle keskin düşüşleri: '75' (75. dk+, eski Bingo 75+ Pinnacle verisiyle) ve 'tum' (maçın her dakikası)"""
-    T = {"75": "psinyal", "tum": "psinyal_t", "s75": "ssinyal", "stum": "ssinyal_t", "karar": "karsinyal", "filtre": "fsinyal"}   # 01.12: SBOBET + Karar sekmeleri
+    T = {"75": "psinyal", "tum": "psinyal_t", "s75": "ssinyal", "stum": "ssinyal_t", "karar": "karsinyal", "filtre": "fsinyal", "kelly": "k4sinyal"}   # 01.12: SBOBET + Karar sekmeleri
     pt = request.args.get("sekme") if request.args.get("sekme") in T else "75"
     return render_template("bingo_gec.html", d=bingo.gec_page_data(request.args.get("gun"), T[pt]),
                            sekme="pgec", pinn=pt, active_page="pinn")
