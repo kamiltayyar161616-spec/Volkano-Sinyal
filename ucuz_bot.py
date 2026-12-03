@@ -39,7 +39,7 @@ def db():
                  o_adil REAL, o_r REAL)""")
     c.execute("""CREATE TABLE IF NOT EXISTS iz (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
                  sinyal TEXT, cz REAL, oran REAL, adil REAL, r REAL, cizgiler TEXT, h INTEGER, a INTEGER)""")
-    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER", "ters_oran REAL", "lig TEXT"):
+    for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER", "ters_oran REAL", "lig TEXT", "idd_dus REAL"):
         try:
             c.execute(f"ALTER TABLE iz ADD COLUMN {k}")
         except sqlite3.OperationalError:
@@ -338,6 +338,10 @@ def tur(c):
             od = {str(x.get("n")).strip(): b.num(x.get("odd")) for x in m.get("o", [])}
             CZ[L] = (od.get("Üst"), od.get("Alt"))
         g = g1 + g2
+        for L, (u_, _a) in CZ.items():                  # 03.12 kullanıcı: iddaa Üst oranı geçmişi (son 2 dk, aynı skor) -> sinyalde düşüş yüzdesi
+            if u_:
+                h_ = [x for x in _IH.get((e["i"], L), []) if now - x[0] <= 120 and x[2] == g]
+                h_.append((now, u_, g)); _IH[(e["i"], L)] = h_
         mac = f"{e.get('hn')} - {e.get('an')}"
         lig = (PROG["canli"].get(mid) or {}).get("lig") or ""
         cizgiler = [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g]
@@ -361,9 +365,11 @@ def tur(c):
                 if nn == "Üst":
                     ust_bu.append((L, od, round(r, 2)))
                 try:
-                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi, ters_oran, lig) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    hx = [x[1] for x in _IH.get((e["i"], L), []) if now - x[0] <= 120] if nn == "Üst" else []
+                    idus = round(1 - od / max(hx), 4) if len(hx) >= 2 and max(hx) > 0 else None
+                    c.execute("INSERT INTO iz (key, t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, cizgiler, mid, kirmizi, ters_oran, lig, idd_dus) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (f"{e['i']}|{sinyal}|{g1}-{g2}", now, e["i"], mac, dk, g1, g2, sinyal, L, od, round(1 / p, 2), round(r, 3),
-                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi, to, lig))
+                               json.dumps({str(k): v[0] for k, v in CZ.items()}), mid, kirmizi, to, lig, idus))
                     yeni += 1
                     log(f"SİNYAL {mac} | {dk:.0f}' {g1}-{g2}{' 🟥' if kirmizi else ''} | {sinyal} iddaa {od} · adil {1 / p:.2f} · değer {r:.2f}")
                 except sqlite3.IntegrityError:
@@ -412,6 +418,7 @@ def sonuclandir(c):
 
 
 OZET = os.path.join(KOK, "data", "ucuz_ozet.json")
+_IH = {}            # (iid, çizgi) -> [(t, iddaa Üst oranı, toplam gol)] son 2 dk
 
 
 def tt_tara(iidler):
@@ -521,9 +528,59 @@ def ozet(c):
     out = {"kayit": KAY, "at": int(time.time()), "sinyal": n_s, "biten": n_b, "var": list(VAR), "band": list(BAND) + ["TOPLAM"], "tum": TUM,
            "tum_n": sum(len(g["s"]) for g in TUM),
            "ates": ates_ozet(TUM),
+           "kz": kz_tablo(c),
            "tablo": [[hc(T[(v, b)]) for b in BAND + ("TOPLAM",)] for v in VAR], "son": SON[-40:][::-1]}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
     return out
+
+
+KZ_BAHIS = (("+1 gol", 0.5), ("+2 gol", 1.5), ("+3 gol", 2.5), ("+4 gol", 3.5))
+KZ_DEGER = ((0, 0.20, "değer <0.20"), (0.20, 0.30, "0.20–0.30"), (0.30, 0.40, "0.30–0.40"), (0.40, 9, "0.40+"))
+KZ_DUS = ((-9, 0.05, "düşüş <%5"), (0.05, 0.10, "%5–10"), (0.10, 0.20, "%10–20"), (0.20, 9, "%20+"))
+
+
+def kz_tablo(c):
+    """03.12 kullanıcı: TÜM Üst sinyalleri — maç+skor başına ilk sinyal anından sonra +1/+2/+3/+4 gol bahsi (o anki iddaa Üst oranıyla)
+    kâr/zarar; değer bandına (iddaa / Pinnacle adil) ve iddaa oranının son 2 dk'daki düşüşüne göre ayrı."""
+    ILK = {}
+    for t, iid, g1, g2, dk, r, cj, h, a, idus in c.execute(
+            "SELECT t, iid, g1, g2, dk, r, cizgiler, h, a, idd_dus FROM iz WHERE sinyal LIKE 'Üst%' AND h IS NOT NULL ORDER BY t"):
+        k = (iid, g1, g2)
+        if k not in ILK:
+            ILK[k] = [t, g1 + g2, r, cj, h + a, idus]
+        else:                                           # aynı ilk dakika içindeki sinyallerin en ucuz değeri ve en büyük düşüşü
+            z = ILK[k]
+            if t - z[0] <= 60:
+                z[2] = min(z[2], r) if r is not None else z[2]
+                if idus is not None:
+                    z[5] = idus if z[5] is None else max(z[5], idus)
+    S = []
+    for (iid, g1, g2), (t, g, r, cj, top, idus) in ILK.items():
+        try:
+            Cz = {float(k_): v for k_, v in json.loads(cj or "{}").items() if v}
+        except Exception:
+            Cz = {}
+        S.append((g, r, idus, top - g, Cz))
+    dag = [sum(1 for x in S if x[3] == i) for i in range(4)] + [sum(1 for x in S if x[3] >= 4)]
+    kol = [("TOPLAM", lambda x: True)] + [(ad, (lambda a_, b_: lambda x: x[1] is not None and a_ <= x[1] < b_)(a, b)) for a, b, ad in KZ_DEGER] \
+          + [(ad, (lambda a_, b_: lambda x: x[2] is not None and a_ <= x[2] < b_)(a, b)) for a, b, ad in KZ_DUS] + [("düşüş ?", lambda x: x[2] is None)]
+    satir = []
+    for bad, ek in KZ_BAHIS:
+        hucre = []
+        for _, f in kol:
+            n = w = 0; net = 0.0; so = 0.0
+            for x in S:
+                if not f(x):
+                    continue
+                o = x[4].get(x[0] + ek)
+                if not o or o <= 1:
+                    continue
+                kaz = x[3] > ek
+                n += 1; w += kaz; net += (o - 1) if kaz else -1; so += o
+            hucre.append({"n": n, "tut": w, "roi": round(100 * net / n) if n else None, "o": round(so / n, 2) if n else None,
+                          "gerek": round(n / w, 2) if w else None})
+        satir.append({"ad": bad, "h": hucre})
+    return {"n": len(S), "dag": dag, "kol": [k for k, _ in kol], "satir": satir}
 
 
 def ates_ozet(TUM):

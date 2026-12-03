@@ -52,6 +52,8 @@
   .uc-cz{ margin-top:7px; display:flex; flex-wrap:wrap; gap:4px; }
   .uc-cz span{ background:var(--navy-deep); border-radius:6px; padding:3px 6px; font-size:10px; color:var(--chalk-dim); }
   .uc-h{ margin:16px 16px 8px; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:12px; letter-spacing:.06em; color:var(--chalk-dim); }
+  .kzw{ overflow-x:auto; margin:0 16px 6px; } .kzw .tt{ width:auto; min-width:100%; margin:0; } .kzw .tt td, .kzw .tt th{ padding:6px 6px; white-space:nowrap; }
+  .kz-not{ margin:0 16px 12px; font-size:10.5px; color:var(--chalk-faint); line-height:1.5; }
   .tt{ width:calc(100% - 32px); margin:0 16px 10px; border-collapse:collapse; font-size:10.5px; }
   .tt th{ color:var(--chalk-faint); font-weight:600; padding:5px 2px; text-align:center; font-size:9.5px; }
   .tt td{ padding:6px 2px; text-align:center; border-top:1px solid var(--navy-line); } .tt .l{ text-align:left; color:var(--chalk-dim); white-space:nowrap; }
@@ -105,6 +107,15 @@
 <div class="ates-r"><b>orta çizgi MS Üst {{ g.orta }} @{{ g.oran }}</b>
 {% if g.son %}<span class="ates-s {{ 'ok' if g.tut else 'no' }}">{{ '✓ tuttu' if g.tut else '✗ yattı' }} · {{ g.son }}</span>{% else %}<span class="ates-s bk">⏳ sürüyor</span><a class="uc-btn sm" href="{{ g.link }}" target="_blank" rel="noopener">▶ OYNA</a>{% endif %}</div>
 </div>{% endfor %}
+{% endif %}
+
+{% if d.ozet and d.ozet.kz and d.ozet.kz.n %}{% set K = d.ozet.kz %}
+<div class="uc-h">📊 KÂR / ZARAR — TÜM ÜST SİNYALLERİ · {{ K.n }} maç/skor (biten)</div>
+<div class="kz-not">Sinyal anından sonra gelen gol: 0 → {{ K.dag[0] }} · 1 → {{ K.dag[1] }} · 2 → {{ K.dag[2] }} · 3 → {{ K.dag[3] }} · 4+ → {{ K.dag[4] }}.
+Her hücre: ROI · tutan/oynanabilir (o anda iddaa'da o çizgi açıksa) · ort. iddaa oranı · <b>başa baş</b> = kâr için gereken ort. oran. Değer = iddaa ÷ Pinnacle adil (küçük = iddaa çok ucuz). Düşüş = iddaa Üst oranının son 2 dk'daki düşüşü (03.12'den itibaren kaydediliyor; öncesi "düşüş ?").</div>
+<div class="kzw"><table class="tt"><tr><th></th>{% for k in K.kol %}<th>{{ k }}</th>{% endfor %}</tr>
+{% for r in K.satir %}<tr><td class="l">{{ r.ad }}</td>{% for z in r.h %}<td class="{{ 'top' if loop.first }}">{% if z.n %}<span class="{{ 'pos' if z.roi > 0 else 'neg' }}">{{ '%+d'|format(z.roi) }}%</span><small>{{ z.tut }}/{{ z.n }} · @{{ z.o }}</small><small>başa baş {{ z.gerek or '–' }}</small>{% else %}<span class="muted">–</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
 {% endif %}
 
 {% if d.ozet and d.ozet.tablo %}
