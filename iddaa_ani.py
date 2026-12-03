@@ -1,8 +1,8 @@
 """⚡ iddaa ANİ (03.12.2026 kullanıcı): iddaa'nın kendi oranlarında AYNI ANDA 3+ seçeneğin birden düşmesi = "iddaa bir şey biliyor".
 SANAL — bahis yapmaz, sadece kaydeder ve sonuçlandırır. İki ayrı bölüm:
-  CANLI      : bütün canlı maçlar, bütün pazarlar, ~30 sn'de bir. Bir seçenek son 2 dk'daki en yüksek oranına göre ≥%5 düştüyse "düştü".
+  CANLI      : bütün canlı maçlar, bütün pazarlar, ~30 sn'de bir. Bir seçenek BİR ÖNCEKİ okumaya göre (~30 sn) ≥%5 düştüyse "düştü" (03.12: aynı anda).
                Skor değişmemiş olmalı. DOĞAL DÜŞÜŞ SAYILMAZ: maç şu skorla biterse kazanacak seçenekler (Alt, öndeki takım, X, KG Yok...)
-               gol olmadıkça zaten düşer -> dışarıda. Aynı maçta 60 sn içinde ≥3 seçenek düştüyse SİNYAL (maç başına 10 dk'da bir).
+               gol olmadıkça zaten düşer -> dışarıda. Aynı okumada ≥3 seçenek birlikte düştüyse SİNYAL (maç başına 10 dk'da bir).
   MAÇ ÖNCESİ : önümüzdeki 12 saatte başlayacak maçlar sırayla taranır (her maç ~10-15 dk'da bir). Bir seçenek son 60 dk'daki en yüksek
                oranına göre ≥%5 düştüyse "düştü"; aynı taramada ≥3 seçenek düştüyse SİNYAL (maç başına 60 dk'da bir).
 Sonuç: iddaa_skor (maç sonu + ilk yarı). Her düşen seçenek ayrı sonuçlanır; düştükten sonraki iddaa oranıyla 1 birim ROI.
@@ -207,12 +207,9 @@ def canli_tur(c):
                 continue
             if sonuc_hesap("canli", st, sov, n, None, None, g1, g2):          # şu skorla bitse kazanır -> doğal düşer, sayılmaz
                 continue
-            tp = max(x[1] for x in h_)
-            if (tp - v) / tp < ESIK:
-                continue
-            t_hi = max(x[0] for x in h_[:-1] if (x[1] - v) / x[1] >= ESIK)      # oranın hâlâ ≥%5 yüksek olduğu son an
-            if now - t_hi <= C_ESZ + C_TUR:                                       # düşüş son ~1 dk içinde oldu -> eşzamanlı say
-                D[k] = (tp, v)
+            onc = h_[-2][1]                                       # 03.12 kullanıcı: AYNI ANDA — düşüş bu turda (bir önceki okumaya göre) olmalı
+            if (onc - v) / onc >= ESIK:
+                D[k] = (onc, v)
         for k in [k for k in H if k not in O]:
             del H[k]
         if len(D) >= EN_AZ and now - _CS.get(e["i"], 0) > C_SOGUK:
@@ -250,9 +247,9 @@ def onu_tur(c):
         for k, v in O.items():
             h_ = [x for x in H.get(k, []) if t - x[0] <= O_PENCERE]
             if h_:
-                tp = max(x[1] for x in h_)
-                if (tp - v) / tp >= ESIK and h_[-1][1] > v:            # bu taramada düştü (bir önceki taramaya göre de aşağıda)
-                    D[k] = (tp, v)
+                onc = h_[-1][1]                                        # 03.12 kullanıcı: AYNI ANDA — bir önceki taramaya göre bu taramada ≥%5 düştü
+                if (onc - v) / onc >= ESIK:
+                    D[k] = (onc, v)
             h_.append((t, v)); H[k] = h_
         if len(D) >= EN_AZ and t - _OS.get(e["i"], 0) > O_SOGUK:
             _OS[e["i"]] = t
