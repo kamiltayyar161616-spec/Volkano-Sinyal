@@ -652,7 +652,7 @@ def ani_page():
     saat = int(saat) if saat.isdigit() and int(saat) in (1, 2, 3, 6, 12) else 0
     X = (d.get(sekme) or {}) if d else {}
     biten = request.args.get("biten") == "1"                 # 04.12: biten maçlar varsayılan listeden düşer; ✓ Bitenler ile görülür
-    L = [x for x in (X.get("L") or []) if bool(x.get("son")) == biten]
+    L = [x for x in (X.get("L") or []) if bool(x.get("son") or x.get("sonucsuz")) == biten]
     if sekme == "onu" and saat:
         now = time.time()
         L = sorted([x for x in L if x.get("bas_ts") and 0 < x["bas_ts"] - now <= saat * 3600], key=lambda x: x["bas_ts"])

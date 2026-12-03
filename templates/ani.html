@@ -100,15 +100,15 @@ Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>T
 <div class="sk-or"><span class="o">{{ x.once }} → <b>{{ x.oran }}</b></span><span class="d {{ 'b' if (x.dus or 0) >= 0.10 }}">-%{{ '%.0f'|format(100 * (x.dus or 0)) }}</span>{% if x.kaz == 1 %}<span class="s ok">✓ tuttu</span>{% elif x.kaz == 0 %}<span class="s no">✗ yattı</span>{% endif %}</div>
 </div>{% endmacro %}
 {% for s in LL or [] %}{% set tut = s.d|selectattr('kaz', 'equalto', 1)|list|length %}{% set yat = s.d|selectattr('kaz', 'equalto', 0)|list|length %}
-<div class="sk {{ 'ac' if not s.son }}">
+<div class="sk {{ 'ac' if not s.son and not s.sonucsuz }}">
 <div class="sk-h">
-<div class="sk-ust"><div class="sk-mac">{{ s.mac }}</div><span class="sk-dur {{ 'bt' if s.son else 'bk' }}">{{ ('Son ' ~ s.son) if s.son else '⏳ sürüyor' }}</span></div>
+<div class="sk-ust"><div class="sk-mac">{{ s.mac }}</div><span class="sk-dur {{ 'bt' if s.son or s.sonucsuz else 'bk' }}">{{ ('Son ' ~ s.son) if s.son else ('bitti · sonuç bulunamadı' if s.sonucsuz else '⏳ sürüyor') }}</span></div>
 {% if s.lig %}<div class="sk-lig">{{ s.lig }}</div>{% endif %}
-<div class="sk-meta"><span>🕒 {{ s.t }}</span>{% if s.dk is not none %}<span>⚽ {{ s.dk }}' · {{ s.skor }}</span>{% endif %}{% if s.kalan %}<span class="kl">⏱ sinyalde maça <b>{{ s.kalan }}</b> vardı{% if s.bas %} · {{ s.bas }}{% endif %}</span>{% endif %}{% if s.simdi and not s.son %}<span class="kl">▶ {{ s.simdi }}</span>{% endif %}<span>📉 <b>{{ s.n }}</b> seçenek</span></div>
+<div class="sk-meta"><span>🕒 {{ s.t }}</span>{% if s.dk is not none %}<span>⚽ {{ s.dk }}' · {{ s.skor }}</span>{% endif %}{% if s.kalan %}<span class="kl">⏱ sinyalde maça <b>{{ s.kalan }}</b> vardı{% if s.bas %} · {{ s.bas }}{% endif %}</span>{% endif %}{% if s.simdi and not s.son and not s.sonucsuz %}<span class="kl">▶ {{ s.simdi }}</span>{% endif %}<span>📉 <b>{{ s.n }}</b> seçenek</span></div>
 </div>
 {% if tut or yat %}<div class="sk-ozet"><span>Sonuç:</span><span class="ok">✓ {{ tut }} tuttu</span><span class="no">✗ {{ yat }} yattı</span>{% if s.d|length - tut - yat %}<span>· {{ s.d|length - tut - yat }} hesaplanamadı</span>{% endif %}</div>{% endif %}
 {% for x in s.d[:6] %}{{ satir(x) }}{% endfor %}
 {% if s.d|length > 6 %}<details><summary>+ {{ s.d|length - 6 }} seçenek daha</summary>{% for x in s.d[6:] %}{{ satir(x) }}{% endfor %}</details>{% endif %}
-{% if not s.son %}<div class="sk-ft"><span class="m">en büyük düşüş üstte</span><a class="sk-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç ↗</a></div>{% endif %}
+{% if not s.son and not s.sonucsuz %}<div class="sk-ft"><span class="m">en büyük düşüş üstte</span><a class="sk-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç ↗</a></div>{% endif %}
 </div>{% else %}<div class="an-it mut">{{ 'Bu süre içinde başlayacak maçta sinyal yok.' if saat else ('Henüz biten sinyal yok.' if biten else 'Şu an süren sinyal yok.') }}</div>{% endfor %}
 {% endblock %}

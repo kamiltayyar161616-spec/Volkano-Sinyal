@@ -488,7 +488,11 @@ def ozet(c):
             kal = None
             if bas and tur == "onu":
                 z = max(0, bas - t); kal = (f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk {z % 60} sn"
+            # 04.12: sonucu hiç bulunamayan ama çoktan bitmiş olması gereken sinyal -> "sonuç yok" (süren listesinden düşer)
+            bitis = (bas + 3 * 3600) if bas else (t + max(0, 120 - (dk or 0)) * 60 + 3600 if tur == "canli" else None)
+            gecti = h is None and bitis is not None and time.time() > bitis
             L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "dk": None if dk is None else int(dk), "kalan": kal,
+                      "sonucsuz": gecti,
                       "bas": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M") if bas else None, "bas_ts": bas,
                       "skor": None if g1 is None else f"{g1}-{g2}", "n": n, "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
                       "link": f"https://www.iddaa.com/program/futbol/mac-detay/2/{iid}/tum-oranlar",
