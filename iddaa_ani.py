@@ -140,7 +140,7 @@ def pazar_cfg(st):
             H = {"origin": "https://www.iddaa.com", "referer": "https://www.iddaa.com/", "platform": "web"}
             d = SI.get("https://sportsbookv2.iddaa.com/sportsbook/get_market_config", headers=H, timeout=20).json()
             M = (d.get("data", d) or {}).get("m") or {}
-            v = {k: x.get("n") for k, x in M.items() if isinstance(x, dict) and x.get("n")}
+            v = {k: x.get("n").replace(" {0}", "").replace("{0}", "").strip() for k, x in M.items() if isinstance(x, dict) and x.get("n")}
             if v:
                 _MK["v"], _MK["t"] = v, time.time()
         except Exception:
