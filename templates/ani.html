@@ -32,6 +32,35 @@
   .an-t{ width:100%; border-collapse:collapse; font-size:11px; } .an-t th{ color:var(--chalk-faint); font-weight:600; padding:5px 4px; font-size:9.5px; text-align:right; } .an-t th:first-child{ text-align:left; }
   .an-t td{ padding:6px 4px; border-top:1px solid var(--navy-line); text-align:right; white-space:nowrap; } .an-t td:first-child{ text-align:left; color:var(--chalk-dim); }
   .pos{ color:var(--turf-bright); font-weight:700; } .neg{ color:var(--clay); font-weight:700; } .mut{ color:var(--chalk-faint); }
+  .sk{ margin:0 16px 12px; border-radius:14px; background:linear-gradient(165deg,var(--navy-soft),var(--navy)); border:1px solid var(--navy-line); overflow:hidden; }
+  .sk.ac{ border-color:rgba(240,180,41,.55); box-shadow:0 0 0 1px rgba(240,180,41,.12) inset; }
+  .sk-h{ padding:12px 14px 10px; border-bottom:1px solid var(--navy-line); }
+  .sk-ust{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .sk-mac{ font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:15px; line-height:1.25; min-width:0; overflow-wrap:anywhere; }
+  .sk-dur{ flex:none; font-size:11px; font-weight:800; padding:3px 9px; border-radius:20px; white-space:nowrap; }
+  .sk-dur.bk{ color:#f0b429; background:rgba(240,180,41,.14); } .sk-dur.bt{ color:var(--chalk-dim); background:var(--navy-deep); }
+  .sk-lig{ margin-top:3px; font-size:11px; color:var(--amber,#f0b429); overflow-wrap:anywhere; }
+  .sk-meta{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .sk-meta span{ font-size:10.5px; padding:3px 8px; border-radius:6px; background:var(--navy-deep); color:var(--chalk-dim); white-space:nowrap; }
+  .sk-meta .kl{ color:#ffb347; background:rgba(255,140,26,.12); } .sk-meta b{ color:#fff; }
+  .sk-ozet{ display:flex; gap:10px; font-size:11px; color:var(--chalk-faint); padding:7px 14px; background:rgba(0,0,0,.12); }
+  .sk-ozet b{ color:#fff; } .sk-ozet .ok{ color:var(--turf-bright); } .sk-ozet .no{ color:var(--clay); }
+  .sk-r{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:center; padding:8px 14px; border-top:1px solid rgba(255,255,255,.04); }
+  .sk-r:first-of-type{ border-top:none; }
+  .sk-pz{ font-size:10px; color:var(--chalk-faint); line-height:1.3; overflow-wrap:anywhere; }
+  .sk-sc{ font-size:13px; font-weight:700; color:#fff; line-height:1.3; overflow-wrap:anywhere; }
+  .sk-sc i{ font-style:normal; color:var(--chalk-dim); font-weight:600; margin-right:4px; }
+  .sk-or{ text-align:right; white-space:nowrap; }
+  .sk-or .o{ font-size:12px; color:var(--chalk-dim); } .sk-or .o b{ color:#fff; font-size:13.5px; }
+  .sk-or .d{ display:inline-block; margin-left:6px; font-size:10.5px; font-weight:800; padding:2px 6px; border-radius:6px; color:#ff8a65; background:rgba(255,90,79,.12); }
+  .sk-or .d.b{ color:#fff; background:rgba(255,90,79,.35); }
+  .sk-or .s{ display:block; margin-top:2px; font-size:10.5px; font-weight:800; } .sk-or .s.ok{ color:var(--turf-bright); } .sk-or .s.no{ color:var(--clay); }
+  .sk-r.w{ background:rgba(60,207,122,.06); } .sk-r.l{ opacity:.75; }
+  .sk-ft{ display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px 12px; border-top:1px solid var(--navy-line); }
+  .sk-ft .m{ font-size:10.5px; color:var(--chalk-faint); }
+  .sk-btn{ display:inline-block; padding:7px 14px; border-radius:8px; background:var(--amber,#f0b429); color:#111 !important; font-weight:800; font-size:12px; text-decoration:none; white-space:nowrap; }
+  .sk details summary{ list-style:none; cursor:pointer; padding:8px 14px; font-size:11px; font-weight:700; color:var(--amber,#f0b429); border-top:1px solid rgba(255,255,255,.04); }
+  .sk details summary::-webkit-details-marker{ display:none; }
   .an-it{ margin:0 16px 8px; padding:10px 12px; border-radius:10px; background:var(--navy-soft); border:1px solid var(--navy-line); }
   .an-it.ac{ border-left:3px solid var(--amber); }
   .an-it .t{ font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:13px; } .an-it .m{ color:var(--chalk-faint); font-size:10.5px; margin-top:3px; }
@@ -60,11 +89,20 @@ Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>T
 {% endif %}
 
 <div class="an-h">⚡ SİNYALLER{% if X.L %} — son {{ X.L|length }}{% endif %}</div>
-{% for s in X.L or [] %}<div class="an-it {{ 'ac' if not s.son }}">
-<div class="t">{{ s.mac }}</div>
-{% if s.kalan %}<div class="kal">⏱ sinyal anında maça <b>{{ s.kalan }}</b> vardı · başlama {{ s.bas }}</div>{% endif %}
-<div class="m">{{ s.t }}{% if s.lig %} · {{ s.lig }}{% endif %}{% if s.dk is not none %} · {{ s.dk }}' {{ s.skor }}{% endif %} · <b>{{ s.n }} seçenek düştü</b> · {{ ('son ' ~ s.son) if s.son else '⏳ sürüyor' }}</div>
-<div class="an-d">{% for x in s.d %}<span class="{{ 'ok' if x.kaz == 1 else 'no' if x.kaz == 0 else '' }}">{{ x.pazar }}{% if x.sov %} {{ x.sov }}{% endif %} <b>{{ x.sec }}</b> {{ x.once }}→{{ x.oran }} (-%{{ '%.0f'|format(100 * (x.dus or 0)) }}){% if x.kaz == 1 %} ✓{% elif x.kaz == 0 %} ✗{% endif %}</span>{% endfor %}</div>
-{% if not s.son %}<a class="an-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç</a>{% endif %}
+{% macro satir(x) %}<div class="sk-r {{ 'w' if x.kaz == 1 else 'l' if x.kaz == 0 }}">
+<div><div class="sk-pz">{{ x.pazar }}</div><div class="sk-sc">{% if x.sov %}<i>{{ x.sov }}</i>{% endif %}{{ x.sec }}</div></div>
+<div class="sk-or"><span class="o">{{ x.once }} → <b>{{ x.oran }}</b></span><span class="d {{ 'b' if (x.dus or 0) >= 0.10 }}">-%{{ '%.0f'|format(100 * (x.dus or 0)) }}</span>{% if x.kaz == 1 %}<span class="s ok">✓ tuttu</span>{% elif x.kaz == 0 %}<span class="s no">✗ yattı</span>{% endif %}</div>
+</div>{% endmacro %}
+{% for s in X.L or [] %}{% set tut = s.d|selectattr('kaz', 'equalto', 1)|list|length %}{% set yat = s.d|selectattr('kaz', 'equalto', 0)|list|length %}
+<div class="sk {{ 'ac' if not s.son }}">
+<div class="sk-h">
+<div class="sk-ust"><div class="sk-mac">{{ s.mac }}</div><span class="sk-dur {{ 'bt' if s.son else 'bk' }}">{{ ('Son ' ~ s.son) if s.son else '⏳ sürüyor' }}</span></div>
+{% if s.lig %}<div class="sk-lig">{{ s.lig }}</div>{% endif %}
+<div class="sk-meta"><span>🕒 {{ s.t }}</span>{% if s.dk is not none %}<span>⚽ {{ s.dk }}' · {{ s.skor }}</span>{% endif %}{% if s.kalan %}<span class="kl">⏱ maça <b>{{ s.kalan }}</b> vardı{% if s.bas %} · {{ s.bas }}{% endif %}</span>{% endif %}<span>📉 <b>{{ s.n }}</b> seçenek</span></div>
+</div>
+{% if tut or yat %}<div class="sk-ozet"><span>Sonuç:</span><span class="ok">✓ {{ tut }} tuttu</span><span class="no">✗ {{ yat }} yattı</span>{% if s.d|length - tut - yat %}<span>· {{ s.d|length - tut - yat }} hesaplanamadı</span>{% endif %}</div>{% endif %}
+{% for x in s.d[:6] %}{{ satir(x) }}{% endfor %}
+{% if s.d|length > 6 %}<details><summary>+ {{ s.d|length - 6 }} seçenek daha</summary>{% for x in s.d[6:] %}{{ satir(x) }}{% endfor %}</details>{% endif %}
+{% if not s.son %}<div class="sk-ft"><span class="m">en büyük düşüş üstte</span><a class="sk-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç ↗</a></div>{% endif %}
 </div>{% else %}<div class="an-it mut">Henüz sinyal yok.</div>{% endfor %}
 {% endblock %}
