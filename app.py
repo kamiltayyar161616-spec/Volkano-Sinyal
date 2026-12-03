@@ -648,7 +648,20 @@ def ani_page():
         d = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "iddaa_ani.json")))
     except Exception:
         d = {}
-    return render_template("ani.html", d=d, sekme=sekme, active_page="ani")
+    saat = request.args.get("saat", "")                     # 04.12: maç öncesi — başlamasına kalan süre filtresi
+    saat = int(saat) if saat.isdigit() and int(saat) in (1, 2, 3, 6, 12) else 0
+    X = (d.get(sekme) or {}) if d else {}
+    L = X.get("L") or []
+    if sekme == "onu" and saat:
+        now = time.time()
+        L = sorted([x for x in L if x.get("bas_ts") and 0 < x["bas_ts"] - now <= saat * 3600], key=lambda x: x["bas_ts"])
+    else:
+        L = L[:60]
+    for x in L:
+        if x.get("bas_ts"):
+            z = int(x["bas_ts"] - time.time())
+            x["simdi"] = "başladı" if z <= 0 else ((f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk sonra")
+    return render_template("ani.html", d=d, sekme=sekme, active_page="ani", saat=saat, LL=L)
 
 
 @app.route("/joe")

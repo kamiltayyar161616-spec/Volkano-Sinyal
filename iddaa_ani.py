@@ -483,13 +483,13 @@ def ozet(c):
                 PZ.setdefault(x["pazar"], []).append((x["oran"], x["kaz"]))
         pazar = sorted(((k, _kz(v)) for k, v in PZ.items()), key=lambda z: -z[1].get("n", 0))
         L = []
-        for s in S[:60]:
+        for s in S[:250]:
             sid, iid, mac, lig, t, dk, g1, g2, n, h, a, ih, ia, bas = s
             kal = None
             if bas and tur == "onu":
                 z = max(0, bas - t); kal = (f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk {z % 60} sn"
             L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "dk": None if dk is None else int(dk), "kalan": kal,
-                      "bas": datetime.fromtimestamp(bas, TR).strftime("%H:%M") if bas else None,
+                      "bas": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M") if bas else None, "bas_ts": bas,
                       "skor": None if g1 is None else f"{g1}-{g2}", "n": n, "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
                       "link": f"https://www.iddaa.com/program/futbol/mac-detay/2/{iid}/tum-oranlar",
                       "d": sorted(Dm.get(sid, []), key=lambda x: -(x["dus"] or 0))})
