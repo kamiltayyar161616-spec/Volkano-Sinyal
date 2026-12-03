@@ -155,6 +155,19 @@ def _events():
     return b.s.get(b.EVENTS, timeout=20).json().get("data", {}).get("events", [])
 
 
+NORMAL = "https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0"     # 03.12: maç öncesi TAM bülten (mac_onu.py ile aynı)
+
+
+def _events_onu():
+    try:
+        E = SI.get(NORMAL, timeout=25).json().get("data", {}).get("events", [])
+        if E:
+            return E
+    except Exception:
+        pass
+    return _events()
+
+
 def _bas(e):
     d = e.get("d") or 0
     return d / 1000 if d > 1e12 else d
@@ -230,7 +243,7 @@ _OS = {}
 def onu_tur(c):
     """bir tam geçiş: önümüzdeki O_SAAT saatte başlayacak bütün maçlar (sıra ile)"""
     now = time.time()
-    E = [e for e in _events() if now + 120 < _bas(e) < now + O_SAAT * 3600]
+    E = [e for e in _events_onu() if now + 120 < _bas(e) < now + O_SAAT * 3600]
     n_mac = n_sin = 0
     for e in sorted(E, key=_bas):
         try:
