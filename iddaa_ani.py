@@ -133,23 +133,19 @@ def _mk_yuru(o, out, ust=None):
             _mk_yuru(v, out)
 
 
-PAZ_KAPALI = True    # 03.12: get_market_config yapısı yanlış eşleşti (birden çok spor) — doğru okunana kadar ad yok, kod gösterilir
-
-
 def pazar_cfg(st):
-    if PAZ_KAPALI:
-        return None
+    """iddaa get_market_config: data.m = {"<t>_<st>": {"n": ad, ...}} (03.12 çıktısı; t=2 maç öncesi futbol pazarları)"""
     if not _MK["v"] or time.time() - _MK["t"] > 12 * 3600:
         try:
             H = {"origin": "https://www.iddaa.com", "referer": "https://www.iddaa.com/", "platform": "web"}
             d = SI.get("https://sportsbookv2.iddaa.com/sportsbook/get_market_config", headers=H, timeout=20).json()
-            v = {}
-            _mk_yuru(d.get("data", d) if isinstance(d, dict) else d, v)
+            M = (d.get("data", d) or {}).get("m") or {}
+            v = {k: x.get("n") for k, x in M.items() if isinstance(x, dict) and x.get("n")}
             if v:
                 _MK["v"], _MK["t"] = v, time.time()
         except Exception:
             pass
-    return _MK["v"].get(str(st))
+    return _MK["v"].get(f"2_{st}") or _MK["v"].get(f"1_{st}")
 
 
 def pazar_ad(tur, st):
