@@ -109,7 +109,7 @@ CANLI = {
     "14": ("Alt/Üst", ONU["101"][1]),
     "131": ("KG", ONU["89"][1]),
     "136": ("Tek/Çift", ONU["91"][1]),
-    "12": ("Handikaplı MS", ONU["100"][1]),
+    # "12" Handikaplı MS çıkarıldı (03.12 kullanıcı): handikabın hangi takıma verildiği doğrulanmadı
 }
 
 
