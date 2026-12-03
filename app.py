@@ -609,6 +609,36 @@ def ucuz_page():
     return render_template("ucuz.html", d=d, active_page="ucuz")
 
 
+@app.route("/pin_al", methods=["POST"])
+def pin_al():
+    """03.12 Pinnacle tam oranlar: telefondaki pin_topla.py gönderir (jeton data/pin_token). Son anlık görüntü data/pin_full/<tur>.json"""
+    import json as _j, gzip as _gz, hmac as _hm
+    kok = os.path.dirname(os.path.abspath(__file__))
+    try:
+        jeton = open(os.path.join(kok, "data", "pin_token")).read().strip()
+    except Exception:
+        return "jeton yok", 503
+    if not jeton or not _hm.compare_digest(request.headers.get("X-Token", ""), jeton):
+        return "yetkisiz", 401
+    tur = request.args.get("tur")
+    if tur not in ("onu", "canli"):
+        return "tur?", 400
+    b = request.get_data()
+    try:
+        if request.headers.get("Content-Encoding") == "gzip":
+            b = _gz.decompress(b)
+        v = _j.loads(b)
+    except Exception:
+        return "bozuk", 400
+    v["alindi"] = time.time()
+    d = os.path.join(kok, "data", "pin_full"); os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, f"{tur}.json")
+    with open(f + ".tmp", "w") as h:
+        _j.dump(v, h)
+    os.replace(f + ".tmp", f)
+    return "ok", 200
+
+
 @app.route("/ani")
 def ani_page():
     """03.12 iddaa ANİ: aynı anda 3+ seçenek düşüşü (data/iddaa_ani.json, iddaa_ani.py yazar)"""
