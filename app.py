@@ -669,6 +669,36 @@ def ani_page():
     return render_template("ani.html", d=d, sekme=sekme, active_page="ani", saat=saat, LL=L, sira=sira, biten=biten)
 
 
+@app.route("/pin-ani")
+def pin_ani_page():
+    """04.12 PİN ANİ: Pinnacle tam oranlarında aynı anda 3+ farklı seçenek düşüşü (data/pin_ani.json, pin_ani.py yazar)"""
+    import json as _j
+    sekme = request.args.get("sekme") if request.args.get("sekme") in ("canli", "onu") else "canli"
+    try:
+        d = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pin_ani.json")))
+    except Exception:
+        d = {}
+    saat = request.args.get("saat", "")
+    saat = int(saat) if saat.isdigit() and int(saat) in (1, 2, 3, 6, 12) else 0
+    X = (d.get(sekme) or {}) if d else {}
+    biten = request.args.get("biten") == "1"
+    L = [x for x in (X.get("L") or []) if bool(x.get("son") or x.get("sonucsuz")) == biten]
+    if sekme == "onu" and saat:
+        now = time.time()
+        L = sorted([x for x in L if x.get("bas_ts") and 0 < x["bas_ts"] - now <= saat * 3600], key=lambda x: x["bas_ts"])
+    else:
+        L = L[:60]
+    sira = request.args.get("sira") if request.args.get("sira") in ("dus", "dus_az") else ""
+    if sira:
+        mx = lambda x: max([y.get("dus") or 0 for y in x.get("d") or []] or [0])
+        L = sorted(L, key=mx, reverse=(sira == "dus"))
+    for x in L:
+        if x.get("bas_ts"):
+            z = int(x["bas_ts"] - time.time())
+            x["simdi"] = "başladı" if z <= 0 else ((f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk sonra")
+    return render_template("pin_ani.html", d=d, sekme=sekme, active_page="pinani", saat=saat, LL=L, sira=sira, biten=biten, now_ts=time.time())
+
+
 @app.route("/joe")
 def joe_page():
     return render_template("joe.html", d=joe.get_page_data(), active_page="joe")

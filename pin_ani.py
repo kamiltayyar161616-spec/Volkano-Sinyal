@@ -1,0 +1,390 @@
+"""📌 PİN ANİ (04.12.2026 kullanıcı): Pinnacle'ın tam oranlarında AYNI ANDA 3+ seçeneğin birden düşmesi (iddaa ANİ'nin Pinnacle'ı).
+Veri: PC'deki pin_topla.py -> /pin_al -> data/pin_full/{canli,onu}.json (canlı ~20 sn, maç öncesi ~2 dk'da bir tam bülten).
+SANAL — bahis yok, sadece kayıt + sonuç.
+  CANLI      : bir seçenek BİR ÖNCEKİ okumaya göre ≥%5 düştüyse "düştü". Skor/kırmızı kart değişmiş maç o turda sayılmaz (gol = doğal fiyat).
+               Doğal düşüş sayılmaz: maç şu skorla biterse kazanacak (ya da iade olacak) seçenekler dışarıda.
+  MAÇ ÖNCESİ : önümüzdeki 24 saat, bir önceki bültene göre ≥%5 düşüş.
+  Aynı pazarın alternatif çizgileri TEK seçenek sayılır (2.5/2.75/3 Üst birlikte düşerse 1): grup = (devre, pazar, taraf, seçim);
+  grupta en çok düşen çizgi kaydedilir. Aynı okumada ≥3 FARKLI grup düştüyse SİNYAL (maç başına canlı 10 dk, maç öncesi 60 dk'da bir).
+Sonuç: Goaloo (bitmiş, iki takım adı eşleşmeli) -> yoksa kendi canlı takibimiz. Asya çeyrek çizgileri yarım kazanç/kayıpla hesaplanır.
+  python3 pin_ani.py calis | rapor"""
+import json, os, sqlite3, sys, time, traceback
+from datetime import datetime, timedelta, timezone
+
+KOK = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, KOK)
+DB = os.path.join(KOK, "data", "pin_ani.db")
+OZET = os.path.join(KOK, "data", "pin_ani.json")
+KAYNAK = os.path.join(KOK, "data", "pin_full")
+TR = timezone(timedelta(hours=3))
+ESIK, EN_AZ = 0.05, 3
+SOGUK = {"canli": 600, "onu": 3600}
+ARALIK = {"canli": 90, "onu": 420}          # iki okuma arası en çok bu kadar sn ise "aynı an" sayılır (PC kapanıp açılırsa sayılmaz)
+O_SAAT = 24
+TIPLER = ("moneyline", "spread", "total", "team_total")
+_last = {"canli": {}, "onu": {}}
+
+
+def log(*a):
+    print(datetime.now(TR).strftime("%d.%m %H:%M:%S"), *a, flush=True)
+
+
+def db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    c = sqlite3.connect(DB, timeout=30)
+    c.execute("""CREATE TABLE IF NOT EXISTS sinyal (id INTEGER PRIMARY KEY AUTOINCREMENT, tur TEXT, mid INTEGER, pid INTEGER, mac TEXT, lig TEXT,
+                 t INTEGER, bas INTEGER, dk REAL, g1 INTEGER, g2 INTEGER, n INTEGER, h INTEGER, a INTEGER, ih INTEGER, ia INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS dusen (sid INTEGER, per INTEGER, tip TEXT, yan TEXT, sec TEXT, cizgi REAL, pazar TEXT, ad TEXT,
+                 once REAL, oran REAL, dus REAL, ret REAL, kaz INTEGER)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_pd ON dusen(sid)")
+    c.execute("""CREATE TABLE IF NOT EXISTS takip (pid INTEGER PRIMARY KEY, mac TEXT, bas INTEGER, g1 INTEGER, g2 INTEGER, ih INTEGER, ia INTEGER,
+                 son_t INTEGER, bitti INTEGER DEFAULT 0)""")
+    return c
+
+
+# ---------------------------------------------------------------- oranlar
+def dec(p):
+    try:
+        p = float(p)
+    except (TypeError, ValueError):
+        return None
+    if p >= 100:
+        return round(1 + p / 100, 3)
+    if p <= -100:
+        return round(1 + 100 / -p, 3)
+    return None
+
+
+def _ts(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def _skor(m):
+    """canlı matchup -> (g1, g2, kırmızı ev, kırmızı dep, ilk yarı ev, ilk yarı dep)"""
+    P = {p.get("alignment"): p for p in m.get("participants") or []}
+    def g(al, k):
+        try:
+            return int(((P.get(al) or {}).get("state") or {}).get(k) or 0)
+        except (TypeError, ValueError):
+            return 0
+    def iy(al):
+        for s in (P.get(al) or {}).get("stats") or []:
+            if s.get("period") == 1 and s.get("score") is not None:
+                try:
+                    return int(s["score"])
+                except (TypeError, ValueError):
+                    return None
+        return None
+    return g("home", "score"), g("away", "score"), g("home", "redCards"), g("away", "redCards"), iy("home"), iy("away")
+
+
+def _dk(m):
+    st = m.get("state") or {}
+    for k in ("minutes", "minute", "elapsed"):
+        try:
+            if st.get(k) is not None:
+                return float(st[k])
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def oku(tur):
+    """data/pin_full/<tur>.json -> (alindi, {mid: bilgi}, {anahtar: oran})  anahtar = (mid, devre, tip, yan, seçim, çizgi)"""
+    v = json.load(open(os.path.join(KAYNAK, f"{tur}.json")))
+    now = time.time()
+    M = {}
+    for m in v.get("matchups") or []:
+        if m.get("type") != "matchup" or (m.get("units") or "Regular") != "Regular" or m.get("special"):
+            continue
+        bas = _ts(m.get("startTime") or (m.get("parent") or {}).get("startTime"))
+        if tur == "canli":
+            if not m.get("isLive"):
+                continue
+        elif m.get("isLive") or not bas or not (now + 120 < bas < now + O_SAAT * 3600):
+            continue
+        P = {p.get("alignment"): p.get("name") for p in m.get("participants") or []}
+        if not P.get("home") or not P.get("away"):
+            continue
+        M[m["id"]] = {"mac": f"{P['home']} - {P['away']}", "lig": ((m.get("league") or {}).get("name") or ""), "bas": bas,
+                      "pid": m.get("parentId") or m["id"], "skor": _skor(m) if tur == "canli" else None, "dk": _dk(m) if tur == "canli" else None}
+    O = {}
+    for k in v.get("markets") or []:
+        mid = k.get("matchupId")
+        if mid not in M or k.get("status") != "open" or k.get("type") not in TIPLER or k.get("period") not in (0, 1):
+            continue
+        for p in k.get("prices") or []:
+            d = dec(p.get("price"))
+            des = p.get("designation")
+            if not d or d <= 1 or des not in ("home", "away", "draw", "over", "under"):
+                continue
+            L = p.get("points") if k["type"] != "moneyline" else None
+            if k["type"] != "moneyline" and L is None:
+                continue
+            O[(mid, k["period"], k["type"], k.get("side") or "", des, None if L is None else float(L))] = d
+    return v.get("alindi") or os.path.getmtime(os.path.join(KAYNAK, f"{tur}.json")), M, O
+
+
+# ---------------------------------------------------------------- adlar + sonuç
+SEC = {"home": "1", "away": "2", "draw": "X", "over": "Üst", "under": "Alt"}
+
+
+def pazar_ad(per, tip, yan):
+    iy = "İY " if per == 1 else ""
+    return iy + {"moneyline": "MS", "spread": "Handikap (Asya)", "total": "Alt/Üst",
+                 "team_total": ("Ev" if yan == "home" else "Dep") + " Alt/Üst"}.get(tip, tip)
+
+
+def sec_ad(tip, sec, L):
+    if tip == "moneyline":
+        return SEC.get(sec, sec)
+    if tip == "spread":
+        return f"{'Ev' if sec == 'home' else 'Dep'} {L:+g}"
+    return f"{L:g} {SEC.get(sec, sec)}"
+
+
+def getiri(per, tip, yan, sec, L, oran, h, a, ih, ia):
+    """1 birim yatırımın geri dönüşü: oran (kazandı), 1 (iade), yarım kazanç/kayıp (çeyrek çizgi), 0 (kaybetti). None = hesaplanamaz"""
+    if per == 1:
+        if ih is None or ia is None:
+            return None
+        x, y = ih, ia
+    else:
+        x, y = h, a
+    if x is None or y is None:
+        return None
+    if tip == "moneyline":
+        s = "home" if x > y else "away" if y > x else "draw"
+        return oran if sec == s else 0.0
+    if L is None:
+        return None
+    def m(l):
+        if tip == "spread":
+            o, k = (x, y) if sec == "home" else (y, x)
+            return o + l - k
+        g = x + y if tip == "total" else (x if yan == "home" else y)
+        return (g - l) if sec == "over" else (l - g)
+    def r(l):
+        z = m(l)
+        return oran if z > 1e-9 else 1.0 if abs(z) <= 1e-9 else 0.0
+    if abs((L * 4) % 2 - 1) < 1e-9:                     # .25 / .75 çeyrek çizgi: yarısı L-0.25, yarısı L+0.25
+        return round((r(L - 0.25) + r(L + 0.25)) / 2, 4)
+    return r(L)
+
+
+# ---------------------------------------------------------------- tespit
+_ON = {"canli": None, "onu": None}        # bir önceki okuma: (alindi, M, O)
+_SON = {}                                  # (tur, mid) -> son sinyal t
+
+
+def tara(c, tur):
+    yol = os.path.join(KAYNAK, f"{tur}.json")
+    if not os.path.exists(yol):
+        return 0, 0
+    on = _ON[tur]
+    if on and os.path.getmtime(yol) <= on[3]:
+        return None
+    mt = os.path.getmtime(yol)
+    al, M, O = oku(tur)
+    n_sin = 0
+    if tur == "canli":
+        _takip(c, M)
+    if on and 0 < al - on[0] <= ARALIK[tur]:
+        _, Mo, Oo, _ = on
+        G = {}                                                   # mid -> {grup: (anahtar, önce, şimdi, düşüş)}
+        for k, v in O.items():
+            o = Oo.get(k)
+            if not o or o <= v:
+                continue
+            d = (o - v) / o
+            if d < ESIK:
+                continue
+            mid, per, tip, yan, sec, L = k
+            if tur == "canli":
+                s, so = M[mid]["skor"], (Mo.get(mid) or {}).get("skor")
+                if not so or s[:4] != so[:4]:                    # gol / kırmızı kart oldu -> fiyat doğal değişti
+                    continue
+                r = getiri(per, tip, yan, sec, L, v, s[0], s[1], s[0], s[1])
+                if r is None or r >= 1:                          # şu skorla bitse kazanır/iade -> doğal düşüş
+                    continue
+            g = (per, tip, yan, sec)
+            x = G.setdefault(mid, {})
+            if g not in x or d > x[g][3]:
+                x[g] = (k, o, v, d)
+        t = time.time()
+        for mid, x in G.items():
+            if len(x) >= EN_AZ and t - _SON.get((tur, mid), 0) > SOGUK[tur]:
+                _SON[(tur, mid)] = t
+                _yaz(c, tur, mid, M[mid], x); n_sin += 1
+    _ON[tur] = (al, M, O, mt)
+    _last[tur] = {"at": int(time.time()), "mac": len(M), "secenek": len(O), "yeni": n_sin, "veri": int(al)}
+    return len(M), n_sin
+
+
+def _yaz(c, tur, mid, b, x):
+    s = b.get("skor") or (None, None)
+    cur = c.execute("INSERT INTO sinyal (tur, mid, pid, mac, lig, t, bas, dk, g1, g2, n) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (tur, mid, b["pid"], b["mac"], b["lig"], int(time.time()), int(b["bas"]) if b["bas"] else None, b.get("dk"), s[0], s[1], len(x)))
+    sid = cur.lastrowid
+    for (k, o, v, d) in x.values():
+        _, per, tip, yan, sec, L = k
+        c.execute("INSERT INTO dusen (sid, per, tip, yan, sec, cizgi, pazar, ad, once, oran, dus) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  (sid, per, tip, yan, sec, L, pazar_ad(per, tip, yan), sec_ad(tip, sec, L), o, v, round(d, 4)))
+    c.commit()
+    log(f"📌 {'CANLI' if tur == 'canli' else 'MAÇ ÖNCESİ'} {b['mac']}{' ' + str(s[0]) + '-' + str(s[1]) if tur == 'canli' else ''} · {len(x)} seçenek: "
+        + ", ".join(f"{pazar_ad(k[1], k[2], k[3])} {sec_ad(k[2], k[4], k[5])} {o:g}->{v:g}" for (k, o, v, d) in list(x.values())[:6]))
+
+
+def _takip(c, M):
+    """canlı skor takibi (Goaloo'da bulunamayan maçlar için yedek sonuç). ilk yarı: Pinnacle devre istatistiği"""
+    now = int(time.time())
+    gor = set()
+    for mid, b in M.items():
+        g1, g2, _, _, ih, ia = b["skor"]
+        gor.add(b["pid"])
+        c.execute("""INSERT INTO takip (pid, mac, bas, g1, g2, ih, ia, son_t, bitti) VALUES (?,?,?,?,?,?,?,?,0)
+                     ON CONFLICT(pid) DO UPDATE SET g1=excluded.g1, g2=excluded.g2, ih=COALESCE(excluded.ih, takip.ih),
+                     ia=COALESCE(excluded.ia, takip.ia), son_t=excluded.son_t, bitti=0""",
+                  (b["pid"], b["mac"], int(b["bas"]) if b["bas"] else None, g1, g2, ih, ia, now))
+    # canlı listeden düşen + başlamasının üstünden 100+ dk geçmiş = bitti (son görülen skor)
+    for pid, bas, son_t in c.execute("SELECT pid, bas, son_t FROM takip WHERE bitti=0").fetchall():
+        if pid not in gor and now - son_t > 300 and bas and son_t - bas > 100 * 60:
+            c.execute("UPDATE takip SET bitti=1 WHERE pid=?", (pid,))
+        elif pid not in gor and now - son_t > 6 * 3600:
+            c.execute("UPDATE takip SET bitti=-1 WHERE pid=?", (pid,))
+    c.commit()
+
+
+def sonuclandir(c):
+    from iddaa_ani import goaloo_sonuc
+    now = time.time()
+    for sid, tur, pid, mac, bas, t in c.execute("SELECT id, tur, pid, mac, bas, t FROM sinyal WHERE h IS NULL").fetchall():
+        if bas and now < bas + 100 * 60:                       # maç bitmiş olamaz
+            continue
+        try:
+            r = goaloo_sonuc(mac, bas)
+        except Exception:
+            r = None
+        if not r or r[0] is None:
+            t_ = c.execute("SELECT g1, g2, ih, ia FROM takip WHERE pid=? AND bitti=1", (pid,)).fetchone()
+            if t_ and (now > (bas or t) + 150 * 60):            # Goaloo'ya biraz zaman tanı, sonra kendi takibimiz
+                r = t_
+        if not r or r[0] is None:
+            continue
+        h, a, ih, ia = r
+        c.execute("UPDATE sinyal SET h=?, a=?, ih=?, ia=? WHERE id=?", (h, a, ih, ia, sid))
+        for rid, per, tip, yan, sec, L, oran in c.execute("SELECT rowid, per, tip, yan, sec, cizgi, oran FROM dusen WHERE sid=?", (sid,)).fetchall():
+            g = getiri(per, tip, yan, sec, L, oran, h, a, ih, ia)
+            k = None if g is None or abs(g - 1) < 1e-9 else int(g > 1)
+            c.execute("UPDATE dusen SET ret=?, kaz=? WHERE rowid=?", (g, k, rid))
+    c.commit()
+
+
+# ---------------------------------------------------------------- özet (sayfa)
+def _kz(R):
+    """R: [(oran, ret)] -> {n, tut, roi, o, beklenen, gercek} (iade olanlar sayılmaz)"""
+    R = [x for x in R if x[1] is not None and abs(x[1] - 1) > 1e-9]
+    if not R:
+        return {"n": 0}
+    n = len(R); w = sum(1 for _, r in R if r > 1)
+    return {"n": n, "tut": w, "roi": round(100 * sum(r - 1 for _, r in R) / n), "o": round(sum(o for o, _ in R) / n, 2),
+            "beklenen": round(100 * sum(1 / o for o, _ in R) / n), "gercek": round(100 * w / n)}
+
+
+def _sure(z):
+    z = max(0, int(z))
+    return (f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk {z % 60} sn"
+
+
+def ozet(c):
+    out = {"at": int(time.time())}
+    for tur in ("canli", "onu"):
+        S = c.execute("SELECT id, mac, lig, t, bas, dk, g1, g2, n, h, a, ih, ia FROM sinyal WHERE tur=? ORDER BY t DESC", (tur,)).fetchall()
+        Dm = {}
+        for sid, pazar, ad, once, oran, dus, ret, kaz in c.execute(
+                "SELECT d.sid, d.pazar, d.ad, d.once, d.oran, d.dus, d.ret, d.kaz FROM dusen d JOIN sinyal s ON s.id=d.sid WHERE s.tur=?", (tur,)):
+            Dm.setdefault(sid, []).append({"pazar": pazar, "sov": "", "sec": ad, "once": once, "oran": oran, "dus": dus, "ret": ret, "kaz": kaz})
+        biten = [s for s in S if s[9] is not None]
+        R = lambda f: [(x["oran"], x["ret"]) for s in biten for x in Dm.get(s[0], []) if f(s, x)]
+        satir = [("TOPLAM", R(lambda s, x: True))]
+        for a_, b_, ad in ((3, 3, "3 seçenek"), (4, 5, "4–5 seçenek"), (6, 999, "6+ seçenek")):
+            satir.append((ad, R(lambda s, x, a_=a_, b_=b_: a_ <= s[8] <= b_)))
+        for a_, b_, ad in ((0, 0.08, "düşüş %5–8"), (0.08, 0.15, "%8–15"), (0.15, 9, "%15+")):
+            satir.append((ad, R(lambda s, x, a_=a_, b_=b_: a_ <= (x["dus"] or 0) < b_)))
+        for a_, b_, ad in ((1, 1.6, "oran <1.60"), (1.6, 2.5, "1.60–2.50"), (2.5, 5, "2.50–5"), (5, 999, "5+")):
+            satir.append((ad, R(lambda s, x, a_=a_, b_=b_: a_ <= x["oran"] < b_)))
+        if tur == "onu":
+            for a_, b_, ad in ((0, 1, "maça <1 sa"), (1, 6, "maça 1–6 sa"), (6, 99, "maça 6+ sa")):
+                satir.append((ad, R(lambda s, x, a_=a_, b_=b_: s[4] and a_ * 3600 <= s[4] - s[3] < b_ * 3600)))
+        else:
+            for a_, b_, ad in ((0, 46, "maçın 0–45. dk"), (46, 76, "46–75. dk"), (76, 999, "76+. dk")):
+                satir.append((ad, R(lambda s, x, a_=a_, b_=b_: s[4] and a_ <= _gecen(s) < b_)))
+        PZ = {}
+        for s in biten:
+            for x in Dm.get(s[0], []):
+                PZ.setdefault(x["pazar"], []).append((x["oran"], x["ret"]))
+        pazar = sorted(((k, _kz(v)) for k, v in PZ.items()), key=lambda z: -z[1].get("n", 0))
+        L = []
+        for s in S[:250]:
+            sid, mac, lig, t, bas, dk, g1, g2, n, h, a, ih, ia = s
+            gec = _gecen(s) if tur == "canli" else None
+            L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"),
+                      "dk": int(dk) if dk is not None else gec, "skor": None if g1 is None else f"{g1}-{g2}", "n": n,
+                      "kalan": _sure(bas - t) if bas and tur == "onu" else None,
+                      "bas": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M") if bas else None, "bas_ts": bas,
+                      "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
+                      "sonucsuz": h is None and time.time() > (bas or t) + 4 * 3600,
+                      "link": "https://www.pinnacle.com/en/soccer/matchups/live/" if tur == "canli" else "https://www.pinnacle.com/en/soccer/matchups/",
+                      "d": sorted(Dm.get(sid, []), key=lambda x: -(x["dus"] or 0))})
+        out[tur] = {"n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R_)} for ad, R_ in satir],
+                    "pazar": [{"ad": k, **v} for k, v in pazar[:25]], "L": L, "durum": _last.get(tur) or {}}
+    json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
+    return out
+
+
+def _gecen(s):
+    """canlı sinyal: Pinnacle dakika vermezse başlamadan geçen süre (devre arası düşülerek, yaklaşık)"""
+    if s[5] is not None:
+        return int(s[5])
+    if not s[4]:
+        return None
+    z = (s[3] - s[4]) / 60
+    return int(z if z <= 47 else max(45, z - 15))
+
+
+# ---------------------------------------------------------------- döngü
+def calis():
+    log(f"📌 PİN ANİ başladı · aynı anda ≥{EN_AZ} farklı seçenek ≥%{ESIK * 100:.0f} düşüş · kaynak {KAYNAK} · SANAL")
+    c = db()
+    t_oz = 0
+    while True:
+        for tur in ("canli", "onu"):
+            try:
+                r = tara(c, tur)
+                if r and r[1]:
+                    log(f"{tur}: {r[0]} maç · yeni sinyal {r[1]}")
+            except Exception as ex:
+                log("HATA", tur, type(ex).__name__, str(ex)[:200]); traceback.print_exc()
+        if time.time() - t_oz > 60:
+            t_oz = time.time()
+            try:
+                sonuclandir(c); ozet(c)
+            except Exception as ex:
+                log("HATA özet", type(ex).__name__, str(ex)[:200])
+        time.sleep(3)
+
+
+def rapor():
+    o = ozet(db())
+    for tur, ad in (("canli", "CANLI"), ("onu", "MAÇ ÖNCESİ")):
+        x = o[tur]
+        print(f"\n== {ad} · sinyal {x['n']} · biten {x['biten']} · son okuma {x['durum']}")
+        for r in x["tablo"]:
+            if r.get("n"):
+                print(f"   {r['ad']:14} {r['n']:4} seçenek · tuttu {r['tut']:4} (%{r['gercek']:3}, ima %{r['beklenen']:3}) · ort {r['o']:5.2f} · ROI %{r['roi']:+4}")
+
+
+if __name__ == "__main__":
+    (calis if (sys.argv[1:] or ["rapor"])[0] == "calis" else rapor)()

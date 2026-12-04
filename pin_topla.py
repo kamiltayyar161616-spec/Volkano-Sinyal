@@ -43,25 +43,28 @@ def topla(tur):
     return {"t": t, "matchups": M, "markets": K}
 
 
-def main():
-    log("Pinnacle toplayıcı başladı ·", SUNUCU)
-    son = {"onu": 0, "canli": 0}
+def kol(tur, ara):
+    """04.12: canlı ve maç öncesi ayrı kollarda — büyük maç öncesi bülteni gönderilirken canlı beklemesin"""
     hata = 0
     while True:
-        for tur, ara in (("canli", CANLI_SN), ("onu", ONU_SN)):
-            if time.time() - son[tur] < ara:
-                continue
-            son[tur] = time.time()
-            try:
-                v = topla(tur)
-                st, n = gonder(tur, v)
-                log(f"{tur}: maç {len(v['matchups'])} · pazar {len(v['markets'])} · gönderildi {n // 1024} KB · {st}")
-                hata = 0
-            except Exception as e:
-                hata += 1
-                log(f"{tur} HATA {type(e).__name__}: {str(e)[:150]}")
-                time.sleep(min(60, 5 * hata))
-        time.sleep(2)
+        t0 = time.time()
+        try:
+            v = topla(tur)
+            st, n = gonder(tur, v)
+            log(f"{tur}: maç {len(v['matchups'])} · pazar {len(v['markets'])} · gönderildi {n // 1024} KB · {st} · {time.time() - t0:.0f} sn")
+            hata = 0
+        except Exception as e:
+            hata += 1
+            log(f"{tur} HATA {type(e).__name__}: {str(e)[:150]}")
+            time.sleep(min(60, 5 * hata))
+        time.sleep(max(2, ara - (time.time() - t0)))
+
+
+def main():
+    import threading
+    log("Pinnacle toplayıcı başladı ·", SUNUCU)
+    threading.Thread(target=kol, args=("onu", ONU_SN), daemon=True).start()
+    kol("canli", CANLI_SN)
 
 
 if __name__ == "__main__":
