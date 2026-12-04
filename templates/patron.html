@@ -77,11 +77,11 @@
 {% set vv = av.vk or {} %}{% set vkk = vv.kasa or {} %}
 <div id="av-vk" style="display:none">
 <div class="section-sub">🌋 <b>Pinnacle – Volkano</b> (04.12'de sıfırlandı): 1xBet bölümünde <b>YAKALA</b> veren her sinyalin aynısı (aynı maç, MS aynı taraf) o anki <b>Volkano oranıyla</b> oynanır. Volkano farkı şartı yok.</div>
-<div class="section-sub">Son tur: {{ av.last.log if av.last and av.last.log else 'henüz yok' }}{% if vv.karne and vv.karne.n %} · <b>Karne: {{ vv.karne.w }}/{{ vv.karne.n }} tuttu · Volkano (vergili) ROI {{ '%+.1f'|format(vv.karne.roi) }}%</b>{% endif %}</div>
+<div class="section-sub">Son tur: {{ av.last.log if av.last and av.last.log else 'henüz yok' }}{% if vv.karne and vv.karne.n %} · <b>Karne: {{ vv.karne.w }}/{{ vv.karne.n }} tuttu · Volkano ROI (vergisiz) {{ '%+.1f'|format(vv.karne.roi) }}%</b>{% endif %}</div>
 <table class="tt"><tr><th>Volkano kasası</th><th>açıkta</th><th>kupon</th><th>biten / kazanan</th><th>kâr</th><th>ROI</th></tr>
 <tr><td><b>{{ '%.2f'|format(vkk.bakiye or 0) }}€</b></td><td>{{ '%.2f'|format(vkk.acik or 0) }}€</td><td>{{ vkk.n or 0 }}</td><td>{{ vkk.biten or 0 }} / {{ vkk.kazanan or 0 }}</td><td><b style="color:{{ '#3ccf7a' if (vkk.kar or 0) >= 0 else '#ff5a4f' }}">{{ '%+.2f'|format(vkk.kar or 0) }}€</b></td><td>{{ '%+.1f'|format(vkk.roi) ~ '%' if vkk.roi is not none else '-' }}</td></tr></table>
-<div class="section-sub">Her YAKALA sinyalinde o anki Volkano oranıyla tek maç kupon (sanal {{ '%.0f'|format(vv.kasa0 or 100) }}€ kasa, yarım Kelly, en az 1€, üst sınır yok). Kazanç %12 vergi düşülmüş.</div>
-{% if vv.pazar %}<table class="tt"><tr><th>pazar</th><th>biten</th><th>tuttu</th><th>ROI (vergili)</th></tr>{% for p in vv.pazar %}<tr><td>{{ p.ad }}</td><td>{{ p.n }}</td><td>{{ p.w }}</td><td>{{ '%+.1f'|format(p.roi) }}%</td></tr>{% endfor %}</table>{% endif %}
+<div class="section-sub">Her YAKALA sinyalinde o anki Volkano oranıyla tek maç kupon (sanal {{ '%.0f'|format(vv.kasa0 or 100) }}€ kasa, yarım Kelly, en az 1€, üst sınır yok). Kuponlar vergisiz; %12 vergi sadece <b>toplam kârdan</b> düşülür{% if vkk.vergi %} (brüt {{ '%+.2f'|format(vkk.brut) }}€ · vergi −{{ '%.2f'|format(vkk.vergi) }}€){% endif %}.</div>
+{% if vv.pazar %}<table class="tt"><tr><th>pazar</th><th>biten</th><th>tuttu</th><th>ROI (vergisiz)</th></tr>{% for p in vv.pazar %}<tr><td>{{ p.ad }}</td><td>{{ p.n }}</td><td>{{ p.w }}</td><td>{{ '%+.1f'|format(p.roi) }}%</td></tr>{% endfor %}</table>{% endif %}
 {% for s in vv.L or [] %}
 <div class="kc">
   <div class="ust"><span class="tk">{{ s.saat }} · {{ s.ev }} – {{ s.dep }}</span><span class="gv" style="color:{{ '#3ccf7a' if s.durum == 'tuttu' else '#ff5a4f' if s.durum == 'yattı' else '#e0a030' }}">{% if s.skor %}{{ s.skor }} · {% endif %}{{ (s.durum or 'bekliyor')|upper }}</span></div>

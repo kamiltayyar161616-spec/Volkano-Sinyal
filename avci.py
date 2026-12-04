@@ -119,9 +119,12 @@ def vk_kasa(c=None):
     acik = sum(t for t, d, g in R if d == "açık")
     B = [(t, g or 0) for t, d, g in R if d != "açık"]
     yat, get = sum(t for t, _ in B), sum(g for _, g in B)
-    return {"bakiye": round(VK_KASA0 - yat + get, 2), "serbest": round(VK_KASA0 - yat + get - acik, 2), "acik": round(acik, 2), "n": len(R),
-            "biten": len(B), "kazanan": sum(1 for t, g in B if g > t), "kar": round(get - yat, 2),
-            "roi": round(100 * (get - yat) / yat, 1) if yat else None}
+    brut = get - yat
+    vergi = VK_VERGI * max(0.0, brut)              # 04.12 kullanıcı: vergi kupon başına değil, TOPLAM kârdan düşülür
+    net = brut - vergi
+    return {"bakiye": round(VK_KASA0 + net, 2), "serbest": round(VK_KASA0 + net - acik, 2), "acik": round(acik, 2), "n": len(R),
+            "biten": len(B), "kazanan": sum(1 for t, g in B if g > t), "kar": round(net, 2), "brut": round(brut, 2), "vergi": round(vergi, 2),
+            "roi": round(100 * net / yat, 1) if yat else None}
 
 
 def _vk_net(o):
@@ -129,12 +132,11 @@ def _vk_net(o):
 
 
 def _vk_bahis_ac(c, mid, taraf, oran, p, now):
-    """Volkano oranıyla tek maç: yarım Kelly (vergili net oranla) × serbest kasa, en az 1 €, üst sınır yok"""
+    """Volkano oranıyla tek maç: yarım Kelly (Volkano oranıyla) × serbest kasa, en az 1 €, üst sınır yok"""
     if c.execute("SELECT 1 FROM vk_bahis WHERE mid=? AND taraf=?", (mid, taraf)).fetchone():
         return
     ks = vk_kasa(c)
-    on = _vk_net(oran)
-    f = max(0.0, (p * on - 1) / (on - 1)) * KELLY_PAY
+    f = max(0.0, (p * oran - 1) / (oran - 1)) * KELLY_PAY
     tutar = max(VK_MIN, round(ks["serbest"] * f, 1))
     if ks["serbest"] < tutar:
         return
@@ -533,7 +535,7 @@ def sonuclandir(sure=60):
     c = db()
     now = datetime.now(timezone.utc)
     T = [("sinyal", "bahis", "ROUND(tutar * oran, 2)"),
-         ("vk_sinyal", "vk_bahis", f"ROUND(tutar * (1 + (oran - 1) * {1 - VK_VERGI}), 2)")]
+         ("vk_sinyal", "vk_bahis", "ROUND(tutar * oran, 2)")]
     A = [(ts, tb, g, *x) for ts, tb, g in T for x in c.execute(f"SELECT mid, taraf, ev, dep, ko FROM {ts} WHERE sonuc IS NULL AND ko < ?",
                                                                   ((now - timedelta(minutes=110)).isoformat(),)).fetchall()]
     if A:
@@ -632,11 +634,11 @@ def vk_sayfa():
         if x["durum"] in ("tuttu", "yattı"):
             n += 1
             w += x["durum"] == "tuttu"
-            kar += (x["vk_net"] - 1) if x["durum"] == "tuttu" else -1
+            kar += (x["vk"] - 1) if x["durum"] == "tuttu" else -1
             pk = PZ.setdefault(x["pazar"], [0, 0, 0.0])
             pk[0] += 1
             pk[1] += x["durum"] == "tuttu"
-            pk[2] += (x["vk_net"] - 1) if x["durum"] == "tuttu" else -1
+            pk[2] += (x["vk"] - 1) if x["durum"] == "tuttu" else -1
     try:
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20)
         KN = [dict(zip(("mid", "taraf", "at", "ev", "dep", "ko", "vk", "adil", "fark", "neden"), r))
