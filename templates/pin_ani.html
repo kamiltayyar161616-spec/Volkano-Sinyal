@@ -77,7 +77,7 @@
 {% set X = (d.get(sekme) if d else None) or {} %}
 <div class="an-tabs"><a href="/pin-ani?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🔴 CANLI</a><a href="/pin-ani?sekme=onu" class="{{ 'on' if sekme == 'onu' }}">⏳ MAÇ ÖNCESİ</a><a href="/pin-ani?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 CANLI KUPON</a></div>
 {% if sekme == 'kupon' %}{% set K = (d.kupon if d else None) or {} %}{% set f = request.args.get('f', '') %}
-<div class="an-not">Canlı PİN ANİ sinyalinde düşen <b>her</b> seçenek, iddaa'da o an açıksa <b>iddaa'nın o anki oranıyla 50 ₺</b> sanal kupon. Açık değilse <b>reddedildi</b> (nedeniyle). Kasa {{ '{:,}'.format((K.kasa0 or 10000)|int).replace(',', '.') }} ₺.</div>
+<div class="an-not">Canlı PİN ANİ sinyalinde düşen <b>her</b> seçenek, iddaa'da o an açıksa <b>iddaa'nın o anki oranıyla 50 ₺</b> sanal kupon. Alt/Üst'te Asya çizgisi iddaa'nın en yakın x.5 çizgisiyle oynanır (2.25 / 2.75 → 2.5; 3 Üst → 2.5, 3 Alt → 3.5) ve o çizgiyle sonuçlanır. Açık değilse <b>reddedildi</b> (nedeniyle). Kasa {{ '{:,}'.format((K.kasa0 or 10000)|int).replace(',', '.') }} ₺.</div>
 {% if K.n %}
 <div class="an-w"><table class="an-t">
 <tr><th>kasa</th><th>açıkta</th><th>oynanan</th><th>biten / tuttu</th><th>net</th><th>ROI</th></tr>
@@ -92,7 +92,7 @@
 <div class="t">{{ k.mac }}{% if k.son %} <span class="mut">· Son {{ k.son }}</span>{% endif %}</div>
 <div class="m">{{ k.lig }} · 🕒 {{ k.t }}{% if k.dk is not none %} · ⚽ ~{{ k.dk }}' {{ k.skor }}{% endif %}</div>
 <div class="an-d"><span>{{ k.pazar }} <b>{{ k.sec }}</b></span><span>Pinnacle → {{ k.pin }} (-%{{ (100 * (k.dus or 0))|round|int }})</span>
-{% if k.durum == 'oynandı' %}<span>iddaa <b>{{ k.oran }}</b> · {{ k.tutar|int }} ₺</span>{% if k.i60 is not none %}<span class="mut">60 sn sonra iddaa {{ k.i60 if k.i60 else 'kapalı' }}</span>{% endif %}
+{% if k.durum == 'oynandı' %}<span>iddaa {% if k.isec and k.isec != k.sec %}<b>{{ k.isec }}</b> {% endif %}<b>{{ k.oran }}</b> · {{ k.tutar|int }} ₺</span>{% if k.i60 is not none %}<span class="mut">60 sn sonra iddaa {{ k.i60 if k.i60 else 'kapalı' }}</span>{% endif %}
 {% if k.kaz == 1 %}<span class="ok">✓ TUTTU +{{ k.net }} ₺</span>{% elif k.kaz == 0 %}<span class="no">✗ YATTI {{ k.net }} ₺</span>{% else %}<span>⏳ OYNANDI · açık</span>{% endif %}
 {% else %}<span class="no">❌ REDDEDİLDİ · {{ k.neden }}</span>{% endif %}</div>
 </div>{% else %}<div class="an-it mut">Bu filtrede kupon yok.</div>{% endfor %}
