@@ -312,10 +312,37 @@ def _vk_ou(c, mid, ko, ev, dep, lig, now):
 
 
 def _oku(mid):
-    B = ng.fetch_odds_books(mid)
+    body = ng._odds_js(mid)
+    B = ng.fetch_odds_books(mid, body)
     pin = next((b for b in B if b["name"] == "Pinnacle"), None)
     xb = next((b for b in B if b["name"].lower() == "1xbet"), None)
-    return pin, xb
+    try:
+        lg = ng.js_adlar(body)[2]            # 04.12: ng_match'te lig boşsa oran dosyasındaki lig adı
+    except Exception:
+        lg = None
+    return pin, xb, lg
+
+
+def lig_doldur(c):
+    """04.12: ligi boş eski sinyaller -> goaloo oran dosyasından lig adı (tur başına en çok 15 maç)"""
+    M = set()
+    for t in ("sinyal", "vk_sinyal"):
+        try:
+            M |= {m for (m,) in c.execute(f"SELECT DISTINCT mid FROM {t} WHERE lig IS NULL OR lig = '' ORDER BY at DESC LIMIT 15")}
+        except sqlite3.OperationalError:
+            pass
+    for mid in list(M)[:15]:
+        try:
+            lg = ng.js_adlar(ng._odds_js(mid))[2]
+        except Exception:
+            lg = None
+        for t in ("sinyal", "vk_sinyal"):
+            try:
+                c.execute(f"UPDATE {t} SET lig=? WHERE mid=? AND (lig IS NULL OR lig = '')", (lg or "-", mid))
+            except sqlite3.OperationalError:
+                pass
+        time.sleep(0.25)
+    c.commit()
 
 
 def _ref(c, mid, now, pin_open):
@@ -389,9 +416,10 @@ def genis():
     for mid, ko, ev, dep, lig in _maclar(now):
         n += 1
         try:
-            pin, xb = _oku(mid)
+            pin, xb, lg = _oku(mid)
         except Exception:
             continue
+        lig = lig or lg
         time.sleep(0.25)
         if not pin:
             continue
@@ -401,6 +429,10 @@ def genis():
         if izle:
             _izle[mid] = (ko, ev, dep, lig)
         c.commit()
+    try:
+        lig_doldur(c)
+    except Exception:
+        pass
     c.close()
     return f"{n} maç tarandı · Pinnacle'lı {n_pin} · izlenen {len(_izle)} · yeni sinyal {n_yeni}"
 
@@ -415,9 +447,10 @@ def yakin():
     yeni = 0
     for mid, (ko, ev, dep, lig) in list(_izle.items()):
         try:
-            pin, xb = _oku(mid)
+            pin, xb, lg = _oku(mid)
         except Exception:
             continue
+        lig = lig or lg
         time.sleep(0.25)
         if pin:
             yeni += _degerlendir(c, mid, ko, ev, dep, lig, pin, xb, now)[1]
