@@ -75,30 +75,30 @@
 {% endblock %}
 {% block content %}
 {% set X = (d.get(sekme) if d else None) or {} %}
-<div class="an-tabs"><a href="/pin-ani?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🔴 CANLI</a><a href="/pin-ani?sekme=onu" class="{{ 'on' if sekme == 'onu' }}">⏳ MAÇ ÖNCESİ</a><a href="/pin-ani?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 CANLI KUPON</a></div>
-{% if sekme == 'kupon' %}{% set K = (d.kupon if d else None) or {} %}{% set f = request.args.get('f', '') %}
-<div class="an-not">Canlı PİN ANİ sinyalinde düşen <b>her</b> seçenek, iddaa'da o an açıksa <b>iddaa'nın o anki oranıyla 50 ₺</b> sanal kupon. Alt/Üst'te Asya çizgisi iddaa'nın en yakın x.5 çizgisiyle oynanır (2.25 / 2.75 → 2.5; 3 Üst → 2.5, 3 Alt → 3.5) ve o çizgiyle sonuçlanır. Açık değilse <b>reddedildi</b> (nedeniyle). Kasa {{ '{:,}'.format((K.kasa0 or 10000)|int).replace(',', '.') }} ₺.</div>
+<div class="an-tabs"><a href="/pin-ani?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🔴 CANLI</a><a href="/pin-ani?sekme=onu" class="{{ 'on' if sekme == 'onu' }}">⏳ MAÇ ÖNCESİ</a><a href="/pin-ani?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 CANLI KUPON</a><a href="/pin-ani?sekme=kupon_onu" class="{{ 'on' if sekme == 'kupon_onu' }}">🎫 MAÇ ÖNCESİ KUPON</a></div>
+{% if sekme in ('kupon', 'kupon_onu') %}{% set K = (d.get(sekme) if d else None) or {} %}{% set f = request.args.get('f', '') %}
+<div class="an-not">{{ 'Canlı' if sekme == 'kupon' else 'Maç öncesi' }} PİN ANİ sinyalinde düşen <b>her</b> seçenek, iddaa'da o an açıksa <b>iddaa'nın o anki oranıyla 50 ₺</b> sanal kupon. Alt/Üst'te Asya çizgisi iddaa'nın en yakın x.5 çizgisiyle oynanır (2.25 / 2.75 → 2.5; 3 Üst → 2.5, 3 Alt → 3.5) ve o çizgiyle sonuçlanır. Açık değilse <b>reddedildi</b> (nedeniyle). Kasa {{ '{:,}'.format((K.kasa0 or 10000)|int).replace(',', '.') }} ₺.</div>
 {% if K.n %}
 <div class="an-w"><table class="an-t">
 <tr><th>kasa</th><th>açıkta</th><th>oynanan</th><th>biten / tuttu</th><th>net</th><th>ROI</th></tr>
 <tr><td><b style="color:{{ '#3ccf7a' if K.bakiye >= K.kasa0 else '#ff5a4f' }}">{{ '{:,}'.format(K.bakiye).replace(',', '.') }} ₺</b></td><td>{{ K.acik }} ₺</td><td>{{ K.oyn }}</td><td>{{ K.biten }} / {{ K.tut }}{% if K.biten %} <span class="mut">(%{{ (100 * K.tut / K.biten)|round|int }}, ima %{{ K.ima }})</span>{% endif %}</td>
 <td class="{{ 'pos' if K.net > 0 else 'neg' if K.net < 0 }}">{{ '%+d'|format(K.net) }} ₺</td><td class="{{ 'pos' if (K.roi or 0) > 0 else 'neg' }}">{{ ('%+d'|format(K.roi) ~ '%') if K.roi is not none else '-' }}</td></tr>
 </table></div>
-{% if K.sd %}<div class="an-h">SKOR KARŞILAŞTIRMASI (sinyal anında Pinnacle vs iddaa skoru)</div>
+{% if K.sd and sekme == 'kupon' %}<div class="an-h">SKOR KARŞILAŞTIRMASI (sinyal anında Pinnacle vs iddaa skoru)</div>
 <div class="an-w"><table class="an-t"><tr><th></th><th>biten</th><th>tuttu</th><th>ima</th><th>net</th><th>ROI</th></tr>{% for g in K.sd %}<tr><td>{{ {'aynı': '✅ skor aynı (temiz)', 'iddaa önde': '⚠️ iddaa önde (gol gecikmesi)', 'Pinnacle önde': '📌 Pinnacle önde'}.get(g.ad, g.ad) }}</td><td>{{ g.n }}</td><td>{{ g.tut }} (%{{ (100 * g.tut / g.n)|round|int }})</td><td class="mut">%{{ g.ima }}</td><td class="{{ 'pos' if g.net > 0 else 'neg' if g.net < 0 }}">{{ '%+d'|format(g.net) }} ₺</td><td class="{{ 'pos' if g.roi > 0 else 'neg' }}">{{ '%+d'|format(g.roi) }}%</td></tr>{% endfor %}</table></div>{% endif %}
 <div class="an-not">❌ <b>Reddedilen {{ K.nred }}</b>{% for ned, n in K.red %} · {{ ned }}: <b>{{ n }}</b>{% endfor %}</div>
 {% if K.pazar %}<div class="an-w"><table class="an-t"><tr><th>pazar</th><th>biten</th><th>tuttu</th><th>ROI</th></tr>{% for p in K.pazar %}<tr><td>{{ p.ad }}</td><td>{{ p.n }}</td><td>{{ p.tut }}</td><td class="{{ 'pos' if p.roi > 0 else 'neg' }}">{{ '%+d'|format(p.roi) }}%</td></tr>{% endfor %}</table></div>{% endif %}
-<div class="an-f"><span>Göster:</span><a href="/pin-ani?sekme=kupon" class="{{ 'on' if not f }}">hepsi</a><a href="/pin-ani?sekme=kupon&f=o" class="{{ 'on' if f == 'o' }}">✅ oynanan</a><a href="/pin-ani?sekme=kupon&f=r" class="{{ 'on' if f == 'r' }}">❌ reddedilen</a></div>
+<div class="an-f"><span>Göster:</span><a href="/pin-ani?sekme={{ sekme }}" class="{{ 'on' if not f }}">hepsi</a><a href="/pin-ani?sekme={{ sekme }}&f=o" class="{{ 'on' if f == 'o' }}">✅ oynanan</a><a href="/pin-ani?sekme={{ sekme }}&f=r" class="{{ 'on' if f == 'r' }}">❌ reddedilen</a></div>
 {% for k in K.L if (not f) or (f == 'o' and k.durum == 'oynandı') or (f == 'r' and k.durum != 'oynandı') %}
 <div class="an-it {{ 'ac' if k.durum == 'oynandı' and k.kaz is none }}" style="{{ 'border-left:3px solid #3ccf7a' if k.kaz == 1 else 'border-left:3px solid #ff5a4f' if k.kaz == 0 else 'opacity:.6' if k.durum != 'oynandı' else '' }}">
 <div class="t">{{ k.mac }}{% if k.son %} <span class="mut">· Son {{ k.son }}</span>{% endif %}</div>
-<div class="m">{{ k.lig }} · 🕒 {{ k.t }}{% if k.dk is not none %} · ⚽ ~{{ k.dk }}' Pinnacle {{ k.skor }}{% endif %}{% if k.iskor %} · iddaa {{ k.iskor }}{% endif %}{% if k.sd and k.sd != 'aynı' %} · <b style="color:#ffb347">{{ '⚠️ iddaa önde (gol gecikmesi)' if k.sd == 'iddaa önde' else '📌 ' ~ k.sd }}</b>{% endif %}</div>
+<div class="m">{{ k.lig }} · 🕒 {{ k.t }}{% if k.dk is not none %} · ⚽ ~{{ k.dk }}' Pinnacle {{ k.skor }}{% endif %}{% if k.kalan %} · ⏱ maça {{ k.kalan }} vardı · {{ k.bas }}{% endif %}{% if k.iskor %} · iddaa {{ k.iskor }}{% endif %}{% if k.sd and k.sd != 'aynı' %} · <b style="color:#ffb347">{{ '⚠️ iddaa önde (gol gecikmesi)' if k.sd == 'iddaa önde' else '📌 ' ~ k.sd }}</b>{% endif %}</div>
 <div class="an-d"><span>{{ k.pazar }} <b>{{ k.sec }}</b></span><span>Pinnacle → {{ k.pin }} (-%{{ (100 * (k.dus or 0))|round|int }})</span>
 {% if k.durum == 'oynandı' %}<span>iddaa {% if k.isec and k.isec != k.sec %}<b>{{ k.isec }}</b> {% endif %}<b>{{ k.oran }}</b> · {{ k.tutar|int }} ₺</span>{% if k.i60 is not none %}<span class="mut">60 sn sonra iddaa {{ k.i60 if k.i60 else 'kapalı' }}</span>{% endif %}
 {% if k.kaz == 1 %}<span class="ok">✓ TUTTU +{{ k.net }} ₺</span>{% elif k.kaz == 0 %}<span class="no">✗ YATTI {{ k.net }} ₺</span>{% else %}<span>⏳ OYNANDI · açık</span>{% endif %}
 {% else %}<span class="no">❌ REDDEDİLDİ · {{ k.neden }}</span>{% endif %}</div>
 </div>{% else %}<div class="an-it mut">Bu filtrede kupon yok.</div>{% endfor %}
-{% else %}<div class="an-it mut">Henüz kupon yok — ilk canlı PİN ANİ sinyaliyle başlayacak.</div>{% endif %}
+{% else %}<div class="an-it mut">Henüz kupon yok — ilk {{ 'canlı' if sekme == 'kupon' else 'maç öncesi' }} PİN ANİ sinyaliyle başlayacak.</div>{% endif %}
 {% else %}
 <div class="an-not">{% if sekme == 'canli' %}Canlı Pinnacle oranları ~20 sn'de bir. Bir seçenek bir önceki okumaya göre <b>%5+</b> düşerse ve <b>aynı okumada 3+ farklı</b> seçenek birlikte düşerse sinyal. Gol ya da kırmızı kart olan maç o turda sayılmaz; maç şu skorla bitse kazanacak seçenekler (doğal düşüş) sayılmaz.{% else %}Önümüzdeki 24 saatte başlayacak bütün maçlar, tam bülten ~2 dk'da bir. Bir seçenek bir önceki bültene göre <b>%5+</b> düşerse ve <b>aynı bültende 3+ farklı</b> seçenek birlikte düşerse sinyal.{% endif %}
 Aynı pazarın alternatif çizgileri (2.5 / 2.75 / 3 Üst gibi) <b>tek seçenek</b> sayılır; en çok düşen çizgi gösterilir. Sonuç: Pinnacle oranıyla 1 birim, Asya çeyrek çizgileri yarım kazanç/kayıpla.

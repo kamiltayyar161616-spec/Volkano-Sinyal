@@ -337,19 +337,16 @@ def idd_kaydet(c, tur, sid, b):
         k = idd_pazar(tur, per, tip, yan, sec, L)
         if not k:
             c.execute("UPDATE dusen SET idd_durum='karşılık yok' WHERE rowid=?", (rid,))
-            if tur == "canli":
-                _kupon(c, rid, sid, None, "karşılık yok")
+            _kupon(c, rid, sid, None, "karşılık yok")
             continue
         if not iid:
             c.execute("UPDATE dusen SET idd_durum='eşleşmedi', idd_st=?, idd_sov=?, idd_sec=? WHERE rowid=?", (*k, rid))
-            if tur == "canli":
-                _kupon(c, rid, sid, None, "eşleşmedi", k)
+            _kupon(c, rid, sid, None, "eşleşmedi", k)
             continue
         v = O.get(k)
         du = "açık" if v else "kapalı" if (k[0], k[1]) in kap else "pazar yok"
         c.execute("UPDATE dusen SET idd_iid=?, idd_st=?, idd_sov=?, idd_sec=?, idd_durum=?, idd=? WHERE rowid=?", (iid, *k, du, v, rid))
-        if tur == "canli":
-            _kupon(c, rid, sid, v, du, k)
+        _kupon(c, rid, sid, v, du, k)                    # 05.12: maç öncesinde de (ayrı kasa)
         if tur == "canli" and du in ("açık", "kapalı"):
             _TAKIP.append((now + 60, rid, iid, k, "idd60"))
             _TAKIP.append((now + 180, rid, iid, k, "idd180"))
@@ -358,7 +355,7 @@ def idd_kaydet(c, tur, sid, b):
 
 KUPON_KASA, KUPON_TUTAR = 10000.0, 50.0
 _RED = {"kapalı": "iddaa'da pazar o an kapalı", "pazar yok": "iddaa'da bu çizgi/seçenek yok",
-        "eşleşmedi": "maç iddaa'da bulunamadı", "karşılık yok": "iddaa'da karşılığı yok (Asya handikap / çeyrek çizgi / İY)"}
+        "eşleşmedi": "maç iddaa'da bulunamadı", "karşılık yok": "iddaa'da karşılığı yok (Asya handikap, canlıda İY / takım Alt/Üst)"}
 
 
 def _kupon(c, rid, sid, oran, du, k=None):
@@ -371,10 +368,11 @@ def _kupon(c, rid, sid, oran, du, k=None):
                   (rid, sid, int(time.time()), "reddedildi", _RED.get(du, du), None, 0, st, sov, sec))
 
 
-def kupon_ozet(c):
+def kupon_ozet(c, tur="canli"):
     R = c.execute("""SELECT k.durum, k.neden, k.oran, k.tutar, k.kaz, d.pazar, d.ad, d.oran, d.dus, s.mac, s.lig, s.t, s.dk, s.bas, s.g1, s.g2,
                             s.h, s.a, d.idd60, k.sov, k.sec, s.skor_durum, s.idd_g1, s.idd_g2
-                     FROM kupon k JOIN dusen d ON d.rowid=k.rid JOIN sinyal s ON s.id=k.sid ORDER BY k.t DESC, d.dus DESC""").fetchall()
+                     FROM kupon k JOIN dusen d ON d.rowid=k.rid JOIN sinyal s ON s.id=k.sid WHERE s.tur=? ORDER BY k.t DESC, d.dus DESC""",
+                  (tur,)).fetchall()
     O = [r for r in R if r[0] == "oynandı"]
     B = [r for r in O if r[4] is not None]
     net = sum(r[3] * (r[2] - 1) if r[4] else -r[3] for r in B)
@@ -391,9 +389,10 @@ def kupon_ozet(c):
     for r in R[:200]:
         du, ned, o, tt, kaz, pz, ad, po, dus, mac, lig, t, dk, bas, g1, g2, h, a, i60, ksov, ksec, sd, ig1, ig2 = r
         isec = f"{ksov} {ksec}".strip() if ksec else None
-        gec = _gecen((0, 0, 0, t, bas, None)) if bas else (int(dk) if dk is not None else None)    # başlamadan geçen süre (Pinnacle dk'sı devre içi olabiliyor)
+        gec = None if tur == "onu" else (_gecen((0, 0, 0, t, bas, None)) if bas else (int(dk) if dk is not None else None))    # başlamadan geçen süre (Pinnacle dk'sı devre içi olabiliyor)
         L.append({"durum": du, "neden": ned, "oran": o, "tutar": tt, "kaz": kaz if du == "oynandı" else None, "pazar": pz, "sec": ad,
-                  "pin": po, "dus": dus, "isec": isec, "sd": sd, "iskor": None if ig1 is None else f"{ig1}-{ig2}", "mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"),
+                  "pin": po, "dus": dus, "isec": isec, "kalan": _sure(bas - t) if tur == "onu" and bas else None,
+                  "bas": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M") if bas else None, "sd": sd, "iskor": None if ig1 is None else f"{ig1}-{ig2}", "mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"),
                   "dk": gec, "skor": None if g1 is None else f"{g1}-{g2}", "son": None if h is None else f"{h}-{a}", "i60": i60,
                   "net": None if kaz is None or du != "oynandı" else round(tt * (o - 1) if kaz else -tt)})
     acik = sum(r[3] for r in O if r[4] is None)
@@ -563,7 +562,7 @@ def sonuclandir(c):
         try:
             from iddaa_ani import sonuc_hesap
             for rid, st, sov, sec in c.execute("SELECT rid, st, sov, sec FROM kupon WHERE sid=? AND durum='oynandı'", (sid,)).fetchall():
-                k_ = sonuc_hesap("canli", st, sov or "", sec, ih, ia, h, a)
+                k_ = sonuc_hesap(tur, st, sov or "", sec, ih, ia, h, a)
                 c.execute("UPDATE kupon SET kaz=? WHERE rid=?", (None if k_ is None else int(k_), rid))
         except Exception as ex:
             log("HATA kupon sonuç", type(ex).__name__, str(ex)[:120])
@@ -661,7 +660,8 @@ def ozet(c):
         out[tur] = {"idd": idd_ozet([x for s in S for x in Dm.get(s[0], [])], tur), "n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R_)} for ad, R_ in satir],
                     "pazar": [{"ad": k, **v} for k, v in pazar[:25]], "L": L, "durum": _last.get(tur) or {}}
     try:
-        out["kupon"] = kupon_ozet(c)
+        out["kupon"] = kupon_ozet(c, "canli")
+        out["kupon_onu"] = kupon_ozet(c, "onu")
     except Exception as ex:
         log("HATA kupon özet", type(ex).__name__, str(ex)[:150])
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)

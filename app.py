@@ -673,7 +673,7 @@ def ani_page():
 def pin_ani_page():
     """04.12 PİN ANİ: Pinnacle tam oranlarında aynı anda 3+ farklı seçenek düşüşü (data/pin_ani.json, pin_ani.py yazar)"""
     import json as _j
-    sekme = request.args.get("sekme") if request.args.get("sekme") in ("canli", "onu", "kupon") else "canli"
+    sekme = request.args.get("sekme") if request.args.get("sekme") in ("canli", "onu", "kupon", "kupon_onu") else "canli"
     try:
         d = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pin_ani.json")))
     except Exception:
