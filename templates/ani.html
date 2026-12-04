@@ -91,6 +91,14 @@ Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>T
 </table></div>{% endif %}
 {% endif %}
 
+{% set TZ = X.ters %}{% if TZ and TZ.toplam %}{% set T0 = TZ.toplam %}
+<div class="an-h">🔁 TERS KUPON — sanal, her sinyalde 50 ₺</div>
+<div class="an-not">Düşen seçeneğin <b>tersi</b>, sinyal anındaki iddaa oranıyla: Üst düştü → Alt, KG Var → Yok, Tek → Çift{% if sekme == 'onu' %}, MS 1 → ÇŞ 0-2{% endif %}. Her pazarda en çok düşen seçeneğin tersi, oran ≥1.15 ise 1 kupon.</div>
+<div class="an-w"><table class="an-t"><tr><th></th><th>kupon</th><th>tuttu</th><th>ima</th><th>ort oran</th><th>net</th><th>ROI</th></tr>
+<tr><td><b>TOPLAM</b>{% if T0.acik %} <span class="mut">· {{ T0.acik }} açık</span>{% endif %}</td><td>{{ T0.biten }}</td><td>{{ T0.tut }}{% if T0.gercek is not none %} (%{{ T0.gercek }}){% endif %}</td><td class="mut">{% if T0.beklenen is not none %}%{{ T0.beklenen }}{% endif %}</td><td>{{ T0.o or '' }}</td><td class="{{ 'pos' if T0.net > 0 else 'neg' if T0.net < 0 }}">{{ '%+d'|format(T0.net) }} ₺</td><td class="{{ 'pos' if (T0.roi or 0) > 0 else 'neg' }}">{{ ('%+d'|format(T0.roi) ~ '%') if T0.roi is not none else '-' }}</td></tr>
+{% for grp in (TZ.dk or []) + TZ.oran + TZ.pazar %}{% if grp.biten %}<tr><td>{{ grp.ad }}</td><td>{{ grp.biten }}</td><td>{{ grp.tut }} (%{{ grp.gercek }})</td><td class="mut">%{{ grp.beklenen }}</td><td>{{ grp.o }}</td><td class="{{ 'pos' if grp.net > 0 else 'neg' if grp.net < 0 }}">{{ '%+d'|format(grp.net) }} ₺</td><td class="{{ 'pos' if (grp.roi or 0) > 0 else 'neg' }}">{{ '%+d'|format(grp.roi) }}%</td></tr>{% endif %}{% endfor %}
+</table></div>{% endif %}
+
 {% if sekme == 'onu' and not biten %}<div class="an-f"><span>Başlamasına:</span>{% for h, a in ((0, 'Tümü'), (1, '1 saat'), (2, '2 saat'), (3, '3 saat'), (6, '6 saat'), (12, '12 saat')) %}<a href="/ani?sekme=onu{{ ('&saat=' ~ h) if h }}" class="{{ 'on' if saat == h }}">{{ a }}</a>{% endfor %}</div>{% endif %}
 <div class="an-f"><span>Göster:</span><a href="/ani?sekme={{ sekme }}" class="{{ 'on' if not biten }}">⏳ sürenler</a><a href="/ani?sekme={{ sekme }}&biten=1" class="{{ 'on' if biten }}">✓ bitenler</a></div>
 {% if sekme == 'canli' %}<div class="an-f"><span>Sırala:</span><a href="/ani?sekme=canli{{ '&biten=1' if biten }}" class="{{ 'on' if not sira }}">🕒 en yeni</a><a href="/ani?sekme=canli{{ '&biten=1' if biten }}&sira={{ 'dus_az' if sira == 'dus' else 'dus' }}" class="{{ 'on' if sira }}">⇅ düşüş % {{ '↓ en yüksek' if sira == 'dus' else '↑ en düşük' if sira == 'dus_az' else '' }}</a></div>{% endif %}
@@ -107,6 +115,10 @@ Sonuç: düşen her seçenek, düştükten sonraki iddaa oranıyla 1 birim. <b>T
 <div class="sk-meta"><span>🕒 {{ s.t }}</span>{% if s.dk is not none %}<span>⚽ {{ s.dk }}' · {{ s.skor }}</span>{% endif %}{% if s.kalan %}<span class="kl">⏱ sinyalde maça <b>{{ s.kalan }}</b> vardı{% if s.bas %} · {{ s.bas }}{% endif %}</span>{% endif %}{% if s.simdi and not s.son and not s.sonucsuz %}<span class="kl">▶ {{ s.simdi }}</span>{% endif %}<span>📉 <b>{{ s.n }}</b> seçenek</span></div>
 </div>
 {% if tut or yat %}<div class="sk-ozet"><span>Sonuç:</span><span class="ok">✓ {{ tut }} tuttu</span><span class="no">✗ {{ yat }} yattı</span>{% if s.d|length - tut - yat %}<span>· {{ s.d|length - tut - yat }} hesaplanamadı</span>{% endif %}</div>{% endif %}
+{% for t in s.ters or [] %}<div class="sk-r {{ 'w' if t.kaz == 1 else 'l' if t.kaz == 0 }}" style="background:rgba(240,180,41,.06)">
+<div><div class="sk-pz">🔁 TERS KUPON · {{ t.kaynak }}</div><div class="sk-sc">{{ t.pazar }} {% if t.sov %}<i>{{ t.sov }}</i>{% endif %}{{ t.sec }}</div></div>
+<div class="sk-or"><span class="o"><b>{{ t.oran }}</b> · {{ t.tutar|int }} ₺</span>{% if t.kaz == 1 %}<span class="s ok">✓ +{{ (t.tutar * (t.oran - 1))|round|int }} ₺</span>{% elif t.kaz == 0 %}<span class="s no">✗ −{{ t.tutar|int }} ₺</span>{% else %}<span class="s">açık</span>{% endif %}</div>
+</div>{% endfor %}
 {% for x in s.d[:6] %}{{ satir(x) }}{% endfor %}
 {% if s.d|length > 6 %}<details><summary>+ {{ s.d|length - 6 }} seçenek daha</summary>{% for x in s.d[6:] %}{{ satir(x) }}{% endfor %}</details>{% endif %}
 {% if not s.son and not s.sonucsuz %}<div class="sk-ft"><span class="m">en büyük düşüş üstte</span><a class="sk-btn" href="{{ s.link }}" target="_blank" rel="noopener">iddaa'da aç ↗</a></div>{% endif %}

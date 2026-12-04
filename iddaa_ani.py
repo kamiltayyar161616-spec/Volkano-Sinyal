@@ -39,6 +39,10 @@ def db():
     # 04.12: kendi canlı skor takibi — iddaa_skor'da olmayan maçlar (küçük ligler) için yedek sonuç kaynağı
     c.execute("""CREATE TABLE IF NOT EXISTS takip (iid INTEGER PRIMARY KEY, g1 INTEGER, g2 INTEGER, ih INTEGER, ia INTEGER, dk REAL,
                  son_t INTEGER, bitti INTEGER DEFAULT 0)""")
+    # 04.12 kullanıcı: TERS kupon — düşen seçeneğin TERSİ (Üst düştü -> Alt, KG Var -> Yok, MS 1 -> ÇŞ X2) o anki iddaa oranıyla 50 ₺ sanal
+    c.execute("""CREATE TABLE IF NOT EXISTS ters (sid INTEGER, tur TEXT, t INTEGER, st TEXT, sov TEXT, sec TEXT, pazar TEXT, kaynak TEXT,
+                 oran REAL, tutar REAL, kaz INTEGER)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_ters ON ters(sid)")
     if "bas" not in [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]:          # 03.12 kullanıcı: maçın başlama zamanı (sinyal anında kalan süre)
         c.execute("ALTER TABLE sinyal ADD COLUMN bas INTEGER")
     return c
@@ -151,6 +155,10 @@ def pazar_cfg(st):
     return _MK["v"].get(f"2_{st}") or _MK["v"].get(f"1_{st}")
 
 
+def _haric(ad):
+    return _oyuncu(ad)
+
+
 def _oyuncu(ad):
     """04.12 kullanıcı: oyuncu pazarları (Oyuncu Gol Atar, Oyuncu Şut ...) sinyale girmez, listede görünmez"""
     a = str(ad or "").strip().lower()
@@ -253,7 +261,35 @@ def _bas(e):
     return d / 1000 if d > 1e12 else d
 
 
-def _yaz(c, tur, e, dk, g1, g2, D):
+TERS_TUTAR, TERS_MIN = 50.0, 1.15
+_IKILI = {"Alt": "Üst", "Üst": "Alt", "Var": "Yok", "Yok": "Var", "Tek": "Çift", "Çift": "Tek"}
+_IKILI_ST = {"canli": {"14", "131", "136"},
+             "onu": {"101", "60", "603", "604", "722", "723", "89", "720", "821", "91", "719"}}
+_MS_CS = {"1": "92", "88": "77"}                    # maç öncesi: MS / İY düştü -> karşı çifte şans
+
+
+def ters_bul(tur, D, O):
+    """D: {(st, sov, seçenek): (önce, şimdi)} -> her pazar (st) için en çok düşen seçeneğin TERSİ: [(st, sov, seçenek, oran, kaynak)]"""
+    en = {}
+    for (st, sov, n), (o, v) in D.items():
+        d = (o - v) / o
+        if st not in en or d > en[st][1]:
+            en[st] = ((st, sov, n, o, v), d)
+    out = []
+    for st, ((_, sov, n, o, v), d) in en.items():
+        k = None
+        if st in _IKILI_ST[tur] and n in _IKILI:
+            k = (st, sov, _IKILI[n])
+        elif tur == "onu" and st in _MS_CS and n in ("1", "0", "2"):
+            hedef = {"1", "0", "2"} - {n}
+            k = next((x for x in O if x[0] == _MS_CS[st] and set(_iki(x[2])) == hedef), None)
+        if not k or k not in O or O[k] < TERS_MIN:
+            continue
+        out.append((k[0], k[1], k[2], O[k], f"{pazar_ad(tur, st)} {sov + ' ' if sov else ''}{n} {o:g}→{v:g} (-%{round(100 * d)})"))
+    return out
+
+
+def _yaz(c, tur, e, dk, g1, g2, D, O=None):
     mac = f"{e.get('hn')} - {e.get('an')}"
     cur = c.execute("INSERT INTO sinyal (tur, iid, mac, lig, t, dk, g1, g2, n, bas) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (tur, e["i"], mac, lig_ad(e.get("ci")), int(time.time()), dk, g1, g2, len(D), int(_bas(e)) if _bas(e) else None))
@@ -261,6 +297,12 @@ def _yaz(c, tur, e, dk, g1, g2, D):
     for (st, sov, n), (once, oran) in D.items():
         c.execute("INSERT INTO dusen (sid, st, sov, pazar, sec, once, oran, dus) VALUES (?,?,?,?,?,?,?,?)",
                   (sid, st, sov, pazar_ad(tur, st), n, once, oran, round(1 - oran / once, 4)))
+    try:
+        for st, sov, n, o, kay in ters_bul(tur, {k: v for k, v in D.items() if not _haric(pazar_ad(tur, k[0]))}, O or {}):
+            c.execute("INSERT INTO ters (sid, tur, t, st, sov, sec, pazar, kaynak, oran, tutar) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (sid, tur, int(time.time()), st, sov, n, pazar_ad(tur, st), kay, o, TERS_TUTAR))
+    except Exception as ex:
+        log("HATA ters", type(ex).__name__, str(ex)[:150])
     c.commit()
     log(f"⚡ {'CANLI' if tur == 'canli' else 'MAÇ ÖNCESİ'} {mac}{f' {dk:.0f} dk {g1}-{g2}' if tur == 'canli' else ''} · {len(D)} seçenek düştü: "
         + ", ".join(f"{pazar_ad(tur, st)} {sov + ' ' if sov else ''}{n} {o:g}->{r:g}" for (st, sov, n), (o, r) in list(D.items())[:6]))
@@ -314,7 +356,7 @@ def canli_tur(c):
             del H[k]
         if len(D) >= EN_AZ and now - _CS.get(e["i"], 0) > C_SOGUK:
             _CS[e["i"]] = now
-            _yaz(c, "canli", e, dk, g1, g2, D); n_sin += 1
+            _yaz(c, "canli", e, dk, g1, g2, D, O); n_sin += 1
         time.sleep(0.12)
     for i in [i for i in _CH if i not in {e["i"] for e in E}]:
         _CH.pop(i, None)
@@ -361,7 +403,7 @@ def onu_tur(c):
             h_.append((t, v)); H[k] = h_
         if len(D) >= EN_AZ and t - _OS.get(e["i"], 0) > O_SOGUK:
             _OS[e["i"]] = t
-            _yaz(c, "onu", e, None, None, None, D); n_sin += 1
+            _yaz(c, "onu", e, None, None, None, D, O); n_sin += 1
         time.sleep(O_ARA)
     canli_ids = {e["i"] for e in E}
     for i in [i for i in _OH if i not in canli_ids]:
@@ -449,6 +491,9 @@ def sonuclandir(c):
         for rid, st, sov, sec in c.execute("SELECT rowid, st, sov, sec FROM dusen WHERE sid=?", (sid,)).fetchall():
             k = sonuc_hesap(tur, st, sov, sec, ih, ia, h, a)
             c.execute("UPDATE dusen SET kaz=? WHERE rowid=?", (None if k is None else int(k), rid))
+        for rid, st, sov, sec in c.execute("SELECT rowid, st, sov, sec FROM ters WHERE sid=?", (sid,)).fetchall():
+            k = sonuc_hesap(tur, st, sov, sec, ih, ia, h, a)
+            c.execute("UPDATE ters SET kaz=? WHERE rowid=?", (None if k is None else int(k), rid))
     c.commit()
 
 
@@ -461,6 +506,36 @@ def _kz(R):
     net = sum((o - 1) if k else -1 for o, k in R)
     return {"n": n, "tut": w, "roi": round(100 * net / n), "o": round(sum(o for o, _ in R) / n, 2),
             "beklenen": round(100 * sum(1 / o for o, _ in R) / n), "gercek": round(100 * w / n)}
+
+
+def _tkz(R):
+    """ters kupon özeti: R = [(oran, tutar, kaz)] (kaz None = açık)"""
+    B = [x for x in R if x[2] is not None]
+    yat = sum(t for _, t, _ in B)
+    net = sum(t * (o - 1) if k else -t for o, t, k in B)
+    w = sum(1 for _, _, k in B if k)
+    return {"n": len(R), "acik": len(R) - len(B), "biten": len(B), "tut": w, "yat": round(yat), "net": round(net),
+            "roi": round(100 * net / yat) if yat else None, "gercek": round(100 * w / len(B)) if B else None,
+            "beklenen": round(100 * sum(1 / o for o, _, _ in B) / len(B)) if B else None,
+            "o": round(sum(o for o, _, _ in B) / len(B), 2) if B else None}
+
+
+def ters_ozet(c, tur):
+    T = c.execute("""SELECT t.sid, t.pazar, t.sec, t.sov, t.kaynak, t.oran, t.tutar, t.kaz, s.dk FROM ters t JOIN sinyal s ON s.id=t.sid
+                     WHERE t.tur=? ORDER BY t.t DESC""", (tur,)).fetchall()
+    Tm = {}
+    for sid, pazar, sec, sov, kay, o, tt, k, dk in T:
+        Tm.setdefault(sid, []).append({"pazar": pazar, "sec": sec, "sov": sov, "kaynak": kay, "oran": o, "tutar": tt, "kaz": k})
+    R = lambda f: [(o, tt, k) for _, pz, _, _, _, o, tt, k, dk in T if f(pz, o, dk)]
+    PZ = sorted({x[1] for x in T})
+    oz = {"toplam": _tkz(R(lambda p, o, d: True)),
+          "pazar": sorted([{"ad": p, **_tkz(R(lambda q, o, d, p=p: q == p))} for p in PZ], key=lambda z: -z["n"]),
+          "oran": [{"ad": ad, **_tkz(R(lambda p, o, d, a_=a_, b_=b_: a_ <= o < b_))}
+                   for a_, b_, ad in ((1, 1.5, "oran <1.50"), (1.5, 2, "1.50–2"), (2, 3, "2–3"), (3, 999, "3+"))]}
+    if tur == "canli":
+        oz["dk"] = [{"ad": ad, **_tkz(R(lambda p, o, d, a_=a_, b_=b_: d is not None and a_ <= d < b_))}
+                    for a_, b_, ad in ((0, 46, "0–45. dk"), (46, 76, "46–75. dk"), (76, 200, "76+. dk"))]
+    return oz, Tm
 
 
 def ozet(c):
@@ -508,7 +583,13 @@ def ozet(c):
                       "skor": None if g1 is None else f"{g1}-{g2}", "n": n, "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
                       "link": f"https://www.iddaa.com/program/futbol/mac-detay/2/{iid}/tum-oranlar",
                       "d": sorted(Dm.get(sid, []), key=lambda x: -(x["dus"] or 0))})
-        out[tur] = {"n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R)} for ad, R in satir], "pazar": [{"ad": k, **v} for k, v in pazar[:25]],
+        try:
+            toz, Tm = ters_ozet(c, tur)
+        except Exception as ex:
+            log("HATA ters özet", type(ex).__name__, str(ex)[:150]); toz, Tm = None, {}
+        for x, s_ in zip(L, S[:250]):
+            x["ters"] = Tm.get(s_[0], [])
+        out[tur] = {"ters": toz, "n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R)} for ad, R in satir], "pazar": [{"ad": k, **v} for k, v in pazar[:25]],
                     "L": L, "durum": _last.get(tur) or {}}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
     return out
