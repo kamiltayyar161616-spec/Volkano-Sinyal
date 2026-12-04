@@ -92,13 +92,21 @@ Aynı pazarın alternatif çizgileri (2.5 / 2.75 / 3 Üst gibi) <b>tek seçenek<
 {% endif %}
 
 {% if sekme == 'onu' and not biten %}<div class="an-f"><span>Başlamasına:</span>{% for h, a in ((0, 'Tümü'), (1, '1 saat'), (2, '2 saat'), (3, '3 saat'), (6, '6 saat'), (12, '12 saat')) %}<a href="/pin-ani?sekme=onu{{ ('&saat=' ~ h) if h }}" class="{{ 'on' if saat == h }}">{{ a }}</a>{% endfor %}</div>{% endif %}
+{% set IDD = X.idd or {} %}
+<div class="an-h">🇹🇷 iddaa KARŞILIĞI{% if sekme == 'onu' %} + KAPANIŞ{% endif %} <span style="font-weight:400">(05.12'den itibaren)</span></div>
+<div class="an-not">{% if IDD.n %}iddaa'da karşılığı olan (MS{% if sekme == 'onu' %}, İY{% endif %}, x.5 Alt/Üst{% if sekme == 'onu' %}, takım Alt/Üst{% endif %}) <b>{{ IDD.n }}</b> seçenek · maç eşleşti <b>{{ IDD.esles }}</b> · sinyal anında iddaa'da <b>açık {{ IDD.acik }}</b>
+{% if IDD.acik %}<br>Açık olanlarda iddaa oranı Pinnacle'ın yeni oranından ortalama <b style="color:{{ '#3ccf7a' if IDD.fark > 0 else '#ff5a4f' }}">{{ '%+.1f'|format(IDD.fark) }}%</b> · iddaa daha yüksek: <b>%{{ IDD.yuksek }}</b>{% if IDD.biten %} · iddaa oranıyla oynansa: {{ IDD.biten }} kupon, {{ IDD.tut }} tuttu, ROI <b style="color:{{ '#3ccf7a' if IDD.roi > 0 else '#ff5a4f' }}">{{ '%+d'|format(IDD.roi) }}%</b>{% endif %}{% endif %}
+{% for ad, k in (('60 sn sonra', 's60'), ('3 dk sonra', 's180')) %}{% if IDD[k] %}<br>{{ ad }} iddaa: düştü <b>%{{ IDD[k].dustu }}</b> · kapandı %{{ IDD[k].kapandi }} · aynı/yükseldi %{{ IDD[k].ayni }} <span class="mut">({{ IDD[k].n }})</span>{% endif %}{% endfor %}
+{% else %}Henüz kayıt yok — yeni sinyallerde iddaa'nın o anki oranı kaydedilecek.{% endif %}
+{% if IDD.kap %}<br><b>Kapanış (maç başlarken Pinnacle):</b> düşüş devam etti <b style="color:#3ccf7a">%{{ IDD.kap.devam }}</b> · geri döndü <b style="color:#ff5a4f">%{{ IDD.kap.geri }}</b> · sinyal oranından ortalama ek düşüş <b>{{ '%+.1f'|format(IDD.kap.ek) }}%</b> <span class="mut">({{ IDD.kap.n }} seçenek)</span>{% endif %}</div>
+
 <div class="an-f"><span>Göster:</span><a href="/pin-ani?sekme={{ sekme }}" class="{{ 'on' if not biten }}">⏳ sürenler</a><a href="/pin-ani?sekme={{ sekme }}&biten=1" class="{{ 'on' if biten }}">✓ bitenler</a></div>
 {% if sekme == 'canli' %}<div class="an-f"><span>Sırala:</span><a href="/pin-ani?sekme=canli{{ '&biten=1' if biten }}" class="{{ 'on' if not sira }}">🕒 en yeni</a><a href="/pin-ani?sekme=canli{{ '&biten=1' if biten }}&sira={{ 'dus_az' if sira == 'dus' else 'dus' }}" class="{{ 'on' if sira }}">⇅ düşüş % {{ '↓ en yüksek' if sira == 'dus' else '↑ en düşük' if sira == 'dus_az' else '' }}</a></div>{% endif %}
 <div class="an-h">⚡ SİNYALLER{% if saat %} — {{ saat }} saat içinde başlayacak · {{ LL|length }} sinyal (en yakın maç üstte){% elif LL %} — son {{ LL|length }}{% if sira %} · en büyük düşüşe göre {{ 'yüksekten düşüğe' if sira == 'dus' else 'düşükten yükseğe' }}{% endif %}{% endif %}</div>
 {% macro satir(x) %}<div class="sk-r {{ 'w' if x.kaz == 1 else 'l' if x.kaz == 0 }}">
 <div><div class="sk-pz">{{ x.pazar }}</div><div class="sk-sc">{% if x.sov %}<i>{{ x.sov }}</i>{% endif %}{{ x.sec }}</div></div>
 <div class="sk-or"><span class="o">{{ x.once }} → <b>{{ x.oran }}</b></span><span class="d {{ 'b' if (x.dus or 0) >= 0.10 }}">-%{{ '%.0f'|format(100 * (x.dus or 0)) }}</span>{% if x.kaz == 1 %}<span class="s ok">✓ tuttu</span>{% elif x.kaz == 0 %}<span class="s no">✗ yattı</span>{% elif x.ret is not none %}<span class="s">↺ iade</span>{% endif %}</div>
-</div>{% endmacro %}
+</div>{% if x.idu and x.idu != 'karşılık yok' %}<div class="sk-r" style="padding-top:0;border-top:0;font-size:11px;color:var(--chalk-dim)"><div>🇹🇷 iddaa: {% if x.idu == 'açık' %}<b style="color:{{ '#3ccf7a' if x.idd > x.oran else 'inherit' }}">{{ x.idd }}</b> açık{% if x.i60 is not none %} · 60 sn: {{ x.i60 if x.i60 else 'kapalı' }}{% endif %}{% if x.i180 is not none %} · 3 dk: {{ x.i180 if x.i180 else 'kapalı' }}{% endif %}{% else %}{{ x.idu }}{% endif %}{% if x.kap %} · kapanış Pinnacle {{ x.kap }}{% endif %}</div></div>{% elif x.kap %}<div class="sk-r" style="padding-top:0;border-top:0;font-size:11px;color:var(--chalk-dim)"><div>kapanış Pinnacle {{ x.kap }}</div></div>{% endif %}{% endmacro %}
 {% for s in LL or [] %}{% set tut = s.d|selectattr('kaz', 'equalto', 1)|list|length %}{% set yat = s.d|selectattr('kaz', 'equalto', 0)|list|length %}
 <div class="sk {{ 'ac' if not s.son and not s.sonucsuz }}">
 <div class="sk-h">

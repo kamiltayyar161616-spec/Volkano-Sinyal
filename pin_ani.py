@@ -36,6 +36,12 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS dusen (sid INTEGER, per INTEGER, tip TEXT, yan TEXT, sec TEXT, cizgi REAL, pazar TEXT, ad TEXT,
                  once REAL, oran REAL, dus REAL, ret REAL, kaz INTEGER)""")
     c.execute("CREATE INDEX IF NOT EXISTS ix_pd ON dusen(sid)")
+    # 05.12 kullanıcı: iddaa karşılığı (sinyal anı oranı + açık mı; canlıda 60/180 sn sonra) ve maç öncesi kapanış oranı
+    have = [r[1] for r in c.execute("PRAGMA table_info(dusen)")]
+    for k, tip in (("idd_iid", "INTEGER"), ("idd_st", "TEXT"), ("idd_sov", "TEXT"), ("idd_sec", "TEXT"), ("idd_durum", "TEXT"),
+                   ("idd", "REAL"), ("idd60", "REAL"), ("idd180", "REAL"), ("kapanis", "REAL")):
+        if k not in have:
+            c.execute(f"ALTER TABLE dusen ADD COLUMN {k} {tip}")
     c.execute("""CREATE TABLE IF NOT EXISTS takip (pid INTEGER PRIMARY KEY, mac TEXT, bas INTEGER, g1 INTEGER, g2 INTEGER, ih INTEGER, ia INTEGER,
                  son_t INTEGER, bitti INTEGER DEFAULT 0)""")
     return c
@@ -174,6 +180,141 @@ def getiri(per, tip, yan, sec, L, oran, h, a, ih, ia):
     return r(L)
 
 
+# ---------------------------------------------------------------- iddaa karşılığı (05.12)
+_IE = {"canli": {"t": 0, "L": []}, "onu": {"t": 0, "L": []}}
+_TAKIP = []                                  # canlı: [(zaman, rowid, iid, (st, sov, sec), sütun)]
+
+
+def _tok(ad):
+    from iddaa_ani import _norm
+    try:
+        from toto_tab import _TR_EN
+    except Exception:
+        _TR_EN = {}
+    return {_TR_EN.get(w, w) for w in _norm(ad)}
+
+
+def idd_liste(tur):
+    """iddaa etkinlikleri (canlı 60 sn, maç öncesi 10 dk önbellek): [(iid, ev_tok, dep_tok, bas)]"""
+    import iddaa_ani as IA
+    x = _IE[tur]
+    if time.time() - x["t"] < (60 if tur == "canli" else 600) and x["L"]:
+        return x["L"]
+    try:
+        E = [e for e in IA._events() if e.get("il")] if tur == "canli" else IA._events_onu()
+        x["L"] = [(e["i"], _tok(e.get("hn")), _tok(e.get("an")), IA._bas(e)) for e in E if e.get("hn") and e.get("an")]
+        x["t"] = time.time()
+    except Exception as ex:
+        log("iddaa liste HATA", tur, type(ex).__name__, str(ex)[:120])
+    return x["L"]
+
+
+def idd_esle(tur, mac, bas):
+    """Pinnacle 'Ev - Dep' + başlama -> iddaa etkinlik no (iki takım eşleşmeli, başlama ±30 dk, tek aday)"""
+    try:
+        ev, dep = mac.split(" - ", 1)
+    except ValueError:
+        return None
+    e, d = _tok(ev), _tok(dep)
+    if not e or not d:
+        return None
+    A = []
+    for i, ge, gd, b in idd_liste(tur):
+        if not (e & ge) or not (d & gd):
+            continue
+        if bas and b and abs(b - bas) > 1800:
+            continue
+        A.append((len(e & ge) + len(d & gd), i))
+    A.sort()
+    if len(A) == 1 or (len(A) > 1 and A[-1][0] > A[-2][0]):
+        return A[-1][1]
+    return None
+
+
+def idd_pazar(tur, per, tip, yan, sec, L):
+    """Pinnacle seçeneği -> iddaa (st, sov, seçenek); karşılığı yoksa None (Asya handikap, çeyrek/tam çizgiler)"""
+    ms = {"home": "1", "draw": "0", "away": "2"}
+    au = {"over": "Üst", "under": "Alt"}
+    yarim = L is not None and abs((L * 2) % 2 - 1) < 1e-9          # x.5
+    if tip == "moneyline":
+        st = {("canli", 0): "4", ("onu", 0): "1", ("onu", 1): "88"}.get((tur, per))
+        return (st, "", ms[sec]) if st and sec in ms else None
+    if not yarim or sec not in au:
+        return None
+    if tip == "total":
+        st = {("canli", 0): "14", ("onu", 0): "101", ("onu", 1): "60"}.get((tur, per))
+    elif tip == "team_total" and tur == "onu":
+        st = {(0, "home"): "603", (0, "away"): "604", (1, "home"): "722", (1, "away"): "723"}.get((per, yan))
+    else:
+        st = None
+    return (st, f"{L:g}", au[sec]) if st else None
+
+
+def idd_oranlar(iid):
+    import iddaa_ani as IA
+    d = IA.SI.get(IA.DETAY.format(iid), timeout=10).json().get("data") or {}
+    O = IA.oranlar(d)
+    kapali = {(str(m.get("st")), str(m.get("sov")) if m.get("sov") is not None else "") for m in d.get("m", []) or [] if m.get("s") != 1}
+    return O, kapali
+
+
+def idd_kaydet(c, tur, sid, b):
+    """sinyal anında: her düşen seçeneğin iddaa karşılığı ve oranı (durum: açık / kapalı / pazar yok / eşleşmedi / karşılık yok)"""
+    R = c.execute("SELECT rowid, per, tip, yan, sec, cizgi FROM dusen WHERE sid=?", (sid,)).fetchall()
+    iid = idd_esle(tur, b["mac"], b["bas"])
+    O, kap = ({}, set())
+    if iid:
+        try:
+            O, kap = idd_oranlar(iid)
+        except Exception:
+            iid = None
+    now = time.time()
+    for rid, per, tip, yan, sec, L in R:
+        k = idd_pazar(tur, per, tip, yan, sec, L)
+        if not k:
+            c.execute("UPDATE dusen SET idd_durum='karşılık yok' WHERE rowid=?", (rid,)); continue
+        if not iid:
+            c.execute("UPDATE dusen SET idd_durum='eşleşmedi', idd_st=?, idd_sov=?, idd_sec=? WHERE rowid=?", (*k, rid)); continue
+        v = O.get(k)
+        du = "açık" if v else "kapalı" if (k[0], k[1]) in kap else "pazar yok"
+        c.execute("UPDATE dusen SET idd_iid=?, idd_st=?, idd_sov=?, idd_sec=?, idd_durum=?, idd=? WHERE rowid=?", (iid, *k, du, v, rid))
+        if tur == "canli" and du in ("açık", "kapalı"):
+            _TAKIP.append((now + 60, rid, iid, k, "idd60"))
+            _TAKIP.append((now + 180, rid, iid, k, "idd180"))
+    c.commit()
+
+
+def idd_takip(c):
+    """canlı: sinyalden 60 / 180 sn sonra iddaa'nın aynı seçenekteki oranı (iddaa da düştü mü, kaç sn geriden geliyor)"""
+    now = time.time()
+    hazir = [x for x in _TAKIP if x[0] <= now]
+    if not hazir:
+        return
+    _TAKIP[:] = [x for x in _TAKIP if x[0] > now]
+    cache = {}
+    for _, rid, iid, k, kol in hazir:
+        if iid not in cache:
+            try:
+                cache[iid] = idd_oranlar(iid)[0]
+            except Exception:
+                cache[iid] = None
+        if cache[iid] is not None:
+            c.execute(f"UPDATE dusen SET {kol}=? WHERE rowid=?", (cache[iid].get(k) or 0, rid))     # 0 = o an kapalı
+    c.commit()
+
+
+def kapanis_guncelle(c, M, O):
+    """maç öncesi: başlamamış sinyallerin düşen seçeneklerinin son görülen Pinnacle oranı = kapanış"""
+    now = time.time()
+    R = c.execute("""SELECT d.rowid, s.mid, d.per, d.tip, d.yan, d.sec, d.cizgi FROM dusen d JOIN sinyal s ON s.id=d.sid
+                     WHERE s.tur='onu' AND s.bas > ?""", (now,)).fetchall()
+    for rid, mid, per, tip, yan, sec, L in R:
+        v = O.get((mid, per, tip, yan or "", sec, L))
+        if v:
+            c.execute("UPDATE dusen SET kapanis=? WHERE rowid=?", (v, rid))
+    c.commit()
+
+
 # ---------------------------------------------------------------- tespit
 _ON = {"canli": None, "onu": None}        # bir önceki okuma: (alindi, M, O)
 _SON = {}                                  # (tur, mid) -> son sinyal t
@@ -191,6 +332,11 @@ def tara(c, tur):
     n_sin = 0
     if tur == "canli":
         _takip(c, M)
+    else:
+        try:
+            kapanis_guncelle(c, M, O)
+        except Exception as ex:
+            log("HATA kapanış", type(ex).__name__, str(ex)[:120])
     if on and 0 < al - on[0] <= ARALIK[tur]:
         _, Mo, Oo, _ = on
         G = {}                                                   # mid -> {grup: (anahtar, önce, şimdi, düşüş)}
@@ -217,7 +363,11 @@ def tara(c, tur):
         for mid, x in G.items():
             if len(x) >= EN_AZ and t - _SON.get((tur, mid), 0) > SOGUK[tur]:
                 _SON[(tur, mid)] = t
-                _yaz(c, tur, mid, M[mid], x); n_sin += 1
+                sid = _yaz(c, tur, mid, M[mid], x); n_sin += 1
+                try:
+                    idd_kaydet(c, tur, sid, M[mid])
+                except Exception as ex:
+                    log("HATA iddaa karşılığı", type(ex).__name__, str(ex)[:150])
     _ON[tur] = (al, M, O, mt)
     _last[tur] = {"at": int(time.time()), "mac": len(M), "secenek": len(O), "yeni": n_sin, "veri": int(al)}
     return len(M), n_sin
@@ -233,8 +383,10 @@ def _yaz(c, tur, mid, b, x):
         c.execute("INSERT INTO dusen (sid, per, tip, yan, sec, cizgi, pazar, ad, once, oran, dus) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                   (sid, per, tip, yan, sec, L, pazar_ad(per, tip, yan), sec_ad(tip, sec, L), o, v, round(d, 4)))
     c.commit()
+    _ = sid
     log(f"📌 {'CANLI' if tur == 'canli' else 'MAÇ ÖNCESİ'} {b['mac']}{' ' + str(s[0]) + '-' + str(s[1]) if tur == 'canli' else ''} · {len(x)} seçenek: "
         + ", ".join(f"{pazar_ad(k[1], k[2], k[3])} {sec_ad(k[2], k[4], k[5])} {o:g}->{v:g}" for (k, o, v, d) in list(x.values())[:6]))
+    return sid
 
 
 def _takip(c, M):
@@ -293,6 +445,36 @@ def _kz(R):
             "beklenen": round(100 * sum(1 / o for o, _ in R) / n), "gercek": round(100 * w / n)}
 
 
+def idd_ozet(X, tur):
+    """iddaa karşılığı + (maç öncesi) kapanış özeti — sadece 05.12 sonrası kayıtlı satırlar"""
+    Y = [x for x in X if x.get("idu") and x["idu"] != "karşılık yok"]
+    o = {"n": len(Y), "esles": sum(1 for x in Y if x["idu"] != "eşleşmedi"), "acik": 0}
+    A = [x for x in Y if x["idu"] == "açık" and x.get("idd")]
+    o["acik"] = len(A)
+    if A:
+        o["fark"] = round(100 * (sum(x["idd"] / x["oran"] for x in A) / len(A) - 1), 1)       # iddaa, Pinnacle'ın yeni oranından % kaç yüksek
+        o["yuksek"] = round(100 * sum(1 for x in A if x["idd"] > x["oran"]) / len(A))
+        B = [x for x in A if x.get("kaz") is not None]
+        o["biten"] = len(B)
+        if B:
+            o["tut"] = sum(x["kaz"] for x in B)
+            o["roi"] = round(100 * sum((x["idd"] - 1) if x["kaz"] else -1 for x in B) / len(B))
+        if tur == "canli":
+            for kol, ad in (("i60", "s60"), ("i180", "s180")):
+                Z = [x for x in A if x.get(kol) is not None]
+                if Z:
+                    o[ad] = {"n": len(Z), "dustu": round(100 * sum(1 for x in Z if 0 < x[kol] < x["idd"] * 0.995) / len(Z)),
+                             "kapandi": round(100 * sum(1 for x in Z if not x[kol]) / len(Z)),
+                             "ayni": round(100 * sum(1 for x in Z if x[kol] and x[kol] >= x["idd"] * 0.995) / len(Z))}
+    if tur == "onu":
+        K = [x for x in X if x.get("kap")]
+        if K:
+            o["kap"] = {"n": len(K), "devam": round(100 * sum(1 for x in K if x["kap"] < x["oran"] * 0.995) / len(K)),
+                        "geri": round(100 * sum(1 for x in K if x["kap"] > x["oran"] * 1.005) / len(K)),
+                        "ek": round(100 * sum((x["oran"] - x["kap"]) / x["oran"] for x in K) / len(K), 1)}
+    return o
+
+
 def _sure(z):
     z = max(0, int(z))
     return (f"{z // 3600} sa " if z >= 3600 else "") + f"{z % 3600 // 60} dk {z % 60} sn"
@@ -303,9 +485,11 @@ def ozet(c):
     for tur in ("canli", "onu"):
         S = c.execute("SELECT id, mac, lig, t, bas, dk, g1, g2, n, h, a, ih, ia FROM sinyal WHERE tur=? ORDER BY t DESC", (tur,)).fetchall()
         Dm = {}
-        for sid, pazar, ad, once, oran, dus, ret, kaz in c.execute(
-                "SELECT d.sid, d.pazar, d.ad, d.once, d.oran, d.dus, d.ret, d.kaz FROM dusen d JOIN sinyal s ON s.id=d.sid WHERE s.tur=?", (tur,)):
-            Dm.setdefault(sid, []).append({"pazar": pazar, "sov": "", "sec": ad, "once": once, "oran": oran, "dus": dus, "ret": ret, "kaz": kaz})
+        for sid, pazar, ad, once, oran, dus, ret, kaz, idu, idd, i60, i180, kap in c.execute(
+                """SELECT d.sid, d.pazar, d.ad, d.once, d.oran, d.dus, d.ret, d.kaz, d.idd_durum, d.idd, d.idd60, d.idd180, d.kapanis
+                   FROM dusen d JOIN sinyal s ON s.id=d.sid WHERE s.tur=?""", (tur,)):
+            Dm.setdefault(sid, []).append({"pazar": pazar, "sov": "", "sec": ad, "once": once, "oran": oran, "dus": dus, "ret": ret, "kaz": kaz,
+                                           "idu": idu, "idd": idd, "i60": i60, "i180": i180, "kap": kap})
         biten = [s for s in S if s[9] is not None]
         R = lambda f: [(x["oran"], x["ret"]) for s in biten for x in Dm.get(s[0], []) if f(s, x)]
         satir = [("TOPLAM", R(lambda s, x: True))]
@@ -338,7 +522,7 @@ def ozet(c):
                       "sonucsuz": h is None and time.time() > (bas or t) + 4 * 3600,
                       "link": "https://www.pinnacle.com/en/soccer/matchups/live/" if tur == "canli" else "https://www.pinnacle.com/en/soccer/matchups/",
                       "d": sorted(Dm.get(sid, []), key=lambda x: -(x["dus"] or 0))})
-        out[tur] = {"n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R_)} for ad, R_ in satir],
+        out[tur] = {"idd": idd_ozet([x for s in S for x in Dm.get(s[0], [])], tur), "n": len(S), "biten": len(biten), "tablo": [{"ad": ad, **_kz(R_)} for ad, R_ in satir],
                     "pazar": [{"ad": k, **v} for k, v in pazar[:25]], "L": L, "durum": _last.get(tur) or {}}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
     return out
@@ -367,6 +551,10 @@ def calis():
                     log(f"{tur}: {r[0]} maç · yeni sinyal {r[1]}")
             except Exception as ex:
                 log("HATA", tur, type(ex).__name__, str(ex)[:200]); traceback.print_exc()
+        try:
+            idd_takip(c)
+        except Exception as ex:
+            log("HATA iddaa takip", type(ex).__name__, str(ex)[:120])
         if time.time() - t_oz > 60:
             t_oz = time.time()
             try:
