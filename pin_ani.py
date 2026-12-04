@@ -38,6 +38,10 @@ def db():
     c.execute("CREATE INDEX IF NOT EXISTS ix_pd ON dusen(sid)")
     # 05.12 kullanıcı: CANLI KUPON — her düşen seçenek iddaa'da açıksa o anki iddaa oranıyla 50 ₺ sanal (kasa 10.000); oynanamayan "reddedildi"
     c.execute("""CREATE TABLE IF NOT EXISTS kupon (rid INTEGER PRIMARY KEY, sid INTEGER, t INTEGER, durum TEXT, neden TEXT, oran REAL, tutar REAL)""")
+    have_s = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
+    for k_, tip_ in (("idd_g1", "INTEGER"), ("idd_g2", "INTEGER"), ("skor_durum", "TEXT")):
+        if k_ not in have_s:
+            c.execute(f"ALTER TABLE sinyal ADD COLUMN {k_} {tip_}")
     have_k = [r[1] for r in c.execute("PRAGMA table_info(kupon)")]
     for k_, tip_ in (("st", "TEXT"), ("sov", "TEXT"), ("sec", "TEXT"), ("kaz", "INTEGER")):     # 05.12: iddaa seçeneği (çizgi eşlenmiş olabilir) + kendi sonucu
         if k_ not in have_k:
@@ -293,7 +297,25 @@ def idd_oranlar(iid):
     d = IA.SI.get(IA.DETAY.format(iid), timeout=10).json().get("data") or {}
     O = IA.oranlar(d)
     kapali = {(str(m.get("st")), str(m.get("sov")) if m.get("sov") is not None else "") for m in d.get("m", []) or [] if m.get("s") != 1}
+    _SKOR[iid] = IA._skor(d)                    # (ev, dep, dk, var) — 05.12: iddaa skoru (Pinnacle'la karşılaştırma)
     return O, kapali
+
+
+_SKOR = {}
+
+
+def skor_durum(pin, idd):
+    """Pinnacle skoru vs iddaa skoru -> aynı / iddaa önde (Pinnacle gol gecikmesi) / Pinnacle önde / farklı"""
+    if not pin or not idd or None in pin[:2] or None in idd[:2]:
+        return None
+    p1, p2 = pin[:2]; i1, i2 = idd[:2]
+    if (p1, p2) == (i1, i2):
+        return "aynı"
+    if i1 >= p1 and i2 >= p2:
+        return "iddaa önde"
+    if p1 >= i1 and p2 >= i2:
+        return "Pinnacle önde"
+    return "farklı"
 
 
 def idd_kaydet(c, tur, sid, b):
@@ -306,6 +328,10 @@ def idd_kaydet(c, tur, sid, b):
             O, kap = idd_oranlar(iid)
         except Exception:
             iid = None
+    if tur == "canli" and iid and _SKOR.get(iid) and _SKOR[iid][3]:
+        isk = _SKOR[iid]
+        c.execute("UPDATE sinyal SET idd_g1=?, idd_g2=?, skor_durum=? WHERE id=?",
+                  (isk[0], isk[1], skor_durum(b.get("skor"), isk), sid))
     now = time.time()
     for rid, per, tip, yan, sec, L in R:
         k = idd_pazar(tur, per, tip, yan, sec, L)
@@ -347,7 +373,7 @@ def _kupon(c, rid, sid, oran, du, k=None):
 
 def kupon_ozet(c):
     R = c.execute("""SELECT k.durum, k.neden, k.oran, k.tutar, k.kaz, d.pazar, d.ad, d.oran, d.dus, s.mac, s.lig, s.t, s.dk, s.bas, s.g1, s.g2,
-                            s.h, s.a, d.idd60, k.sov, k.sec
+                            s.h, s.a, d.idd60, k.sov, k.sec, s.skor_durum, s.idd_g1, s.idd_g2
                      FROM kupon k JOIN dusen d ON d.rowid=k.rid JOIN sinyal s ON s.id=k.sid ORDER BY k.t DESC, d.dus DESC""").fetchall()
     O = [r for r in R if r[0] == "oynandı"]
     B = [r for r in O if r[4] is not None]
@@ -363,15 +389,22 @@ def kupon_ozet(c):
         x[0] += 1; x[1] += r[4]; x[2] += (r[2] - 1) if r[4] else -1
     L = []
     for r in R[:200]:
-        du, ned, o, tt, kaz, pz, ad, po, dus, mac, lig, t, dk, bas, g1, g2, h, a, i60, ksov, ksec = r
+        du, ned, o, tt, kaz, pz, ad, po, dus, mac, lig, t, dk, bas, g1, g2, h, a, i60, ksov, ksec, sd, ig1, ig2 = r
         isec = f"{ksov} {ksec}".strip() if ksec else None
         gec = _gecen((0, 0, 0, t, bas, None)) if bas else (int(dk) if dk is not None else None)    # başlamadan geçen süre (Pinnacle dk'sı devre içi olabiliyor)
         L.append({"durum": du, "neden": ned, "oran": o, "tutar": tt, "kaz": kaz if du == "oynandı" else None, "pazar": pz, "sec": ad,
-                  "pin": po, "dus": dus, "isec": isec, "mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"),
+                  "pin": po, "dus": dus, "isec": isec, "sd": sd, "iskor": None if ig1 is None else f"{ig1}-{ig2}", "mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"),
                   "dk": gec, "skor": None if g1 is None else f"{g1}-{g2}", "son": None if h is None else f"{h}-{a}", "i60": i60,
                   "net": None if kaz is None or du != "oynandı" else round(tt * (o - 1) if kaz else -tt)})
     acik = sum(r[3] for r in O if r[4] is None)
-    return {"kasa0": KUPON_KASA, "bakiye": round(KUPON_KASA + net), "acik": round(acik), "net": round(net),
+    SD = []
+    for ad in ("aynı", "iddaa önde", "Pinnacle önde", "farklı", None):
+        X = [r for r in B if r[21] == ad]
+        if X:
+            nt = sum(r[3] * (r[2] - 1) if r[4] else -r[3] for r in X); yt = sum(r[3] for r in X)
+            SD.append({"ad": ad or "skor bilinmiyor", "n": len(X), "tut": sum(r[4] for r in X), "net": round(nt),
+                       "roi": round(100 * nt / yt) if yt else 0, "ima": round(100 * sum(1 / r[2] for r in X) / len(X))})
+    return {"sd": SD, "kasa0": KUPON_KASA, "bakiye": round(KUPON_KASA + net), "acik": round(acik), "net": round(net),
             "roi": round(100 * net / yat) if yat else None, "n": len(R), "oyn": len(O), "biten": len(B), "tut": sum(r[4] for r in B),
             "ima": round(100 * sum(1 / r[2] for r in B) / len(B)) if B else None,
             "red": sorted(red.items(), key=lambda z: -z[1]), "nred": sum(red.values()),
