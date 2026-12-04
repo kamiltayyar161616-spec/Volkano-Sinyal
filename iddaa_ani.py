@@ -262,6 +262,52 @@ def _bas(e):
 
 
 TERS_TUTAR, TERS_MIN = 50.0, 1.15
+# 04.12 kullanıcı: kademeli tutar — her tür (canlı / maç öncesi) ayrı 5000 ₺ sanal kasa. Kupon en az 50 ₺.
+# Kuponun grupları (canlı dk bandı, pazar, oran bandı) içinde 30+ kuponu bitmiş olanlar "kanıtlı" sayılır; hepsinin birim ROI'si
+# pozitifse yarım Kelly (p = 1/oran × grubun gerçek/ima katsayısı, 20 kupon ağırlıkla 1'e çekilir), en çok 300 ₺. Biri bile
+# eksideyse ya da kanıtlı grup yoksa 50 ₺.
+TERS_KASA, TERS_MAX, TERS_KANIT, TERS_CEK = 5000.0, 300.0, 30, 20
+_DK_BANT = ((0, 46, "0–45. dk"), (46, 76, "46–75. dk"), (76, 200, "76+. dk"))
+_OR_BANT = ((1, 1.5, "oran <1.50"), (1.5, 2, "1.50–2"), (2, 3, "2–3"), (3, 999, "3+"))
+
+
+def _bant(B, x):
+    return next((ad for a_, b_, ad in B if x is not None and a_ <= x < b_), None)
+
+
+def ters_kasa(c, tur):
+    R = c.execute("SELECT tutar, oran, kaz FROM ters WHERE tur=?", (tur,)).fetchall()
+    net = sum(t * (o - 1) if k else -t for t, o, k in R if k is not None)
+    acik = sum(t for t, o, k in R if k is None)
+    return {"kasa0": TERS_KASA, "bakiye": round(TERS_KASA + net), "acik": round(acik), "serbest": round(TERS_KASA + net - acik)}
+
+
+def ters_tutar(c, tur, pazar, oran, dk):
+    """kademeli tutar + hangi gruba göre büyüdüğü"""
+    R = c.execute("SELECT t.pazar, t.oran, t.kaz, s.dk FROM ters t JOIN sinyal s ON s.id=t.sid WHERE t.tur=? AND t.kaz IS NOT NULL",
+                  (tur,)).fetchall()
+    gr = [("pazar", pazar, [(o, k) for p, o, k, d in R if p == pazar]),
+          ("oran", _bant(_OR_BANT, oran), [(o, k) for p, o, k, d in R if _bant(_OR_BANT, o) == _bant(_OR_BANT, oran)])]
+    if tur == "canli" and dk is not None:
+        gr.append(("dk", _bant(_DK_BANT, dk), [(o, k) for p, o, k, d in R if _bant(_DK_BANT, d) == _bant(_DK_BANT, dk)]))
+    kanit = []
+    for tip, ad, X in gr:
+        if len(X) >= TERS_KANIT:
+            roi = sum((o - 1) if k else -1 for o, k in X) / len(X)
+            if roi <= 0:
+                return TERS_TUTAR, None
+            w = sum(k for o, k in X); ima = sum(1 / o for o, k in X) / len(X)
+            # grubun "oranın üstünde tutma" katsayısı (gerçek isabet / ima), 20 kupon ağırlıkla 1'e çekilir — farklı oranlara taşınabilir
+            kanit.append(((w + TERS_CEK * ima) / ((len(X) + TERS_CEK) * ima), ad))
+    if not kanit:
+        return TERS_TUTAR, None
+    kat, ad = min(kanit)                                 # en temkinli grup
+    p = min(0.95, kat / oran)
+    f = (p * oran - 1) / (oran - 1) / 2 if oran > 1 else 0
+    if f <= 0:
+        return TERS_TUTAR, None
+    t = round(ters_kasa(c, tur)["serbest"] * f / 10) * 10
+    return float(min(TERS_MAX, max(TERS_TUTAR, t))), ad
 _IKILI = {"Alt": "Üst", "Üst": "Alt", "Var": "Yok", "Yok": "Var", "Tek": "Çift", "Çift": "Tek"}
 _IKILI_ST = {"canli": {"14", "131", "136"},
              "onu": {"101", "60", "603", "604", "722", "723", "89", "720", "821", "91", "719"}}
@@ -299,8 +345,11 @@ def _yaz(c, tur, e, dk, g1, g2, D, O=None):
                   (sid, st, sov, pazar_ad(tur, st), n, once, oran, round(1 - oran / once, 4)))
     try:
         for st, sov, n, o, kay in ters_bul(tur, {k: v for k, v in D.items() if not _haric(pazar_ad(tur, k[0]))}, O or {}):
+            tt, grup = ters_tutar(c, tur, pazar_ad(tur, st), o, dk)
+            if grup:
+                kay += f" · büyüdü: {grup}"
             c.execute("INSERT INTO ters (sid, tur, t, st, sov, sec, pazar, kaynak, oran, tutar) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                      (sid, tur, int(time.time()), st, sov, n, pazar_ad(tur, st), kay, o, TERS_TUTAR))
+                      (sid, tur, int(time.time()), st, sov, n, pazar_ad(tur, st), kay, o, tt))
     except Exception as ex:
         log("HATA ters", type(ex).__name__, str(ex)[:150])
     c.commit()
@@ -533,8 +582,8 @@ def ters_ozet(c, tur):
           "oran": [{"ad": ad, **_tkz(R(lambda p, o, d, a_=a_, b_=b_: a_ <= o < b_))}
                    for a_, b_, ad in ((1, 1.5, "oran <1.50"), (1.5, 2, "1.50–2"), (2, 3, "2–3"), (3, 999, "3+"))]}
     if tur == "canli":
-        oz["dk"] = [{"ad": ad, **_tkz(R(lambda p, o, d, a_=a_, b_=b_: d is not None and a_ <= d < b_))}
-                    for a_, b_, ad in ((0, 46, "0–45. dk"), (46, 76, "46–75. dk"), (76, 200, "76+. dk"))]
+        oz["dk"] = [{"ad": ad, **_tkz(R(lambda p, o, d, a_=a_, b_=b_: d is not None and a_ <= d < b_))} for a_, b_, ad in _DK_BANT]
+    oz["kasa"] = ters_kasa(c, tur)
     return oz, Tm
 
 
