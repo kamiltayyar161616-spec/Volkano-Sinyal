@@ -151,6 +151,11 @@ def pazar_cfg(st):
     return _MK["v"].get(f"2_{st}") or _MK["v"].get(f"1_{st}")
 
 
+def _oyuncu(ad):
+    """04.12 kullanıcı: oyuncu pazarları (Oyuncu Gol Atar, Oyuncu Şut ...) sinyale girmez, listede görünmez"""
+    return str(ad or "").strip().lower().startswith("oyuncu")
+
+
 def pazar_ad(tur, st):
     k = (CANLI if tur == "canli" else ONU).get(str(st))
     return k[0] if k else (pazar_cfg(st) or f"st{st}")
@@ -345,6 +350,8 @@ def onu_tur(c):
         O = oranlar(d)
         D = {}
         for k, v in O.items():
+            if _oyuncu(pazar_ad("onu", k[0])):
+                continue
             h_ = [x for x in H.get(k, []) if t - x[0] <= O_PENCERE]
             if h_:
                 onc = h_[-1][1]                                        # 03.12 kullanıcı: AYNI ANDA — bir önceki taramaya göre bu taramada ≥%5 düştü
@@ -464,7 +471,10 @@ def ozet(c):
                 "SELECT d.sid, d.st, d.sov, d.pazar, d.sec, d.once, d.oran, d.dus, d.kaz FROM dusen d JOIN sinyal s ON s.id=d.sid WHERE s.tur=?", (tur,)):
             if pazar.startswith("st") and pazar[2:].isdigit():
                 pazar = pazar_cfg(st) or pazar                  # 03.12: bilinmeyen kod -> iddaa'nın pazar adı
+            if _oyuncu(pazar):
+                continue
             Dm.setdefault(sid, []).append({"st": st, "sov": sov, "pazar": pazar, "sec": sec, "once": once, "oran": oran, "dus": dus, "kaz": kaz})
+        S = [s[:8] + (len(Dm.get(s[0], [])),) + s[9:] for s in S if len(Dm.get(s[0], [])) >= EN_AZ]     # oyuncu pazarları çıkınca <3 kalan eski sinyal gizlenir
         biten = [s for s in S if s[9] is not None]
         T = [(x["oran"], x["kaz"]) for s in biten for x in Dm.get(s[0], [])]
         satir = [("TOPLAM", T)]
