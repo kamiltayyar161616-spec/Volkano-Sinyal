@@ -402,13 +402,27 @@ def tur(c):
     return n_mac, n_esl, n_pin, yeni
 
 
+def _goaloo(mac, t, dk):
+    """04.12: iddaa'da sonuç yoksa Goaloo (yalnız BİTMİŞ maç, iki takım adı eşleşmeli). başlama ≈ sinyal anı − dakika"""
+    try:
+        from iddaa_ani import goaloo_sonuc
+        bas = t - 60 * ((dk or 0) + (15 if (dk or 0) > 45 else 0))
+        r = goaloo_sonuc(mac, bas)
+        return r if r and r[0] is not None else None
+    except Exception:
+        return None
+
+
 def sonuclandir(c):
     import iddaa_skor
-    for key, iid, bahis, cz in c.execute("SELECT key, iid, bahis, cizgi FROM kupon WHERE kaz IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall():
+    for key, iid, bahis, cz, mac, t, dk in c.execute("SELECT key, iid, bahis, cizgi, mac, t, dk FROM kupon WHERE kaz IS NULL AND t < ?",
+                                                     (int(time.time()) - 1800,)).fetchall():
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
             r = None
+        if not r or r[0] is None:
+            r = _goaloo(mac, t, dk)
         if not r or r[0] is None:
             continue
         h, a = r[0], r[1]
@@ -456,16 +470,18 @@ def ozet(c):
         c.execute("ALTER TABLE iz ADD COLUMN gol_sn INTEGER")
     except sqlite3.OperationalError:
         pass
-    bek = c.execute("SELECT key, iid, t, mid FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall()
+    bek = c.execute("SELECT key, iid, t, mid, mac, dk FROM iz WHERE h IS NULL AND t < ?", (int(time.time()) - 1800,)).fetchall()
     gsz = c.execute("SELECT key, iid, t, g1, g2 FROM iz WHERE gol_sn IS NULL").fetchall()
     MID, SK = tt_tara({r[1] for r in bek if not r[3]} | {r[1] for r in gsz})
-    for key, iid, t, mid_ in bek:
+    for key, iid, t, mid_, mac_, dk_ in bek:
         if mid_:
             MID[iid] = mid_
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
             r = None
+        if not r or r[0] is None:
+            r = _goaloo(mac_, t, dk_)
         if (not r or r[0] is None) and MID.get(iid) and time.time() - t > 3 * 3600:
             try:
                 r = CM._m7_sonuc(MID[iid])                     # 29.11: iddaa sonucu yoksa 7M
