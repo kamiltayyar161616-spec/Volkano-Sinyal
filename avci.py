@@ -31,7 +31,7 @@ REF_DK = 120
 KASA0, MIN_BAHIS, MAX_BAHIS, KELLY_PAY = 5000.0, 100.0, 500.0, 0.5   # sanal kasa: her YAKALA sinyaline tek maçlık kupon
 TARAF = ("1", "X", "2")
 # Pinnacle–Volkano (26.11 kullanıcı): aynı Pinnacle düşüş kuralı, Volkano oranı adilden %10+ yüksekse YAKALA (vergi sadece kazançtan düşülür).
-VK_KASA0, VK_MIN, VK_VERGI = 20.0, 1.0, 0.12       # € · en az 1 € · üst sınır yok (yarım Kelly) · Volkano net kârdan %12
+VK_KASA0, VK_MIN, VK_VERGI = 100.0, 1.0, 0.12      # 04.12: sıfırlandı, 100 €; artık 1xBet sinyallerinin aynısı Volkano oranıyla       # € · en az 1 € · üst sınır yok (yarım Kelly) · Volkano net kârdan %12
 _vkc = {}                        # mid -> (t, {"1","X","2"} Volkano oranı ya da None)
 _vk_hata = []                    # Volkano kontrolünde yakalanan hatalar (son 20, sayfada)
 _last = {"at": None, "log": "", "hata": None, "izle": 0}
@@ -46,6 +46,14 @@ def _dt(x):
 def db():
     os.makedirs(KLASOR, exist_ok=True)
     c = sqlite3.connect(DB, timeout=30)
+    c.execute("CREATE TABLE IF NOT EXISTS surum (ad TEXT PRIMARY KEY)")
+    if not c.execute("SELECT 1 FROM surum WHERE ad='vk_1xb_0412'").fetchone():
+        # 04.12 kullanıcı: Volkano bölümü sıfırlandı — eski tablolar arşive (silinmedi)
+        for t in ("vk_sinyal", "vk_bahis", "vk_kontrol"):
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone():
+                c.execute(f"ALTER TABLE {t} RENAME TO {t}_eski_0412")
+        c.execute("INSERT INTO surum VALUES ('vk_1xb_0412')")
+        c.commit()
     c.execute("CREATE TABLE IF NOT EXISTS snap (mid INTEGER, at TEXT, pin TEXT, xb TEXT, pin_acilis TEXT)")
     c.execute("CREATE INDEX IF NOT EXISTS snap_mid ON snap(mid, at)")
     c.execute("""CREATE TABLE IF NOT EXISTS sinyal (mid INTEGER, taraf TEXT, at TEXT, ko TEXT, ev TEXT, dep TEXT, lig TEXT,
@@ -121,11 +129,12 @@ def _vk_net(o):
 
 
 def _vk_bahis_ac(c, mid, taraf, oran, p, now):
-    """Volkano oranıyla tek maç: yarım Kelly × serbest kasa, en az 1 €, üst sınır yok"""
+    """Volkano oranıyla tek maç: yarım Kelly (vergili net oranla) × serbest kasa, en az 1 €, üst sınır yok"""
     if c.execute("SELECT 1 FROM vk_bahis WHERE mid=? AND taraf=?", (mid, taraf)).fetchone():
         return
     ks = vk_kasa(c)
-    f = max(0.0, (p * oran - 1) / (oran - 1)) * KELLY_PAY
+    on = _vk_net(oran)
+    f = max(0.0, (p * on - 1) / (on - 1)) * KELLY_PAY
     tutar = max(VK_MIN, round(ks["serbest"] * f, 1))
     if ks["serbest"] < tutar:
         return
@@ -220,6 +229,26 @@ def _vk_degerlendir(c, mid, ko, ev, dep, lig, i, ref, pin, adil, dusus, now):
         if o:
             y += _vk_yakala(c, mid, ko, ev, dep, lig, cs, o, 1 / (p[cs[0]] + p[cs[1]]), ref[i], pin["cur"][i], dusus, ac, now)
     return y
+
+
+def _vk_1xb(c, mid, ko, ev, dep, lig, i, ref, pin, adil, dusus, xbo, now):
+    """04.12 kullanıcı: 1xBet YAKALA sinyalinin aynısı (MS aynı taraf) Volkano oranıyla — Volkano farkı şartı yok"""
+    taraf = TARAF[i]
+    if c.execute("SELECT 1 FROM vk_bahis WHERE mid=? AND taraf=?", (mid, taraf)).fetchone():
+        return 0
+    pz = _vk_pz(mid, ev, dep, ko)
+    o = (((pz or {}).get("1") or {}).get("") or {}).get(taraf)
+    if not o:
+        _vk_not(c, mid, taraf, ev, dep, ko, None, adil, "Volkano'da maç bulunamadı" if not pz else "Volkano'da MS pazarı yok", now)
+        return 0
+    _vk_not(c, mid, taraf, ev, dep, ko, o, adil, "OYNANDI", now)
+    ac = f"1xBet sinyali (1xBet {xbo}) · Pinnacle MS {taraf} {ref[i]} → {pin['cur'][i]} (%{round(100 * dusus)} düşüş)"
+    c.execute("""INSERT OR REPLACE INTO vk_sinyal (mid, taraf, at, ko, ev, dep, lig, pin_ref, pin, pin_adil, vk, vk_net, fark, dusus, guncel, aciklama)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (mid, taraf, now.isoformat(), ko, ev, dep, lig, ref[i], pin["cur"][i], round(adil, 3), o, round(_vk_net(o), 3),
+               round(o / adil - 1, 4), round(dusus, 4), now.isoformat(), ac))
+    _vk_bahis_ac(c, mid, taraf, o, 1 / adil, now)
+    return 1
 
 
 def _pin_ou(mid, ev, dep, ko):
@@ -379,10 +408,6 @@ def _degerlendir(c, mid, ko, ev, dep, lig, pin, xb, now):
         if dusus < SINYAL_DUSUS:
             continue
         adil = t / q[i]                       # marjsiz adil oran = 1 / (q_i / t)
-        try:
-            yeni += _vk_degerlendir(c, mid, ko, ev, dep, lig, i, ref, pin, adil, dusus, now)
-        except Exception as ex:
-            _vk_hata.append(f"{ev}-{dep}: {type(ex).__name__} {str(ex)[:80]}")
         if not xb or not xb["cur"][i]:
             continue
         fark = xb["cur"][i] / adil - 1
@@ -402,10 +427,10 @@ def _degerlendir(c, mid, ko, ev, dep, lig, pin, xb, now):
         yeni += not r
         if not r:
             _bahis_ac(c, mid, TARAF[i], xb["cur"][i], 1 / adil, now)
-    try:
-        yeni += _vk_ou(c, mid, ko, ev, dep, lig, now)
-    except Exception as ex:
-        _vk_hata.append(f"{ev}-{dep} A/Ü: {type(ex).__name__} {str(ex)[:80]}")
+        try:                                   # 04.12: aynı sinyal Volkano oranıyla (eski Volkano MS/ÇŞ/A/Ü tetikleri kapalı)
+            _vk_1xb(c, mid, ko, ev, dep, lig, i, ref, pin, adil, dusus, xb["cur"][i], now)
+        except Exception as ex:
+            _vk_hata.append(f"{ev}-{dep}: {type(ex).__name__} {str(ex)[:80]}")
     return izle, yeni
 
 
