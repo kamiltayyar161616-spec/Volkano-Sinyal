@@ -56,6 +56,19 @@ def db():
         c.commit()
     except sqlite3.OperationalError:
         pass
+    try:                                    # 05.12: çift kayıt temizliği (aynı maç aynı anda iki sinyal) — bir kez
+        c.execute("CREATE TABLE IF NOT EXISTS surum (ad TEXT PRIMARY KEY)")
+        if not c.execute("SELECT 1 FROM surum WHERE ad='cift_0512'").fetchone():
+            C = [r[0] for r in c.execute("""SELECT s.id FROM sinyal s WHERE EXISTS (SELECT 1 FROM sinyal z WHERE z.tur=s.tur AND z.pid=s.pid
+                                            AND z.t=s.t AND z.id<s.id)""")]
+            for sid in C:
+                c.execute("DELETE FROM kupon WHERE sid=?", (sid,)); c.execute("DELETE FROM dusen WHERE sid=?", (sid,))
+                c.execute("DELETE FROM sinyal WHERE id=?", (sid,))
+            c.execute("INSERT INTO surum VALUES ('cift_0512')"); c.commit()
+            if C:
+                log(f"çift kayıt temizlendi: {len(C)} sinyal")
+    except sqlite3.OperationalError as ex:
+        log("çift temizlik HATA", ex)
     return c
 
 
@@ -126,6 +139,13 @@ def oku(tur):
         P = {p.get("alignment"): p.get("name") for p in m.get("participants") or []}
         if not P.get("home") or not P.get("away"):
             continue
+        pid = m.get("parentId") or m["id"]
+        # 05.12: canlıda aynı maç iki kez geliyor (ana maç + canlı kopyası, ikisi de isLive) -> maç başına tek kayıt, canlı kopya (parentId'li) öncelikli
+        es = next((k for k, v in M.items() if v["pid"] == pid), None)
+        if es is not None:
+            if not m.get("parentId"):
+                continue
+            del M[es]
         M[m["id"]] = {"mac": f"{P['home']} - {P['away']}", "lig": ((m.get("league") or {}).get("name") or ""), "bas": bas,
                       "pid": m.get("parentId") or m["id"], "skor": _skor(m) if tur == "canli" else None, "dk": _dk(m) if tur == "canli" else None}
     O = {}
@@ -436,8 +456,9 @@ def tara(c, tur):
                 x[g] = (k, o, v, d)
         t = time.time()
         for mid, x in G.items():
-            if len(x) >= EN_AZ and t - _SON.get((tur, mid), 0) > SOGUK[tur]:
-                _SON[(tur, mid)] = t
+            pk = (tur, M[mid]["pid"])                           # bekleme maç başına (pid), matchup başına değil
+            if len(x) >= EN_AZ and t - _SON.get(pk, 0) > SOGUK[tur]:
+                _SON[pk] = t
                 sid = _yaz(c, tur, mid, M[mid], x); n_sin += 1
                 try:
                     idd_kaydet(c, tur, sid, M[mid])
