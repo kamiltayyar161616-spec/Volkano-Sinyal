@@ -153,7 +153,8 @@ def pazar_cfg(st):
 
 def _oyuncu(ad):
     """04.12 kullanıcı: oyuncu pazarları (Oyuncu Gol Atar, Oyuncu Şut ...) sinyale girmez, listede görünmez"""
-    return str(ad or "").strip().lower().startswith("oyuncu")
+    a = str(ad or "").strip().lower()
+    return a.startswith("oyuncu") or "skor" in a          # 04.12 kullanıcı: skor pazarları da (Skor, İY Skor, İY+MS Skor) çıkar
 
 
 def pazar_ad(tur, st):
