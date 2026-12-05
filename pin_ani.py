@@ -80,6 +80,14 @@ def db():
             c.execute("INSERT INTO surum VALUES ('onu_1saat_0512')"); c.commit()
     except sqlite3.OperationalError as ex:
         log("1 saat kuralı HATA", ex)
+    try:                                    # 05.12: 1 saat kuralı -> bekleme (başlamamış maçlar, bir kez)
+        if not c.execute("SELECT 1 FROM surum WHERE ad='onu_bekle_0512'").fetchone():
+            c.execute("""UPDATE kupon SET durum='bekliyor', neden='maça 1 saat kala oynanacak', tutar=0, kaz=NULL
+                         WHERE neden='maça 1 saatten fazla var' AND st IS NOT NULL
+                         AND sid IN (SELECT id FROM sinyal WHERE tur='onu' AND bas > CAST(strftime('%s','now') AS INTEGER))""")
+            c.execute("INSERT INTO surum VALUES ('onu_bekle_0512')"); c.commit()
+    except sqlite3.OperationalError as ex:
+        log("bekleme geçişi HATA", ex)
     return c
 
 
@@ -309,6 +317,7 @@ def idd_oranlar(iid):
 
 
 _SKOR = {}
+_BEK = [0.0]
 
 
 def skor_durum(pin, idd):
@@ -370,11 +379,19 @@ ONU_KUPON_SN = 3600          # 05.12 kullanıcı: maç öncesi kupon sadece maç
 
 def _kupon(c, rid, sid, oran, du, k=None):
     st, sov, sec = k or (None, None, None)
-    tb = c.execute("SELECT tur, bas FROM sinyal WHERE id=?", (sid,)).fetchone()
-    if tb and tb[0] == "onu" and tb[1] and tb[1] - time.time() > ONU_KUPON_SN:
-        c.execute("INSERT OR IGNORE INTO kupon (rid, sid, t, durum, neden, oran, tutar, st, sov, sec) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                  (rid, sid, int(time.time()), "reddedildi", "maça 1 saatten fazla var", oran, 0, st, sov, sec))
-        return
+    tb = c.execute("SELECT tur, bas, pid FROM sinyal WHERE id=?", (sid,)).fetchone()
+    if tb and tb[0] == "onu":
+        # aynı maçta aynı iddaa seçeneği zaten kuponda/beklemede ise ikinci kez oynanmaz
+        if st and c.execute("""SELECT 1 FROM kupon k JOIN sinyal s ON s.id=k.sid WHERE s.tur='onu' AND s.pid=? AND k.st=? AND k.sov IS ? AND k.sec=?
+                               AND k.durum IN ('oynandı', 'bekliyor')""", (tb[2], st, sov, sec)).fetchone():
+            c.execute("INSERT OR IGNORE INTO kupon (rid, sid, t, durum, neden, oran, tutar, st, sov, sec) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (rid, sid, int(time.time()), "reddedildi", "aynı seçenek zaten kuponda", oran, 0, st, sov, sec))
+            return
+        # 05.12 kullanıcı: maça 1 saatten fazla varsa BEKLER, maça 1 saat kala iddaa'nın o anki oranıyla oynanır
+        if tb[1] and tb[1] - time.time() > ONU_KUPON_SN and du not in ("karşılık yok", "eşleşmedi"):
+            c.execute("INSERT OR IGNORE INTO kupon (rid, sid, t, durum, neden, oran, tutar, st, sov, sec) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (rid, sid, int(time.time()), "bekliyor", "maça 1 saat kala oynanacak", None, 0, st, sov, sec))
+            return
     if du == "açık" and oran and oran > 1:
         c.execute("INSERT OR IGNORE INTO kupon (rid, sid, t, durum, neden, oran, tutar, st, sov, sec) VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (rid, sid, int(time.time()), "oynandı", None, oran, KUPON_TUTAR, st, sov, sec))
@@ -389,6 +406,7 @@ def kupon_ozet(c, tur="canli"):
                      FROM kupon k JOIN dusen d ON d.rowid=k.rid JOIN sinyal s ON s.id=k.sid WHERE s.tur=? ORDER BY k.t DESC, d.dus DESC""",
                   (tur,)).fetchall()
     O = [r for r in R if r[0] == "oynandı"]
+    nbek = sum(1 for r in R if r[0] == "bekliyor")
     B = [r for r in O if r[4] is not None]
     net = sum(r[3] * (r[2] - 1) if r[4] else -r[3] for r in B)
     yat = sum(r[3] for r in B)
@@ -421,9 +439,37 @@ def kupon_ozet(c, tur="canli"):
     return {"sd": SD, "kasa0": KUPON_KASA, "bakiye": round(KUPON_KASA + net), "acik": round(acik), "net": round(net),
             "roi": round(100 * net / yat) if yat else None, "n": len(R), "oyn": len(O), "biten": len(B), "tut": sum(r[4] for r in B),
             "ima": round(100 * sum(1 / r[2] for r in B) / len(B)) if B else None,
-            "red": sorted(red.items(), key=lambda z: -z[1]), "nred": sum(red.values()),
+            "red": sorted(red.items(), key=lambda z: -z[1]), "nred": sum(red.values()), "nbek": nbek,
             "pazar": sorted([{"ad": k, "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0])} for k, v in PZ.items()], key=lambda z: -z["n"]),
             "L": L}
+
+
+def bekleyen_oyna(c):
+    """maç öncesi: 'bekliyor' kuponlar maça 1 saat kalınca iddaa'nın O ANKİ oranıyla oynanır (açık değilse reddedilir)"""
+    now = time.time()
+    R = c.execute("""SELECT k.rid, k.st, k.sov, k.sec, s.bas, d.idd_iid FROM kupon k JOIN sinyal s ON s.id=k.sid JOIN dusen d ON d.rowid=k.rid
+                     WHERE k.durum='bekliyor' AND s.bas - ? <= ?""", (now, ONU_KUPON_SN)).fetchall()
+    cache = {}
+    for rid, st, sov, sec, bas, iid in R:
+        if bas <= now:
+            c.execute("UPDATE kupon SET durum='reddedildi', neden='maç başladı, 1 saat kala oynanamadı' WHERE rid=?", (rid,)); continue
+        if not iid:
+            c.execute("UPDATE kupon SET durum='reddedildi', neden=? WHERE rid=?", (_RED["eşleşmedi"], rid)); continue
+        if iid not in cache:
+            try:
+                cache[iid] = idd_oranlar(iid)
+            except Exception:
+                cache[iid] = None
+        if cache[iid] is None:
+            continue                                    # iddaa'ya ulaşılamadı -> bir sonraki turda tekrar
+        O, kap = cache[iid]
+        v = O.get((st, sov or "", sec))
+        if v and v > 1:
+            c.execute("UPDATE kupon SET durum='oynandı', neden=NULL, oran=?, tutar=?, t=? WHERE rid=?", (v, KUPON_TUTAR, int(now), rid))
+        else:
+            ned = "1 saat kala iddaa'da " + ("pazar kapalı" if (st, sov or "") in kap else "bu çizgi/seçenek yok")
+            c.execute("UPDATE kupon SET durum='reddedildi', neden=? WHERE rid=?", (ned, rid))
+    c.commit()
 
 
 def idd_takip(c):
@@ -708,6 +754,8 @@ def calis():
                 log("HATA", tur, type(ex).__name__, str(ex)[:200]); traceback.print_exc()
         try:
             idd_takip(c)
+            if time.time() - _BEK[0] > 60:
+                _BEK[0] = time.time(); bekleyen_oyna(c)
         except Exception as ex:
             log("HATA iddaa takip", type(ex).__name__, str(ex)[:120])
         if time.time() - t_oz > 60:
