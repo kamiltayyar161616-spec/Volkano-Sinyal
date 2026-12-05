@@ -673,11 +673,32 @@ def ani_page():
 def pin_ani_page():
     """04.12 PİN ANİ: Pinnacle tam oranlarında aynı anda 3+ farklı seçenek düşüşü (data/pin_ani.json, pin_ani.py yazar)"""
     import json as _j
-    sekme = request.args.get("sekme") if request.args.get("sekme") in ("canli", "onu", "kupon", "kupon_onu") else "canli"
+    sekme = request.args.get("sekme") if request.args.get("sekme") in ("canli", "onu", "kupon", "kupon_onu", "simdi") else "canli"
     try:
         d = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pin_ani.json")))
     except Exception:
         d = {}
+    if sekme == "simdi":
+        # 05.12 kullanıcı: maç öncesi sinyali olan maçlardan ŞU AN canlı olanlar + 30 dk içinde başlayacaklar (maç başına toplu)
+        now = time.time()
+        M = {}
+        for x in (d.get("onu") or {}).get("L") or []:
+            b = x.get("bas_ts")
+            if not b or x.get("son") or not (-150 * 60 <= b - now <= 30 * 60):
+                continue
+            m = M.setdefault(x["mac"], {"mac": x["mac"], "lig": x.get("lig"), "bas": x.get("bas"), "bas_ts": b, "sin": []})
+            for y in x.get("d") or []:
+                kap = y.get("kap")
+                y = dict(y, teyit=bool(kap and kap <= y["oran"] * 0.97), geri=bool(kap and kap > y["oran"] * 1.005),
+                         ust=("Üst" in (y.get("sec") or "") and (y.get("pazar") or "") in ("Alt/Üst", "İY Alt/Üst")), kalan=x.get("kalan"), t=x.get("t"))
+                m["sin"].append(y)
+        SL = sorted(M.values(), key=lambda m: m["bas_ts"])
+        for m in SL:
+            z = int(m["bas_ts"] - now)
+            m["durum"] = f"🔴 CANLI · {(-z) // 60}. dk civarı" if z <= 0 else f"⏳ {z // 60} dk sonra başlıyor"
+            m["nteyit"] = sum(1 for y in m["sin"] if y["teyit"])
+            m["sin"].sort(key=lambda y: (not y["teyit"], -(y.get("dus") or 0)))
+        return render_template("pin_ani.html", d=d, sekme=sekme, active_page="pinani", SL=SL, saat=0, LL=[], sira="", biten=False, now_ts=now)
     saat = request.args.get("saat", "")
     saat = int(saat) if saat.isdigit() and int(saat) in (1, 2, 3, 6, 12) else 0
     X = (d.get(sekme) or {}) if d else {}

@@ -75,8 +75,19 @@
 {% endblock %}
 {% block content %}
 {% set X = (d.get(sekme) if d else None) or {} %}
-<div class="an-tabs"><a href="/pin-ani?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🔴 CANLI</a><a href="/pin-ani?sekme=onu" class="{{ 'on' if sekme == 'onu' }}">⏳ MAÇ ÖNCESİ</a><a href="/pin-ani?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 CANLI KUPON</a><a href="/pin-ani?sekme=kupon_onu" class="{{ 'on' if sekme == 'kupon_onu' }}">🎫 MAÇ ÖNCESİ KUPON</a></div>
-{% if sekme in ('kupon', 'kupon_onu') %}{% set K = (d.get(sekme) if d else None) or {} %}{% set f = request.args.get('f', '') %}
+<div class="an-tabs"><a href="/pin-ani?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🔴 CANLI</a><a href="/pin-ani?sekme=onu" class="{{ 'on' if sekme == 'onu' }}">⏳ MAÇ ÖNCESİ</a><a href="/pin-ani?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 CANLI KUPON</a><a href="/pin-ani?sekme=kupon_onu" class="{{ 'on' if sekme == 'kupon_onu' }}">🎫 MAÇ ÖNCESİ KUPON</a><a href="/pin-ani?sekme=simdi" class="{{ 'on' if sekme == 'simdi' }}">🟢 ŞİMDİ</a></div>
+{% if sekme == 'simdi' %}
+<div class="an-not">Maç öncesi PİN ANİ sinyali gelmiş maçlardan <b>şu an canlı olanlar</b> (son 2,5 saatte başlamış) ve <b>30 dk içinde başlayacaklar</b>. <b style="color:#3ccf7a">✅ TEYİTLİ</b> = düşüş sinyalden sonra da sürdü (kapanış/son oran sinyal oranından %3+ düşük) — geçmişte %70 tuttu. <b style="color:#ff5a4f">⚠️ ÜST</b> = Alt/Üst'te Üst düşüşü — geçmişte %12 tuttu (tersi Alt).</div>
+{% for m in SL %}<div class="sk">
+<div class="sk-h"><div class="sk-ust"><div class="sk-mac">{{ m.mac }}</div><span class="sk-dur bk">{{ m.durum }}</span></div>
+<div class="sk-lig">{{ m.lig }} · başlama {{ m.bas }}</div>
+<div class="sk-meta"><span>📉 <b>{{ m.sin|length }}</b> düşen seçenek</span>{% if m.nteyit %}<span style="color:#3ccf7a">✅ <b>{{ m.nteyit }}</b> TEYİTLİ</span>{% endif %}</div></div>
+{% for y in m.sin %}<div class="sk-r" style="{{ 'border-left:3px solid #3ccf7a' if y.teyit else 'border-left:3px solid #ff5a4f' if y.ust else '' }}">
+<div><div class="sk-pz">{{ y.pazar }} · sinyal {{ y.t }} (maça {{ y.kalan }} vardı)</div><div class="sk-sc">{{ y.sec }}{% if y.teyit %} <b style="color:#3ccf7a">✅ TEYİTLİ</b>{% elif y.geri %} <span style="color:#ff5a4f">↩ geri döndü</span>{% endif %}{% if y.ust %} <b style="color:#ff5a4f">⚠️ ÜST</b>{% endif %}</div></div>
+<div class="sk-or"><span class="o">{{ y.once }} → <b>{{ y.oran }}</b>{% if y.kap %} → {{ 'kapanış' if m.bas_ts <= now_ts else 'şimdi' }} <b>{{ y.kap }}</b>{% endif %}</span><span class="s">-%{{ (100 * (y.dus or 0))|round|int }}</span>{% if y.idd %}<span class="s">iddaa {{ y.idd }}</span>{% endif %}</div>
+</div>{% endfor %}</div>
+{% else %}<div class="an-it mut">Şu an canlı ya da 30 dk içinde başlayacak sinyalli maç yok.</div>{% endfor %}
+{% elif sekme in ('kupon', 'kupon_onu') %}{% set K = (d.get(sekme) if d else None) or {} %}{% set f = request.args.get('f', '') %}
 <div class="an-not">{{ 'Canlı' if sekme == 'kupon' else 'Maç öncesi' }} PİN ANİ sinyalinde düşen <b>her</b> seçenek, iddaa'da o an açıksa <b>iddaa'nın o anki oranıyla 50 ₺</b> sanal kupon. Alt/Üst'te Asya çizgisi iddaa'nın en yakın x.5 çizgisiyle oynanır (2.25 / 2.75 → 2.5; 3 Üst → 2.5, 3 Alt → 3.5) ve o çizgiyle sonuçlanır. Açık değilse <b>reddedildi</b> (nedeniyle). Kasa {{ '{:,}'.format((K.kasa0 or 10000)|int).replace(',', '.') }} ₺.</div>
 {% if K.n %}
 <div class="an-w"><table class="an-t">
