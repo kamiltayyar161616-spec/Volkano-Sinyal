@@ -55,6 +55,9 @@ def db():
             c.execute(f"ALTER TABLE iz ADD COLUMN {k}")
         except sqlite3.OperationalError:
             pass
+    # 06.12 kullanıcı: 3+ Üst sinyalinde iddaa DAKİKA pazarları (10 dk aralık 0.5 Alt/Üst, 3. gol hangi aralıkta ...) kaydı — kupon yok, sadece ölçüm
+    c.execute("""CREATE TABLE IF NOT EXISTS dakpazar (iid INTEGER, g1 INTEGER, g2 INTEGER, t INTEGER, dk REAL, sira INTEGER, mac TEXT, lig TEXT,
+                 mid INTEGER, m TEXT, PRIMARY KEY (iid, g1, g2, t))""")
     c.execute("CREATE TABLE IF NOT EXISTS skor (iid INTEGER, t INTEGER, g1 INTEGER, g2 INTEGER)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_skor ON skor(iid, t)")
     c.execute("""CREATE TABLE IF NOT EXISTS gozlem (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mac TEXT, dk REAL, g1 INTEGER, g2 INTEGER,
@@ -139,6 +142,44 @@ def iddaa_cizgiler(iid):
         except (TypeError, ValueError):
             continue
     return out
+
+
+_DP = {}                 # iid -> {g1, g2, t0, son, sira, mac, lig, mid}: dakika pazarı takibi (10 dk, 60 sn arayla)
+DP_SURE, DP_ARA = 600, 60
+
+
+def _dk_pazar_ad(st):
+    try:
+        from iddaa_ani import pazar_cfg
+        return pazar_cfg(st)
+    except Exception:
+        return None
+
+
+def dk_pazar_yaz(c, iid, d, dk, now, ilk=False):
+    """06.12 kullanıcı: iddaa canlı pazarlarından dakika bazlı olanları (ad 'dk' / 'aralık' içeren) açık+askıda hepsiyle kaydet.
+    İlk kayıtta BÜTÜN pazarlar (ad/yapı öğrenmek için), sonrakilerde sadece dakika pazarları."""
+    T = _DP.get(iid)
+    if not T:
+        return
+    M = []
+    for m in d.get("m", []):
+        st = str(m.get("st"))
+        if st == "14":
+            continue
+        ad = _dk_pazar_ad(st)
+        a_ = str(ad or "").lower()
+        if not ilk and ad and "dk" not in a_ and "aral" not in a_ and "dakika" not in a_:
+            continue
+        M.append({"st": st, "ad": ad, "sov": m.get("sov"), "s": m.get("s"),
+                  "x": {k: v for k, v in m.items() if k not in ("o", "st", "sov", "s")},
+                  "o": {str(x.get("n")).strip(): x.get("odd") for x in m.get("o", [])}})
+    try:
+        c.execute("INSERT INTO dakpazar (iid, g1, g2, t, dk, sira, mac, lig, mid, m) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  (iid, T["g1"], T["g2"], now, dk, T["sira"], T["mac"], T["lig"], T["mid"], json.dumps(M, ensure_ascii=False)))
+        T["sira"] += 1; T["son"] = now
+    except sqlite3.IntegrityError:
+        pass
 
 
 _coklu = {}
@@ -327,6 +368,14 @@ def tur(c):
         son = c.execute("SELECT g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (e["i"],)).fetchone()
         if son != (g1, g2):
             c.execute("INSERT INTO skor VALUES (?,?,?,?)", (e["i"], now, g1, g2))
+        T_ = _DP.get(e["i"])
+        if T_:                                       # 06.12: dakika pazarı takibi — gol gelince son kayıt, 10 dk dolunca biter
+            if (g1, g2) != (T_["g1"], T_["g2"]):
+                _guvenli(dk_pazar_yaz, c, e["i"], d, dk, now); _DP.pop(e["i"], None)
+            elif now - T_["t0"] > DP_SURE:
+                _DP.pop(e["i"], None)
+            elif now - T_["son"] >= DP_ARA:
+                _guvenli(dk_pazar_yaz, c, e["i"], d, dk, now)
         if dk > DK_MAX:
             continue
         O = [o for o in pin_ou(mid) if (o[4], o[5]) == (g1, g2) and now - o[0] <= 600]
@@ -406,6 +455,9 @@ def tur(c):
                               "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
                               "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2, "lig": lig,
                               "ilk": ilk, "ilk_dk": ilk_dk, "ilk_saat": datetime.fromtimestamp(ilk, TR).strftime("%H:%M")}
+            if yeni_mi and e["i"] not in _DP and not c.execute("SELECT 1 FROM dakpazar WHERE iid=? AND g1=? AND g2=?", (e["i"], g1, g2)).fetchone():
+                _DP[e["i"]] = {"g1": g1, "g2": g2, "t0": now, "son": 0, "sira": 0, "mac": mac, "lig": lig, "mid": mid}
+                _guvenli(dk_pazar_yaz, c, e["i"], d, dk, now, True)
             if yeni_mi:
                 log(f"🔥 {len(ust_bu)} SİNYAL {mac} | {dk:.0f}' {g1}-{g2} | orta Üst {oc[0]:g} @{oc[1]} · skor+1 Üst {g + 0.5:g} @{p1}")
             if dk < BEK_DK_SON:
