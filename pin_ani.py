@@ -404,7 +404,9 @@ def kupon_ozet(c, tur="canli"):
         x = PZ.setdefault(r[5], [0, 0, 0.0])
         x[0] += 1; x[1] += r[4]; x[2] += (r[2] - 1) if r[4] else -1
     L = []
-    for r in R[:200]:
+    # 05.12: liste reddedilenlerle dolmasın — oynananların hepsi (en yeni 400) + en yeni 100 reddedilen
+    LR = sorted([r for r in R if r[0] == "oynandı"][:400] + [r for r in R if r[0] != "oynandı"][:100], key=lambda r: -r[11])
+    for r in LR:
         du, ned, o, tt, kaz, pz, ad, po, dus, mac, lig, t, dk, bas, g1, g2, h, a, i60, ksov, ksec, sd, ig1, ig2 = r
         isec = f"{ksov} {ksec}".strip() if ksec else None
         gec = None if tur == "onu" else (_gecen((0, 0, 0, t, bas, None)) if bas else (int(dk) if dk is not None else None))    # başlamadan geçen süre (Pinnacle dk'sı devre içi olabiliyor)
