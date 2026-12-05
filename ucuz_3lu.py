@@ -19,7 +19,7 @@ def cizgi_oranlari(cj):
 
 
 def kumeler(c):
-    R = c.execute("SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, cizgiler, h, a, adil FROM iz WHERE h IS NOT NULL AND sinyal LIKE 'Üst%' ORDER BY t").fetchall()
+    R = c.execute("SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, cizgiler, h, a, adil, r, idd_dus FROM iz WHERE h IS NOT NULL AND sinyal LIKE 'Üst%' ORDER BY t").fetchall()
     G = defaultdict(list)
     for row in R:
         k = (row[1], row[4], row[5])
@@ -41,7 +41,10 @@ def kumeler(c):
                 CZ.setdefault(z, oa)
         g = g1 + g2
         AD = {x[7]: x[12] for x in en if x[12]}      # sinyal veren çizgilerin Pinnacle adil Üst oranı
-        K.append(dict(t=t, mac=mac, dk=dk, skor=f"{g1}-{g2}", son=f"{h}-{a}", n=n, g=g, ek=h + a - g, CZ=CZ, AD=AD))
+        alt = min(en, key=lambda x: x[7])                     # sinyal veren EN ALT Üst çizgisi
+        RR = [x[13] for x in en if x[13] is not None]; DD = [x[14] for x in en if x[14] is not None]
+        K.append(dict(t=t, mac=mac, dk=dk, skor=f"{g1}-{g2}", son=f"{h}-{a}", n=n, g=g, ek=h + a - g, CZ=CZ, AD=AD,
+                      deger=min(RR) if RR else None, od=alt[8], dus=max(DD) if DD else None))
     return K
 
 

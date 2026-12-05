@@ -109,6 +109,17 @@
 </div>{% endfor %}
 {% endif %}
 
+{% set BK = (d.ozet.bekle if d.ozet else None) or {} %}
+<div class="uc-h">⏱ DEĞER BEKLE — sanal test (3+ Üst sinyalinden sonra)</div>
+<div class="kz-not">3+ Üst sinyali gelen maç 15 dk takip edilir. iddaa'da <b>skor+0.5 Üst</b> (+1 gol) ya da <b>skor+1.5 Üst</b> (+2 gol) oranı, o dakikanın başa baş oranının %10 üstüne çıkınca <b>50 ₺</b> sanal kupon (eşik: +1 gol 1.18 → 1.34, +2 gol 1.65 → 2.01; beklendikçe yükselir). Gol gelirse, 15 dk dolarsa ya da 80. dk'da takip biter.
+{% if BK %} · şu an takipte <b>{{ BK.takip }}</b> maç (toplam {{ BK.toplam_takip }}) · açık kupon <b>{{ BK.acik }}</b>{% endif %}</div>
+{% if BK and BK.grup and BK.grup[0].n %}<div class="kzw"><table class="tt"><tr><th></th><th>biten</th><th>tuttu</th><th>ima</th><th>net</th><th>ROI</th></tr>
+{% for g in BK.grup %}{% if g.n %}<tr><td>{{ g.ad }}</td><td>{{ g.n }}</td><td>{{ g.tut }} (%{{ (100 * g.tut / g.n)|round|int }})</td><td>%{{ g.ima }}</td><td style="color:{{ '#3ccf7a' if g.net > 0 else '#ff5a4f' }}">{{ '%+d'|format(g.net) }} ₺</td><td style="color:{{ '#3ccf7a' if (g.roi or 0) > 0 else '#ff5a4f' }}">{{ '%+d'|format(g.roi or 0) }}%</td></tr>{% endif %}{% endfor %}</table></div>{% endif %}
+{% if BK and BK.L %}<div class="kzw"><table class="tt"><tr><th>zaman</th><th>maç</th><th>dk · skor</th><th>bahis</th><th>oran</th><th>bekleme</th><th>sonuç</th></tr>
+{% for k in BK.L %}<tr><td>{{ k.t }}</td><td>{{ k.mac }}</td><td>{{ k.dk }}' {{ k.skor }}</td><td>{{ k.tip }} (Üst {{ k.cizgi }})</td><td>{{ k.oran }} <span style="opacity:.6">≥{{ k.esik }}</span></td><td>{{ k.bekleme|int }} dk</td>
+<td style="color:{{ '#3ccf7a' if k.kaz == 1 else '#ff5a4f' if k.kaz == 0 else 'inherit' }}">{% if k.kaz is none %}⏳ açık{% else %}{{ '✓' if k.kaz else '✗' }} {{ k.son }} · {{ '%+d'|format(k.net) }} ₺{% endif %}</td></tr>{% endfor %}</table></div>
+{% elif BK %}<div class="kz-not">Henüz kupon yok — ilk 3+ sinyalden sonra eşik geçilince açılacak.</div>{% endif %}
+
 {% if d.ozet and d.ozet.kz and d.ozet.kz.n %}{% set K = d.ozet.kz %}
 <div class="uc-h">📊 KÂR / ZARAR — TÜM ÜST SİNYALLERİ · {{ K.n }} maç/skor (biten)</div>
 <div class="kz-not">Sinyal anından sonra gelen gol: 0 → {{ K.dag[0] }} · 1 → {{ K.dag[1] }} · 2 → {{ K.dag[2] }} · 3 → {{ K.dag[3] }} · 4+ → {{ K.dag[4] }}.

@@ -64,6 +64,21 @@ def main():
         if Z:
             print(f"  sinyal {a}–{b - 1}. dk: {len(Z)} maç · +1 gol gelen {len(B)} · ortanca bekleme {B[len(B) // 2] if B else '-'} dk · "
                   f"10 dk içinde %{100 * sum(1 for x in B if x <= 10) / len(Z):.0f} · 20 dk içinde %{100 * sum(1 for x in B if x <= 20) / len(Z):.0f}")
+    print("\n--- DEĞER BANDINA GÖRE (sinyal anı) · gol dakikası ve isabet")
+    def bant(ad, Y):
+        if len(Y) < 3:
+            return
+        m = len(Y)
+        b1 = sorted(s["bek"][0] for s in Y if s["bek"])
+        p = lambda k: 100 * sum(1 for s in Y if len(s["bek"]) >= k) / m
+        print(f"  {ad:26} {m:3} maç · +1 %{p(1):3.0f} +2 %{p(2):3.0f} +3 %{p(3):3.0f} · ilk gol ortanca {b1[len(b1) // 2] if b1 else '-'} dk"
+              f" (10 dk içinde %{100 * sum(1 for x in b1 if x <= 10) / m:.0f}) · başa baş +1 {100 / p(1) if p(1) else 0:.2f} +2 {100 / p(2) if p(2) else 0:.2f}")
+    for a_, b_, ad in ((0, 0.25, "değer <0.25 (çok ucuz)"), (0.25, 0.35, "değer 0.25–0.35"), (0.35, 0.45, "değer 0.35–0.45"), (0.45, 9, "değer 0.45+")):
+        bant(ad, [s for s in S if s["deger"] is not None and a_ <= s["deger"] < b_])
+    for a_, b_, ad in ((1, 2, "en alt Üst oranı <2"), (2, 3, "en alt Üst oranı 2–3"), (3, 5, "en alt Üst oranı 3–5"), (5, 999, "en alt Üst oranı 5+")):
+        bant(ad, [s for s in S if s["od"] and a_ <= s["od"] < b_])
+    for a_, b_, ad in ((-9, 0.05, "iddaa düşüşü <%5"), (0.05, 0.15, "iddaa düşüşü %5–15"), (0.15, 9, "iddaa düşüşü %15+")):
+        bant(ad, [s for s in S if s["dus"] is not None and a_ <= s["dus"] < b_])
     if "liste" in sys.argv[1:]:
         print("\n=== MAÇLAR")
         for s in sorted(S, key=lambda s: s["t"]):
