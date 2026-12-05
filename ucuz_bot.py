@@ -45,6 +45,11 @@ def db():
                  durum TEXT, neden TEXT, PRIMARY KEY (iid, g1, g2))""")
     c.execute("""CREATE TABLE IF NOT EXISTS bkupon (key TEXT PRIMARY KEY, iid INTEGER, t INTEGER, dk REAL, bekleme REAL, skor TEXT, tip TEXT,
                  cizgi REAL, oran REAL, esik REAL, tutar REAL, mac TEXT, lig TEXT, h INTEGER, a INTEGER, kaz INTEGER)""")
+    for tb, k in (("bekle", "tur TEXT"), ("bekle", "dus REAL"), ("bkupon", "tur TEXT")):       # 05.12: sinyal türü (sert düşüş / normal)
+        try:
+            c.execute(f"ALTER TABLE {tb} ADD COLUMN {k}")
+        except sqlite3.OperationalError:
+            pass
     for k in ("mid INTEGER", "kirmizi INTEGER", "gol_sn INTEGER", "ters_oran REAL", "lig TEXT", "idd_dus REAL"):
         try:
             c.execute(f"ALTER TABLE iz ADD COLUMN {k}")
@@ -404,7 +409,11 @@ def tur(c):
             if yeni_mi:
                 log(f"🔥 {len(ust_bu)} SİNYAL {mac} | {dk:.0f}' {g1}-{g2} | orta Üst {oc[0]:g} @{oc[1]} · skor+1 Üst {g + 0.5:g} @{p1}")
             if dk < BEK_DK_SON:
-                c.execute("INSERT OR IGNORE INTO bekle VALUES (?,?,?,?,?,?,?,?,'takip',NULL)", (e["i"], g1, g2, now, dk, mac, lig, mid))
+                if not c.execute("SELECT 1 FROM bekle WHERE iid=? AND g1=? AND g2=?", (e["i"], g1, g2)).fetchone():
+                    du = c.execute("SELECT MAX(idd_dus) FROM iz WHERE iid=? AND g1=? AND g2=? AND sinyal LIKE 'Üst%'", (e["i"], g1, g2)).fetchone()[0]
+                    tr_ = "sert düşüş" if du is not None and du >= BEK_SERT else "normal"
+                    c.execute("INSERT INTO bekle (iid, g1, g2, t0, dk0, mac, lig, mid, durum, tur, dus) VALUES (?,?,?,?,?,?,?,?,'takip',?,?)",
+                              (e["i"], g1, g2, now, dk, mac, lig, mid, tr_, du))
         time.sleep(0.15)
     c.commit()
     try:
@@ -427,11 +436,12 @@ def _goaloo(mac, t, dk):
 
 # başa baş oran (ucuz_gol_dk.py, 05.12, 63 maç): sinyalden sonra W dk gol olmadıysa (+1 gol, +2 gol)
 BEK_BB = ((3, 1.07, 1.50), (8, 1.14, 1.83), (13, 1.17, 1.83), (16, 1.22, 1.83))
+BEK_SERT = 0.15            # iddaa Üst oranı son 2 dk'da %15+ düştüyse "sert düşüş" (gol anı / tehlikeli atak), değilse "normal"
 BEK_PAY, BEK_SURE, BEK_DK_SON, BEK_TUTAR = 1.10, 15, 80, 50.0
 
 
 def bekle_kontrol(c, iid, g1, g2, dk, CZ, now):
-    for t0, dk0, mac, lig, bg1, bg2 in c.execute("SELECT t0, dk0, mac, lig, g1, g2 FROM bekle WHERE iid=? AND durum='takip'", (iid,)).fetchall():
+    for t0, dk0, mac, lig, bg1, bg2, btur in c.execute("SELECT t0, dk0, mac, lig, g1, g2, tur FROM bekle WHERE iid=? AND durum='takip'", (iid,)).fetchall():
         W = dk - dk0
         if (g1, g2) != (bg1, bg2):
             c.execute("UPDATE bekle SET durum='bitti', neden=? WHERE iid=? AND g1=? AND g2=?", (f"gol geldi ({W:.0f}. dk)", iid, bg1, bg2)); continue
@@ -447,8 +457,8 @@ def bekle_kontrol(c, iid, g1, g2, dk, CZ, now):
             o = (CZ.get(g + ek) or (None, None))[0]
             esik = round(b * BEK_PAY, 2)
             if o and o >= esik:
-                c.execute("INSERT INTO bkupon (key, iid, t, dk, bekleme, skor, tip, cizgi, oran, esik, tutar, mac, lig) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                          (key, iid, now, dk, round(W, 1), f"{g1}-{g2}", tip, g + ek, o, esik, BEK_TUTAR, mac, lig))
+                c.execute("INSERT INTO bkupon (key, iid, t, dk, bekleme, skor, tip, cizgi, oran, esik, tutar, mac, lig, tur) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (key, iid, now, dk, round(W, 1), f"{g1}-{g2}", tip, g + ek, o, esik, BEK_TUTAR, mac, lig, btur or "normal"))
                 log(f"⏱ DEĞER BEKLE kupon {mac} | {dk:.0f}' {g1}-{g2} | {tip} Üst {g + ek:g} @{o} (eşik {esik}, {W:.0f} dk beklendi)")
 
 
@@ -460,7 +470,7 @@ def _guvenli(f, *a):
 
 
 def bekle_ozet(c):
-    R = c.execute("SELECT key, t, dk, bekleme, skor, tip, cizgi, oran, esik, tutar, mac, lig, h, a, kaz FROM bkupon ORDER BY t DESC").fetchall()
+    R = c.execute("SELECT key, t, dk, bekleme, skor, tip, cizgi, oran, esik, tutar, mac, lig, h, a, kaz, COALESCE(tur, 'normal') FROM bkupon ORDER BY t DESC").fetchall()
     B = [r for r in R if r[14] is not None]
     def g(X):
         n = len(X); w = sum(r[14] for r in X); net = sum(r[9] * (r[7] - 1) if r[14] else -r[9] for r in X)
@@ -468,13 +478,15 @@ def bekle_ozet(c):
                 "ima": round(100 * sum(1 / r[7] for r in X) / n) if n else None}
     gr = [{"ad": "TOPLAM", **g(B)}]
     gr += [{"ad": t, **g([r for r in B if r[5] == t])} for t in ("+1 gol", "+2 gol") if any(r[5] == t for r in B)]
+    gr += [{"ad": f"{tr_} · {t}", **g([r for r in B if r[15] == tr_ and r[5] == t])} for tr_ in ("normal", "sert düşüş") for t in ("+1 gol", "+2 gol")
+           if any(r[15] == tr_ and r[5] == t for r in B)]
     gr += [{"ad": ad, **g([r for r in B if a_ <= r[3] < b_])} for a_, b_, ad in ((0, 3, "hemen (0–2 dk)"), (3, 8, "3–7 dk bekleyip"), (8, 16, "8–15 dk bekleyip"))
            if any(a_ <= r[3] < b_ for r in B)]
     T = c.execute("SELECT COUNT(*), SUM(durum='takip') FROM bekle").fetchone()
     return {"grup": gr, "acik": sum(1 for r in R if r[14] is None), "takip": T[1] or 0, "toplam_takip": T[0] or 0,
             "L": [{"t": datetime.fromtimestamp(r[1], TR).strftime("%d.%m %H:%M"), "dk": int(r[2]), "bekleme": r[3], "skor": r[4], "tip": r[5],
                    "cizgi": r[6], "oran": r[7], "esik": r[8], "mac": r[10], "lig": r[11] or "", "son": None if r[12] is None else f"{r[12]}-{r[13]}",
-                   "kaz": r[14], "net": None if r[14] is None else round(r[9] * (r[7] - 1) if r[14] else -r[9])} for r in R[:80]]}
+                   "kaz": r[14], "tur": r[15], "net": None if r[14] is None else round(r[9] * (r[7] - 1) if r[14] else -r[9])} for r in R[:80]]}
 
 
 def sonuclandir(c):
