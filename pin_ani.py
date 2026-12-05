@@ -38,6 +38,9 @@ def db():
     c.execute("CREATE INDEX IF NOT EXISTS ix_pd ON dusen(sid)")
     # 05.12 kullanıcı: CANLI KUPON — her düşen seçenek iddaa'da açıksa o anki iddaa oranıyla 50 ₺ sanal (kasa 10.000); oynanamayan "reddedildi"
     c.execute("""CREATE TABLE IF NOT EXISTS kupon (rid INTEGER PRIMARY KEY, sid INTEGER, t INTEGER, durum TEXT, neden TEXT, oran REAL, tutar REAL)""")
+    # 05.12 kullanıcı: SEÇKİN KUPON — maç öncesinde sadece ✅ TEYİTLİ (düşüş sinyalden sonra %3+ sürdü) ve ⏰ ERKEN (maça 12+ sa kala sinyal)
+    c.execute("""CREATE TABLE IF NOT EXISTS seckin (rid INTEGER PRIMARY KEY, sid INTEGER, t INTEGER, grup TEXT, durum TEXT, neden TEXT,
+                 st TEXT, sov TEXT, sec TEXT, oran REAL, pin REAL, tutar REAL, kaz INTEGER)""")
     have_s = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
     for k_, tip_ in (("idd_g1", "INTEGER"), ("idd_g2", "INTEGER"), ("skor_durum", "TEXT")):
         if k_ not in have_s:
@@ -98,6 +101,7 @@ def db():
                 c.execute("UPDATE sinyal SET h=NULL, a=NULL, ih=NULL, ia=NULL WHERE id=?", (sid,))
                 c.execute("UPDATE dusen SET ret=NULL, kaz=NULL WHERE sid=?", (sid,))
                 c.execute("UPDATE kupon SET kaz=NULL WHERE sid=?", (sid,))
+                c.execute("UPDATE seckin SET kaz=NULL WHERE sid=?", (sid,))
             c.execute("INSERT INTO surum VALUES ('goaloo_ek_0512')"); c.commit()
             log(f"sonuçlar yeniden hesaplanacak: {len(S)} sinyal")
     except sqlite3.OperationalError as ex:
@@ -331,6 +335,7 @@ def idd_oranlar(iid):
 
 
 _SKOR = {}
+_SEC = [0.0]
 
 
 def skor_durum(pin, idd):
@@ -440,6 +445,90 @@ def kupon_ozet(c, tur="canli"):
             "roi": round(100 * net / yat) if yat else None, "n": len(R), "oyn": len(O), "biten": len(B), "tut": sum(r[4] for r in B),
             "ima": round(100 * sum(1 / r[2] for r in B) / len(B)) if B else None,
             "red": sorted(red.items(), key=lambda z: -z[1]), "nred": sum(red.values()),
+            "pazar": sorted([{"ad": k, "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0])} for k, v in PZ.items()], key=lambda z: -z["n"]),
+            "L": L}
+
+
+SECKIN_KASA, SECKIN_ERKEN_SA, SECKIN_TEYIT, SECKIN_MAX_ORAN = 10000.0, 12, 0.97, 5.0
+
+
+def seckin_kontrol(c):
+    """maç öncesi, başlamamış maçlar: ERKEN (sinyal maça 12+ sa kala) ya da TEYİTLİ (Pinnacle son oranı sinyal oranından %3+ düşük)
+    seçenek -> iddaa'nın O ANKİ oranıyla 50 ₺ (aynı maçta aynı iddaa seçeneği bir kez). Üst düşüşleri ve Pinnacle oranı 5+ alınmaz."""
+    now = time.time()
+    R = c.execute("""SELECT d.rowid, d.sid, s.pid, s.t, s.bas, d.pazar, d.sec, d.oran, d.kapanis, d.idd_iid, d.idd_st, d.idd_sov, d.idd_sec, d.idd_durum
+                     FROM dusen d JOIN sinyal s ON s.id=d.sid
+                     WHERE s.tur='onu' AND s.bas > ? AND d.rowid NOT IN (SELECT rid FROM seckin)""", (now,)).fetchall()
+    cache = {}
+    for rid, sid, pid, t, bas, pz, sec, oran, kap, iid, st, sov, isec, du in R:
+        erken = bas - t >= SECKIN_ERKEN_SA * 3600
+        teyit = bool(kap and kap <= oran * SECKIN_TEYIT)
+        if not (erken or teyit):
+            continue
+        grup = "ERKEN + TEYİTLİ" if erken and teyit else "ERKEN" if erken else "TEYİTLİ"
+        def yaz(durum, neden=None, o=None, tt=0.0):
+            c.execute("INSERT OR IGNORE INTO seckin VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                      (rid, sid, int(now), grup, durum, neden, st, sov, isec, o, kap or oran, tt))
+        R2 = c.execute("SELECT ad FROM dusen WHERE rowid=?", (rid,)).fetchone()
+        if pz in ("Alt/Üst", "İY Alt/Üst") and R2 and "Üst" in R2[0]:
+            yaz("reddedildi", "Üst düşüşü (geçmişte %12 tuttu)"); continue
+        if oran > SECKIN_MAX_ORAN:
+            yaz("reddedildi", "Pinnacle oranı 5+"); continue
+        if not st:
+            yaz("reddedildi", _RED.get(du, "iddaa'da karşılığı yok")); continue
+        if not iid:
+            yaz("reddedildi", _RED["eşleşmedi"]); continue
+        if c.execute("""SELECT 1 FROM seckin k JOIN sinyal s ON s.id=k.sid WHERE s.pid=? AND k.st=? AND k.sov IS ? AND k.sec=? AND k.durum='oynandı'""",
+                     (pid, st, sov, isec)).fetchone():
+            yaz("reddedildi", "aynı seçenek zaten oynandı"); continue
+        if iid not in cache:
+            try:
+                cache[iid] = idd_oranlar(iid)
+            except Exception:
+                cache[iid] = None
+        if cache[iid] is None:
+            continue                                            # iddaa'ya ulaşılamadı, sonraki turda tekrar
+        v = cache[iid][0].get((st, sov or "", isec))
+        if v and v > 1:
+            yaz("oynandı", None, v, KUPON_TUTAR)
+        else:
+            yaz("reddedildi", "iddaa'da o an " + ("pazar kapalı" if (st, sov or "") in cache[iid][1] else "bu çizgi/seçenek yok"))
+    c.commit()
+
+
+def seckin_ozet(c):
+    R = c.execute("""SELECT k.durum, k.neden, k.oran, k.tutar, k.kaz, d.pazar, d.ad, d.oran, d.dus, s.mac, s.lig, s.t, s.bas, s.h, s.a,
+                            k.sov, k.sec, k.grup, k.pin, k.t
+                     FROM seckin k JOIN dusen d ON d.rowid=k.rid JOIN sinyal s ON s.id=k.sid ORDER BY k.t DESC""").fetchall()
+    O = [r for r in R if r[0] == "oynandı"]
+    B = [r for r in O if r[4] is not None]
+    net = sum(r[3] * (r[2] - 1) if r[4] else -r[3] for r in B)
+    yat = sum(r[3] for r in B)
+    red = {}
+    for r in R:
+        if r[0] == "reddedildi":
+            red[r[1]] = red.get(r[1], 0) + 1
+    def g(X):
+        nt = sum(r[3] * (r[2] - 1) if r[4] else -r[3] for r in X); yt = sum(r[3] for r in X)
+        return {"n": len(X), "tut": sum(r[4] for r in X), "net": round(nt), "roi": round(100 * nt / yt) if yt else 0,
+                "ima": round(100 * sum(1 / r[2] for r in X) / len(X)) if X else 0}
+    GR = [{"ad": ad, **g([r for r in B if r[17] == ad])} for ad in ("TEYİTLİ", "ERKEN", "ERKEN + TEYİTLİ") if any(r[17] == ad for r in B)]
+    PZ = {}
+    for r in B:
+        x = PZ.setdefault(r[5], [0, 0, 0.0]); x[0] += 1; x[1] += r[4]; x[2] += (r[2] - 1) if r[4] else -1
+    L = []
+    for r in sorted(O[:400] + [r for r in R if r[0] != "oynandı"][:100], key=lambda r: -r[19]):
+        du, ned, o, tt, kaz, pz, ad, po, dus, mac, lig, t, bas, h, a, ksov, ksec, grup, pin, kt = r
+        L.append({"durum": du, "neden": ned, "oran": o, "tutar": tt, "kaz": kaz if du == "oynandı" else None, "pazar": pz, "sec": ad,
+                  "pin": po, "dus": dus, "isec": f"{ksov} {ksec}".strip() if ksec else None, "grup": grup, "pinson": pin,
+                  "mac": mac, "lig": lig, "t": datetime.fromtimestamp(kt, TR).strftime("%d.%m %H:%M:%S"),
+                  "kalan": _sure(bas - t) if bas else None, "bas": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M") if bas else None,
+                  "dk": None, "skor": None, "son": None if h is None else f"{h}-{a}", "i60": None, "sd": None, "iskor": None,
+                  "net": None if kaz is None or du != "oynandı" else round(tt * (o - 1) if kaz else -tt)})
+    return {"sd": [], "grup": GR, "kasa0": SECKIN_KASA, "bakiye": round(SECKIN_KASA + net), "acik": round(sum(r[3] for r in O if r[4] is None)),
+            "net": round(net), "roi": round(100 * net / yat) if yat else None, "n": len(R), "oyn": len(O), "biten": len(B),
+            "tut": sum(r[4] for r in B), "ima": round(100 * sum(1 / r[2] for r in B) / len(B)) if B else None,
+            "red": sorted(red.items(), key=lambda z: -z[1]), "nred": sum(red.values()), "nbek": 0,
             "pazar": sorted([{"ad": k, "n": v[0], "tut": v[1], "roi": round(100 * v[2] / v[0])} for k, v in PZ.items()], key=lambda z: -z["n"]),
             "L": L}
 
@@ -606,6 +695,9 @@ def sonuclandir(c):
             for rid, st, sov, sec in c.execute("SELECT rid, st, sov, sec FROM kupon WHERE sid=? AND durum='oynandı'", (sid,)).fetchall():
                 k_ = sonuc_hesap(tur, st, sov or "", sec, ih, ia, h, a)
                 c.execute("UPDATE kupon SET kaz=? WHERE rid=?", (None if k_ is None else int(k_), rid))
+            for rid, st, sov, sec in c.execute("SELECT rid, st, sov, sec FROM seckin WHERE sid=? AND durum='oynandı'", (sid,)).fetchall():
+                k_ = sonuc_hesap(tur, st, sov or "", sec, ih, ia, h, a)
+                c.execute("UPDATE seckin SET kaz=? WHERE rid=?", (None if k_ is None else int(k_), rid))
         except Exception as ex:
             log("HATA kupon sonuç", type(ex).__name__, str(ex)[:120])
     c.commit()
@@ -705,6 +797,7 @@ def ozet(c):
     try:
         out["kupon"] = kupon_ozet(c, "canli")
         out["kupon_onu"] = kupon_ozet(c, "onu")
+        out["seckin"] = seckin_ozet(c)
     except Exception as ex:
         log("HATA kupon özet", type(ex).__name__, str(ex)[:150])
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
@@ -736,6 +829,8 @@ def calis():
                 log("HATA", tur, type(ex).__name__, str(ex)[:200]); traceback.print_exc()
         try:
             idd_takip(c)
+            if time.time() - _SEC[0] > 60:
+                _SEC[0] = time.time(); seckin_kontrol(c)
         except Exception as ex:
             log("HATA iddaa takip", type(ex).__name__, str(ex)[:120])
         if time.time() - t_oz > 60:
