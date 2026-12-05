@@ -90,6 +90,18 @@ def db():
             c.execute("INSERT INTO surum VALUES ('onu_geri_0512')"); c.commit()
     except Exception as ex:
         log("geri alma HATA", type(ex).__name__, ex)
+    try:                                    # 05.12: Goaloo U19/kadın karışması — son 30 saatin sonuçları bir kez yeniden hesaplanır
+        c.execute("CREATE TABLE IF NOT EXISTS surum (ad TEXT PRIMARY KEY)")
+        if not c.execute("SELECT 1 FROM surum WHERE ad='goaloo_ek_0512'").fetchone():
+            S = [r[0] for r in c.execute("SELECT id FROM sinyal WHERE h IS NOT NULL AND bas > ?", (time.time() - 30 * 3600,))]
+            for sid in S:
+                c.execute("UPDATE sinyal SET h=NULL, a=NULL, ih=NULL, ia=NULL WHERE id=?", (sid,))
+                c.execute("UPDATE dusen SET ret=NULL, kaz=NULL WHERE sid=?", (sid,))
+                c.execute("UPDATE kupon SET kaz=NULL WHERE sid=?", (sid,))
+            c.execute("INSERT INTO surum VALUES ('goaloo_ek_0512')"); c.commit()
+            log(f"sonuçlar yeniden hesaplanacak: {len(S)} sinyal")
+    except sqlite3.OperationalError as ex:
+        log("yeniden hesap HATA", ex)
     return c
 
 
@@ -564,10 +576,19 @@ def sonuclandir(c):
     for sid, tur, pid, mac, bas, t in c.execute("SELECT id, tur, pid, mac, bas, t FROM sinyal WHERE h IS NULL").fetchall():
         if bas and now < bas + 100 * 60:                       # maç bitmiş olamaz
             continue
-        try:
-            r = goaloo_sonuc(mac, bas)
-        except Exception:
-            r = None
+        r = None
+        iid = c.execute("SELECT MAX(idd_iid) FROM dusen WHERE sid=?", (sid,)).fetchone()[0]
+        if iid:                                                 # 05.12: önce iddaa'nın kendi sonucu (eşleşen maç no ile)
+            try:
+                import iddaa_skor
+                r = iddaa_skor.sonuc(iid)
+            except Exception:
+                r = None
+        if not r or r[0] is None:
+            try:
+                r = goaloo_sonuc(mac, bas)
+            except Exception:
+                r = None
         if not r or r[0] is None:
             t_ = c.execute("SELECT g1, g2, ih, ia FROM takip WHERE pid=? AND bitti=1", (pid,)).fetchone()
             if t_ and (now > (bas or t) + 150 * 60):            # Goaloo'ya biraz zaman tanı, sonra kendi takibimiz

@@ -475,6 +475,20 @@ def _norm(x):
     return {w for w in re.findall(r"[a-z0-9]+", x) if len(w) > 1 and w not in _STOP}
 
 
+_EK = {"u16", "u17", "u18", "u19", "u20", "u21", "u22", "u23", "women", "w", "ii", "b", "res", "reserves", "reserve", "youth", "fem", "femenino", "feminine", "kadin"}
+
+
+def _ek(x):
+    """takım adındaki altyapı / kadın / rezerv işaretleri (05.12: 'Konyaspor U19' A takımıyla eşleşmesin)"""
+    import unicodedata
+    x = unicodedata.normalize("NFKD", re.sub(r"<[^>]+>|\\", "", str(x))).encode("ascii", "ignore").decode().lower()
+    x = re.sub(r"\(w\)", " women ", x)
+    W = re.findall(r"[a-z0-9]+", x)
+    # 'b' / 'w' / 'ii' sadece SON kelimeyse işaret ('B. Monchengladbach' ya da 'W. Bremen' A takımı sayılsın)
+    es = {"w": "women", "fem": "women", "femenino": "women", "feminine": "women", "kadin": "women", "reserves": "res", "reserve": "res"}
+    return {es.get(w, w) for i, w in enumerate(W) if w in _EK and (w not in ("b", "w", "ii") or i == len(W) - 1)}
+
+
 def goaloo_liste():
     """Goaloo canlı skor listesi (bugün + biten): [(ev_tok, dep_tok, bas_utc_ts, durum, h, a, ih, ia)] — 60 sn önbellek"""
     if time.time() - _GL["t"] < 60 and _GL["L"]:
@@ -488,7 +502,8 @@ def goaloo_liste():
                     bt = datetime.strptime(bas, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
                 except Exception:
                     continue
-                L.append((_norm(ev), _norm(dep), bt, int(durum), int(h), int(a), int(ih) if ih not in ("",) else None, int(ia) if ia not in ("",) else None))
+                L.append((_norm(ev), _norm(dep), bt, int(durum), int(h), int(a), int(ih) if ih not in ("",) else None, int(ia) if ia not in ("",) else None,
+                          _ek(ev) | _ek(dep)))
             if len(L) > 20:
                 _GL.update(t=time.time(), L=L)
                 return L
@@ -506,12 +521,16 @@ def goaloo_sonuc(mac, bas):
     e, d = _norm(ev), _norm(dep)
     if not e or not d:
         return None
+    ek = _ek(ev) | _ek(dep)
     aday = []
-    for ge, gd, bt, du, h, a, ih, ia in goaloo_liste():
-        if du != -1 or not (e & ge) or not (d & gd):
+    for ge, gd, bt, du, h, a, ih, ia, gek in goaloo_liste():
+        if not (e & ge) or not (d & gd) or gek != ek:          # 05.12: U19 / kadın / B takımı A takımıyla karışmasın
             continue
-        if bas and abs(bt - bas) > 3 * 3600:
+        if bas and abs(bt - bas) > 90 * 60:                     # 05.12: ±3 sa yerine ±90 dk (aynı gün altyapı maçı)
             continue
+        if du != -1:
+            return None                                         # aynı maç Goaloo'da var ama bitmemiş -> sonuç yok
+
         aday.append((len(e & ge) + len(d & gd), (h, a, ih, ia)))
     if len(aday) == 1 or (len(aday) > 1 and sorted(aday)[-1][0] > sorted(aday)[-2][0]):
         return max(aday)[1]
