@@ -73,6 +73,23 @@ def db():
                 log(f"çift kayıt temizlendi: {len(C)} sinyal")
     except sqlite3.OperationalError as ex:
         log("çift temizlik HATA", ex)
+    try:                                    # 05.12: "1 saat kala" denemesi geri alındı -> o sürümün reddettiği/beklettiği kuponlar eski haline (bir kez)
+        c.execute("CREATE TABLE IF NOT EXISTS surum (ad TEXT PRIMARY KEY)")
+        if not c.execute("SELECT 1 FROM surum WHERE ad='onu_geri_0512'").fetchone():
+            c.execute("""UPDATE kupon SET durum='oynandı', neden=NULL, tutar=?,
+                           oran=COALESCE((SELECT idd FROM dusen WHERE dusen.rowid=kupon.rid), oran)
+                         WHERE (durum='bekliyor' OR neden IN ('maça 1 saatten fazla var', 'aynı seçenek zaten kuponda',
+                                'maç başladı, 1 saat kala oynanamadı') OR neden LIKE '1 saat kala iddaa%'
+                                OR (durum='oynandı' AND sid IN (SELECT id FROM sinyal WHERE tur='onu')))
+                           AND (SELECT idd FROM dusen WHERE dusen.rowid=kupon.rid) > 1""", (KUPON_TUTAR,))
+            from iddaa_ani import sonuc_hesap
+            for rid, st, sov, sec, ih, ia, h, a in c.execute("""SELECT k.rid, k.st, k.sov, k.sec, s.ih, s.ia, s.h, s.a FROM kupon k
+                    JOIN sinyal s ON s.id=k.sid WHERE s.tur='onu' AND k.durum='oynandı' AND s.h IS NOT NULL""").fetchall():
+                k_ = sonuc_hesap("onu", st, sov or "", sec, ih, ia, h, a)
+                c.execute("UPDATE kupon SET kaz=? WHERE rid=?", (None if k_ is None else int(k_), rid))
+            c.execute("INSERT INTO surum VALUES ('onu_geri_0512')"); c.commit()
+    except Exception as ex:
+        log("geri alma HATA", type(ex).__name__, ex)
     return c
 
 
@@ -354,6 +371,7 @@ def idd_kaydet(c, tur, sid, b):
 
 
 KUPON_KASA, KUPON_TUTAR = 10000.0, 50.0
+KUPON_KASA_ONU = 50000.0          # 05.12 kullanıcı: maç öncesi kupon kasası 50 bin (her düşene oynamaya devam)
 _RED = {"kapalı": "iddaa'da pazar o an kapalı", "pazar yok": "iddaa'da bu çizgi/seçenek yok",
         "eşleşmedi": "maç iddaa'da bulunamadı", "karşılık yok": "iddaa'da karşılığı yok (Asya handikap, canlıda İY / takım Alt/Üst)"}
 
@@ -403,7 +421,8 @@ def kupon_ozet(c, tur="canli"):
             nt = sum(r[3] * (r[2] - 1) if r[4] else -r[3] for r in X); yt = sum(r[3] for r in X)
             SD.append({"ad": ad or "skor bilinmiyor", "n": len(X), "tut": sum(r[4] for r in X), "net": round(nt),
                        "roi": round(100 * nt / yt) if yt else 0, "ima": round(100 * sum(1 / r[2] for r in X) / len(X))})
-    return {"sd": SD, "kasa0": KUPON_KASA, "bakiye": round(KUPON_KASA + net), "acik": round(acik), "net": round(net),
+    k0 = KUPON_KASA_ONU if tur == "onu" else KUPON_KASA
+    return {"sd": SD, "kasa0": k0, "bakiye": round(k0 + net), "acik": round(acik), "net": round(net),
             "roi": round(100 * net / yat) if yat else None, "n": len(R), "oyn": len(O), "biten": len(B), "tut": sum(r[4] for r in B),
             "ima": round(100 * sum(1 / r[2] for r in B) / len(B)) if B else None,
             "red": sorted(red.items(), key=lambda z: -z[1]), "nred": sum(red.values()),
