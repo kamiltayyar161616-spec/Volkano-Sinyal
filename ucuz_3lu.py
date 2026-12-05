@@ -56,6 +56,8 @@ def tablo(ad, K):
     d = [sum(1 for k in K if k["ek"] == i) for i in range(3)] + [sum(1 for k in K if k["ek"] >= 3)]
     print(f"\n== {ad} · {n} maç · sinyalden sonra gol: 0 → {d[0]} · 1 → {d[1]} · 2 → {d[2]} · 3+ → {d[3]}"
           f"  (1+ gol %{100 * (n - d[0]) / n:.0f} · 2+ gol %{100 * (d[2] + d[3]) / n:.0f} · 3+ gol %{100 * d[3] / n:.0f})")
+    bb = lambda w: f"{n / w:.2f}" if w else "-"
+    print(f"   BAŞA BAŞ ORAN (bunun üstünde oynanırsa kâr):  +1 gol ≥ {bb(n - d[0])} · +2 gol ≥ {bb(d[2] + d[3])} · +3 gol ≥ {bb(d[3])}")
     for bad, ek, yon in BAHIS:
         o_n = w = 0; net = 0.0; top_o = 0.0
         for k in K:
@@ -89,6 +91,11 @@ def main():
     tablo("HEPSİ", K)
     for a, b in ((0, 31), (31, 61), (61, 76), (76, 200)):
         tablo(f"sinyal {a}–{b - 1 if b < 200 else '90+'}. dk", [k for k in K if a <= k["dk"] < b])
+    for g in (0, 1, 2):
+        tablo(f"sinyal anında {g} gol", [k for k in K if k["g"] == g])
+    tablo("sinyal anında 3+ gol", [k for k in K if k["g"] >= 3])
+    for a, b in ((0, 61), (0, 71)):
+        tablo(f"sinyal {a}–{b - 1}. dk (erken)", [k for k in K if a <= k["dk"] < b])
     for n in (3, 4):
         tablo(f"{n}{'+' if n == 4 else ''} sinyal", [k for k in K if (k["n"] == n if n == 3 else k["n"] >= n)])
     if "liste" in sys.argv[1:]:
