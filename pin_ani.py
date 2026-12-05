@@ -73,13 +73,6 @@ def db():
                 log(f"çift kayıt temizlendi: {len(C)} sinyal")
     except sqlite3.OperationalError as ex:
         log("çift temizlik HATA", ex)
-    try:                                    # 05.12: maç öncesi 1 saat kuralı geriye dönük (bir kez)
-        if not c.execute("SELECT 1 FROM surum WHERE ad='onu_1saat_0512'").fetchone():
-            c.execute("""UPDATE kupon SET durum='reddedildi', neden='maça 1 saatten fazla var', tutar=0, kaz=NULL
-                         WHERE durum='oynandı' AND sid IN (SELECT id FROM sinyal WHERE tur='onu' AND bas - t > 3600)""")
-            c.execute("INSERT INTO surum VALUES ('onu_1saat_0512')"); c.commit()
-    except sqlite3.OperationalError as ex:
-        log("1 saat kuralı HATA", ex)
     return c
 
 
@@ -365,16 +358,8 @@ _RED = {"kapalı": "iddaa'da pazar o an kapalı", "pazar yok": "iddaa'da bu çiz
         "eşleşmedi": "maç iddaa'da bulunamadı", "karşılık yok": "iddaa'da karşılığı yok (Asya handikap, canlıda İY / takım Alt/Üst)"}
 
 
-ONU_KUPON_SN = 3600          # 05.12 kullanıcı: maç öncesi kupon sadece maça 1 saat (ya da daha az) kala gelen sinyale; düşüşlerin hepsi yine kayıtlı
-
-
 def _kupon(c, rid, sid, oran, du, k=None):
     st, sov, sec = k or (None, None, None)
-    tb = c.execute("SELECT tur, bas FROM sinyal WHERE id=?", (sid,)).fetchone()
-    if tb and tb[0] == "onu" and tb[1] and tb[1] - time.time() > ONU_KUPON_SN:
-        c.execute("INSERT OR IGNORE INTO kupon (rid, sid, t, durum, neden, oran, tutar, st, sov, sec) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                  (rid, sid, int(time.time()), "reddedildi", "maça 1 saatten fazla var", oran, 0, st, sov, sec))
-        return
     if du == "açık" and oran and oran > 1:
         c.execute("INSERT OR IGNORE INTO kupon (rid, sid, t, durum, neden, oran, tutar, st, sov, sec) VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (rid, sid, int(time.time()), "oynandı", None, oran, KUPON_TUTAR, st, sov, sec))
