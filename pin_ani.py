@@ -694,6 +694,7 @@ def ozet(c):
             L.append({"mac": mac, "lig": lig, "t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"),
                       "dk": int(dk) if dk is not None else gec, "skor": None if g1 is None else f"{g1}-{g2}", "n": n,
                       "kalan": _sure(bas - t) if bas and tur == "onu" else None,
+                      "kalan_sa": round((bas - t) / 3600, 2) if bas and tur == "onu" else None,
                       "bas": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M") if bas else None, "bas_ts": bas,
                       "son": None if h is None else f"{h}-{a}" + (f" (İY {ih}-{ia})" if ih is not None else ""),
                       "sonucsuz": h is None and time.time() > (bas or t) + 4 * 3600,

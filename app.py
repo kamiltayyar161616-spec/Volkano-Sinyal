@@ -689,16 +689,24 @@ def pin_ani_page():
             m = M.setdefault(x["mac"], {"mac": x["mac"], "lig": x.get("lig"), "bas": x.get("bas"), "bas_ts": b, "sin": []})
             for y in x.get("d") or []:
                 kap = y.get("kap")
+                ks = x.get("kalan_sa")
                 y = dict(y, teyit=bool(kap and kap <= y["oran"] * 0.97), geri=bool(kap and kap > y["oran"] * 1.005),
+                         erken=bool(ks is not None and ks >= 12),
                          ust=("Üst" in (y.get("sec") or "") and (y.get("pazar") or "") in ("Alt/Üst", "İY Alt/Üst")), kalan=x.get("kalan"), t=x.get("t"))
                 m["sin"].append(y)
+        hepsi = request.args.get("f") == "hepsi"           # varsayılan: sadece ✅ TEYİTLİ + ⏰ ERKEN (12+ sa) seçenekler
+        if not hepsi:
+            for m in M.values():
+                m["sin"] = [y for y in m["sin"] if y["teyit"] or y["erken"]]
+            M = {k: v for k, v in M.items() if v["sin"]}
         SL = sorted(M.values(), key=lambda m: m["bas_ts"])
         for m in SL:
             z = int(m["bas_ts"] - now)
             m["durum"] = f"🔴 CANLI · {(-z) // 60}. dk civarı" if z <= 0 else f"⏳ {z // 60} dk sonra başlıyor"
             m["nteyit"] = sum(1 for y in m["sin"] if y["teyit"])
+            m["nerken"] = sum(1 for y in m["sin"] if y["erken"])
             m["sin"].sort(key=lambda y: (not y["teyit"], -(y.get("dus") or 0)))
-        return render_template("pin_ani.html", d=d, sekme=sekme, active_page="pinani", SL=SL, saat=0, LL=[], sira="", biten=False, now_ts=now)
+        return render_template("pin_ani.html", d=d, sekme=sekme, active_page="pinani", SL=SL, saat=0, LL=[], sira="", biten=False, now_ts=now, hepsi=hepsi)
     saat = request.args.get("saat", "")
     saat = int(saat) if saat.isdigit() and int(saat) in (1, 2, 3, 6, 12) else 0
     X = (d.get(sekme) or {}) if d else {}
