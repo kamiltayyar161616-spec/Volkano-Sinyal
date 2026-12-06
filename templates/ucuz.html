@@ -67,6 +67,7 @@
   .uc-ch .ok{ color:var(--turf-bright); border:1px solid rgba(80,200,120,.35); } .uc-ch .no{ color:var(--clay); border:1px solid rgba(220,90,70,.3); }
   .uc-ch .nt{ color:var(--chalk-dim); }
   .ok{ color:var(--turf-bright); } .no{ color:var(--clay); }
+  small.bb{ display:block; font-size:10.5px; color:var(--chalk-faint); margin-top:1px; }
   .g3{ display:inline-block; font-weight:800; font-size:14px; padding:6px 10px; border-radius:9px; margin-bottom:8px; line-height:1.3; }
   .g3 small{ display:block; font-weight:500; font-size:11px; opacity:.9; margin-top:2px; }
   .g3.sm{ font-size:11.5px; padding:2px 8px; margin-bottom:4px; }
@@ -111,7 +112,8 @@
 {% if d.ozet and d.ozet.ates %}{% set A = d.ozet.ates %}
 <div class="uc-h">🔥 3+ SİNYAL GEÇMİŞİ — {{ A.n }} maç · orta çizgi {{ A.tutan }}/{{ A.biten }}{% if A.roi is not none %} · ROI <span class="{{ 'ok' if A.roi >= 0 else 'no' }}">{{ '%+d'|format(A.roi) }}%</span>{% endif %}</div>
 {% if A.gruplar %}<div class="kzw"><table class="tt"><tr><th>grup</th><th>biten</th><th>golsüz</th><th>+1</th><th>+2</th><th>+3</th></tr>
-{% for z in A.gruplar %}<tr><td><span class="g3 {{ z.css }} sm">{{ z.ad }}</span></td><td>{{ z.n }}</td><td>{{ z.g0 }} (%{{ (100 * z.g0 / z.n)|round|int }})</td><td>%{{ (100 * z.g1 / z.n)|round|int }}</td><td>%{{ (100 * z.g2 / z.n)|round|int }}</td><td>%{{ (100 * z.g3 / z.n)|round|int }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% for z in A.gruplar %}<tr><td><span class="g3 {{ z.css }} sm">{{ z.ad }}</span></td><td>{{ z.n }}</td><td>{{ z.g0 }} (%{{ (100 * z.g0 / z.n)|round|int }})</td>{% for k in (z.g1, z.g2, z.g3) %}<td>%{{ (100 * k / z.n)|round|int }}<small class="bb">{{ '%.2f'|format(z.n / k) if k else '–' }}</small></td>{% endfor %}</tr>{% endfor %}</table>
+<div class="kz-not" style="margin-top:4px">Küçük rakam = <b>başa baş oran</b> (bu yüzdeyle kâr için gereken en düşük oran). Canlıda o grubun sinyali gelince skor+1 / +2 / +3 Üst oranı bunun üstündeyse değer var.</div></div>{% endif %}
 {% for g in A.L %}<div class="uc-it ates-it {{ 'g-' ~ g.grup[1] if g.grup else '' }}">
 {% if g.grup %}<div class="g3 {{ g.grup[1] }} sm">{{ g.grup[0] }}</div>{% endif %}
 <div class="t">{{ g.mac|replace("\\'", "'") }}</div>{% if g.lig %}<div class="uc-lig">{{ g.lig }}</div>{% endif %}
