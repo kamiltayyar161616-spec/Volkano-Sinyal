@@ -454,7 +454,13 @@ def tur(c):
                               "orta": oc[0], "orta_oran": oc[1], "p1": g + 0.5, "p1_oran": p1,
                               "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
                               "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2, "lig": lig,
-                              "ilk": ilk, "ilk_dk": ilk_dk, "ilk_saat": datetime.fromtimestamp(ilk, TR).strftime("%H:%M")}
+                              "ilk": ilk, "ilk_dk": ilk_dk, "ilk_saat": datetime.fromtimestamp(ilk, TR).strftime("%H:%M"),
+                              "dmin": round(min(rr for _, _, rr in ust_bu), 3)}
+            try:                                             # 06.12 kullanıcı: grup etiketi (ilk görüldüğü dakikaya göre)
+                du3 = c.execute("SELECT MAX(idd_dus) FROM iz WHERE iid=? AND g1=? AND g2=? AND sinyal LIKE 'Üst%'", (e["i"], g1, g2)).fetchone()[0]
+                _coklu[e["i"]]["grup"] = grup3(ilk_dk, [rr for _, _, rr in ust_bu], du3)
+            except Exception:
+                _coklu[e["i"]]["grup"] = None
             if yeni_mi and e["i"] not in _DP and not c.execute("SELECT 1 FROM dakpazar WHERE iid=? AND g1=? AND g2=?", (e["i"], g1, g2)).fetchone():
                 _DP[e["i"]] = {"g1": g1, "g2": g2, "t0": now, "son": 0, "sira": 0, "mac": mac, "lig": lig, "mid": mid}
                 _guvenli(dk_pazar_yaz, c, e["i"], d, dk, now, True)
@@ -739,13 +745,42 @@ def kz_tablo(c):
     return {"n": len(S), "dag": dag, "kol": [k for k, _ in kol], "satir": satir}
 
 
+def grup3(dk, rs, dus):
+    """06.12 kullanıcı: 3+ Üst sinyal grubu (05–06.12 analizleri) -> (etiket, css, not)
+    RİSKLİ = <50' + düşüş yok + en düşük değer 0.15–0.20 (golsüz ~%30) · GOLLÜ = normal erken / düşüş var · HIZLI GOL = ≥50' ya da değer ≥0.25 · GEÇ = 75'+"""
+    dmin = min(rs) if rs else 1
+    if dk >= 75:
+        return ("⚪ GEÇ · dikkate alma", "gec", "75. dk sonrası sinyaller anlamsız (oranlar çok yüksek)")
+    if dus is not None and dus >= 0.05:
+        return ("🟢 GOLLÜ · düşüş var", "gol", "iddaa son 2 dk'da düşürdü · +1 ~%100 · +2 ~%83 · gol çabuk")
+    if dk < 50 and 0.15 <= dmin < 0.20:
+        return ("🔴 RİSKLİ · oynama", "risk", "golsüz ~%30 · +1 ~%70 · +2 ~%30 · gol gelirse çabuk gelir")
+    if dk >= 50:
+        return ("⚡ HIZLI GOL", "hiz", "+1 ~%100 · gol çoğunlukla 1–3 dk içinde")
+    if dmin >= 0.25:
+        return ("⚡ HIZLI GOL", "hiz", "en düşük değer ≥0.25 · +1 ~%100 · gol çoğunlukla 1–5 dk içinde")
+    return ("🟢 GOLLÜ", "gol", "+1 ~%100 · +2 ~%75 · ilk gol ~10–15 dk içinde")
+
+
 def ates_ozet(TUM):
     """01.12 kullanıcı: aynı anda 3+ Üst sinyali gelen bütün maçlar (geçmiş dahil) ayrı listede — orta çizgi sonucu ve iddaa oranıyla ROI"""
     L = sorted((g for g in TUM if g.get("ates")), key=lambda g: -g["s"][0]["ts"])
     B = [g for g in L if g["ates"]["tut"] is not None]
     w = sum(1 for g in B if g["ates"]["tut"])
     net = sum((g["ates"]["oran"] - 1) if g["ates"]["tut"] else -1 for g in B)
+    GR = {}
+    for g in B:
+        if not g["son"] or not g["ates"].get("grup"):
+            continue
+        try:
+            ek = sum(map(int, g["son"].split("-"))) - sum(map(int, g["skor"].split("-")))
+        except ValueError:
+            continue
+        z = GR.setdefault(g["ates"]["grup"][0], {"ad": g["ates"]["grup"][0], "css": g["ates"]["grup"][1], "n": 0, "g0": 0, "g1": 0, "g2": 0, "g3": 0})
+        z["n"] += 1; z["g0"] += ek <= 0; z["g1"] += ek >= 1; z["g2"] += ek >= 2; z["g3"] += ek >= 3
+    sira = {"risk": 0, "gol": 1, "hiz": 2, "gec": 3}
     return {"n": len(L), "biten": len(B), "tutan": w, "roi": round(100 * net / len(B)) if B else None,
+            "gruplar": sorted(GR.values(), key=lambda z: (sira.get(z["css"], 9), z["ad"])),
             "L": [{"mac": g["mac"], "lig": g.get("lig"), "skor": g["skor"], "son": g["son"], "link": g.get("link"),
                    "tarih": g["s"][0]["t"][:5], **g["ates"]} for g in L]}
 
@@ -754,10 +789,10 @@ def tum(c):
     """Bütün sinyaller: maç+skor grupları; her grupta kaçıncı dakikada hangi çizgiler ucuz göründü, aynı anda kaç sinyal, sonuç"""
     G = {}
     LIG = {i: l for i, l in c.execute("SELECT iid, MAX(lig) FROM iz GROUP BY iid")}
-    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn in c.execute(
-            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn FROM iz ORDER BY t"):
+    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn, idus in c.execute(
+            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn, idd_dus FROM iz ORDER BY t"):
         G.setdefault((iid, g1, g2), {"mac": mac, "lig": LIG.get(iid) or "", "iid": iid, "link": IDLINK.format(iid), "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
-            {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r,
+            {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r, "dus": idus,
              "gol": (None if gsn is None else "gol yok" if gsn < 0 else f"gol +{gsn} sn"),
              "tut": (h + a > cz) if h is not None and cz is not None and sinyal.startswith("Üst") else
                     (h + a < cz) if h is not None and cz is not None and sinyal.startswith("Alt") else None})
@@ -772,7 +807,8 @@ def tum(c):
         if len(us) >= 3:
             oc = us[(len(us) - 1) // 2]
             g["ates"] = {"orta": oc["cz"], "oran": oc["oran"], "dk": oc["dk"], "saat": oc["t"][6:11], "n": len(us),
-                         "tut": oc["tut"]}
+                         "tut": oc["tut"], "dmin": round(min(x["r"] for x in us), 3),
+                         "grup": grup3(us[0]["dk"], [x["r"] for x in us], max((x["dus"] or 0) for x in us))}
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
         out.append(g)
     out.sort(key=lambda g: (g["son"] is not None, -g["s"][0]["ts"]))     # 30.11: bekleyenler üstte, sonuçlananlar altta

@@ -67,6 +67,15 @@
   .uc-ch .ok{ color:var(--turf-bright); border:1px solid rgba(80,200,120,.35); } .uc-ch .no{ color:var(--clay); border:1px solid rgba(220,90,70,.3); }
   .uc-ch .nt{ color:var(--chalk-dim); }
   .ok{ color:var(--turf-bright); } .no{ color:var(--clay); }
+  .g3{ display:inline-block; font-weight:800; font-size:14px; padding:6px 10px; border-radius:9px; margin-bottom:8px; line-height:1.3; }
+  .g3 small{ display:block; font-weight:500; font-size:11px; opacity:.9; margin-top:2px; }
+  .g3.sm{ font-size:11.5px; padding:2px 8px; margin-bottom:4px; }
+  .g3.risk{ background:rgba(255,90,79,.18); color:#ff6b5b; border:1px solid rgba(255,90,79,.5); }
+  .g3.gol{ background:rgba(60,207,122,.16); color:#3ccf7a; border:1px solid rgba(60,207,122,.45); }
+  .g3.hiz{ background:rgba(255,179,71,.16); color:#ffb347; border:1px solid rgba(255,179,71,.45); }
+  .g3.gec{ background:rgba(255,255,255,.06); color:var(--chalk-faint); border:1px solid var(--navy-line); }
+  .uc-card.g-risk{ border-color:#ff5a4f !important; } .uc-card.g-gol{ border-color:#3ccf7a !important; } .uc-card.g-gec{ opacity:.6; }
+  .ates-it.g-risk{ border-left:3px solid #ff5a4f; } .ates-it.g-gol{ border-left:3px solid #3ccf7a; } .ates-it.g-hiz{ border-left:3px solid #ffb347; }
   .sig{ font-size:10.5px; color:var(--chalk-dim); padding:4px 0; border-top:1px dashed var(--navy-line); } .sig:first-of-type{ border-top:none; }
 </style>
 {% endblock %}
@@ -75,8 +84,8 @@
 
 {% if d.coklu %}<div class="uc-h">🔥 AYNI ANDA 3+ SİNYAL ({{ d.coklu|length }})</div>
 {% for x in d.coklu %}
-<div class="uc-card fire"><div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
-<div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
+<div class="uc-card fire {{ 'g-' ~ x.grup[1] if x.grup else '' }}">{% if x.grup %}<div class="g3 {{ x.grup[1] }}">{{ x.grup[0] }}<small>{{ x.grup[2] }}</small></div>{% endif %}<div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
+<div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.dmin is defined %} · en düşük değer {{ x.dmin }}{% endif %}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 <div class="uc-play">
   <div class="pk"><span>ORTA ÇİZGİ</span><b>Üst {{ x.orta }}</b><i>@{{ x.orta_oran }}</i></div>
   <div class="pk"><span>SKOR +1 GOL</span><b>Üst {{ x.p1 }}</b><i>@{{ x.p1_oran or '–' }}</i></div>
@@ -84,7 +93,7 @@
 <div class="uc-cz">{% for z in x.barem %}<span{% for k in x.cizgiler %}{% if k.c == z.c %} class="sg"{% endif %}{% endfor %}>{{ z.c }} · Ü {{ z.ust or '–' }} / A {{ z.alt or '–' }}</span>{% endfor %}</div>
 <a class="uc-btn" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA: MS Üst {{ x.orta }} @{{ x.orta_oran }}</a>
 <div class="uc-m" style="margin-top:4px">iddaa'da "Alt/Üst {{ x.orta }}" satırında <b>Üst</b>'e bas · alternatif: Üst {{ x.p1 }} @{{ x.p1_oran or '–' }}</div>
-<div class="uc-m" style="margin-top:6px">Geçmiş: 9 maçın 9'unda gol geldi · orta çizgi 6/9, ROI ≈ +35%</div>
+<div class="uc-m" style="margin-top:6px">Orta çizgiyi sinyal anındaki oranla oynamak geçmişte zarar etti (aşağıdaki 3+ geçmişi ROI). Grup etiketi kaç gol beklendiğini gösterir.</div>
 </div>
 {% endfor %}{% endif %}
 
@@ -101,7 +110,10 @@
 
 {% if d.ozet and d.ozet.ates %}{% set A = d.ozet.ates %}
 <div class="uc-h">🔥 3+ SİNYAL GEÇMİŞİ — {{ A.n }} maç · orta çizgi {{ A.tutan }}/{{ A.biten }}{% if A.roi is not none %} · ROI <span class="{{ 'ok' if A.roi >= 0 else 'no' }}">{{ '%+d'|format(A.roi) }}%</span>{% endif %}</div>
-{% for g in A.L %}<div class="uc-it ates-it">
+{% if A.gruplar %}<div class="kzw"><table class="tt"><tr><th>grup</th><th>biten</th><th>golsüz</th><th>+1</th><th>+2</th><th>+3</th></tr>
+{% for z in A.gruplar %}<tr><td><span class="g3 {{ z.css }} sm">{{ z.ad }}</span></td><td>{{ z.n }}</td><td>{{ z.g0 }} (%{{ (100 * z.g0 / z.n)|round|int }})</td><td>%{{ (100 * z.g1 / z.n)|round|int }}</td><td>%{{ (100 * z.g2 / z.n)|round|int }}</td><td>%{{ (100 * z.g3 / z.n)|round|int }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% for g in A.L %}<div class="uc-it ates-it {{ 'g-' ~ g.grup[1] if g.grup else '' }}">
+{% if g.grup %}<div class="g3 {{ g.grup[1] }} sm">{{ g.grup[0] }}</div>{% endif %}
 <div class="t">{{ g.mac|replace("\\'", "'") }}</div>{% if g.lig %}<div class="uc-lig">{{ g.lig }}</div>{% endif %}
 <div class="ates-r"><span class="skr2">sinyal anı {{ g.skor }} · {{ g.dk }}'</span><span class="m">{{ g.tarih }} {{ g.saat }} · {{ g.n }} sinyal</span></div>
 <div class="ates-r"><b>orta çizgi MS Üst {{ g.orta }} @{{ g.oran }}</b>
