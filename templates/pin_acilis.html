@@ -50,7 +50,7 @@
   .ac-tabs a{ flex:1; text-align:center; padding:9px 10px; border-radius:10px; border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:700; font-size:14px; background:rgba(255,255,255,.02); }
   .ac-tabs a.on{ border-color:var(--amber,#f0b429); color:#fff; background:rgba(240,180,41,.12); }
   .ac-tabs a span{ display:inline-block; margin-left:6px; padding:0 7px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
-  .ac-tbl.pn td, .ac-tbl.pn th{ padding:7px 8px; } .ac-tbl.pn td:first-child, .ac-tbl.pn th:first-child{ padding-left:14px; }
+  .ac-tbl.pn td, .ac-tbl.pn th{ padding:7px 6px; } .ac-tbl.pn{ font-size:13px; } .pn-alt{ font-size:10.5px; color:var(--chalk-faint); margin-top:2px; } .ac-tbl.pn td:first-child, .ac-tbl.pn th:first-child{ padding-left:14px; }
   .ac-bos{ padding:8px 14px 12px; font-size:12px; color:var(--chalk-faint); }
 </style>
 {% endblock %}
@@ -115,14 +115,20 @@
     bütün düşenler tuttu <b>{{ d.oz.d_w }}/{{ d.oz.d_n }}</b>{% if d.oz.d_n %} (%{{ (100 * d.oz.d_w / d.oz.d_n)|round|int }}){% endif %} · bütün yükselenler tuttu <b>{{ d.oz.y_w }}/{{ d.oz.y_n }}</b>{% if d.oz.y_n %} (%{{ (100 * d.oz.y_w / d.oz.y_n)|round|int }}){% endif %} <span style="color:var(--chalk-faint)">(½✓ kazanç sayılır)</span></div></div>
 {% if d.panel %}
 <div class="ac-card" style="padding:0">
-  <div class="ac-head" style="padding-bottom:8px"><div class="ac-mac">📊 Başarı paneli</div><div class="ac-meta" style="text-align:right">her seçeneğe 1 birim · CANLI oranla<br>Net = toplam kâr/zarar (birim) · ROI = Net ÷ oynanan</div></div>
+  <div class="ac-head" style="padding-bottom:8px"><div class="ac-mac">📊 Başarı paneli</div><div class="ac-meta" style="text-align:right">her seçeneğe 1 birim · canlı oranla</div></div>
   <table class="ac-tbl pn">
-    <tr><th>Grup</th><th class="n">Oyn.</th><th class="n">Kaz.</th><th class="n">Kay.</th><th class="n">Başarı</th><th class="n">Ort. oran</th><th class="n">Net (birim)</th><th class="n">ROI</th></tr>
+    <tr><th>Grup</th><th class="n">K–K</th><th class="n">Başarı</th><th class="n">Net</th><th class="n">ROI</th></tr>
     {% for r in d.panel %}
-    <tr><td>{{ r.ad }}</td><td class="n">{{ r.n }}</td><td class="n up">{{ r.kaz }}</td><td class="n dn">{{ r.kay }}</td><td class="n"><b>%{{ r.yuz }}</b></td><td class="n">{{ '%.2f'|format(r.ort) }}</td><td class="n {{ 'up' if r.net > 0 else 'dn' }}"><b>{{ '%+.2f'|format(r.net) }}</b></td><td class="n {{ 'up' if r.roi > 0 else 'dn' }}"><b>{{ '%+.1f'|format(r.roi) }}%</b></td></tr>
+    <tr>
+      <td>{{ r.ad }}<div class="pn-alt">{{ r.n }} oyun · ort. oran {{ '%.2f'|format(r.ort) }}</div></td>
+      <td class="n"><span class="up">{{ r.kaz }}</span>–<span class="dn">{{ r.kay }}</span></td>
+      <td class="n"><b>%{{ r.yuz }}</b></td>
+      <td class="n {{ 'up' if r.net > 0 else 'dn' }}"><b>{{ '%+.1f'|format(r.net) }}</b></td>
+      <td class="n {{ 'up' if r.roi > 0 else 'dn' }}"><b>{{ '%+.0f'|format(r.roi) }}%</b></td>
+    </tr>
     {% endfor %}
   </table>
-  <div class="ac-bos">Başarı = kazanan ÷ (kazanan + kaybeden){% if 'pin' in request.path %}; iade ve yarım sonuçlar ROI'ye oranıyla girer{% endif %}. Örneklem küçükken yüzdeler çok oynar.</div>
+  <div class="ac-bos">K–K = kazandı–kaybetti · Net = 1 birimle toplam kâr/zarar (birim) · ROI = Net ÷ oyun · Başarı = kazanan ÷ (kazanan + kaybeden){% if 'pin' in request.path %}; iade ve yarım sonuçlar ROI'ye oranıyla girer{% endif %}. Örneklem küçükken yüzdeler çok oynar.</div>
 </div>
 {% endif %}
 {% if not d.B %}<div class="empty">Henüz biten maç yok. Skorlar maç başladıktan ~2 saat sonra eklenir.</div>{% endif %}
