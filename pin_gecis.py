@@ -25,6 +25,11 @@ def db():
     c = sqlite3.connect(DB, timeout=30)
     c.execute("""CREATE TABLE IF NOT EXISTS m (pid INTEGER PRIMARY KEY, mac TEXT, lig TEXT, bas INTEGER,
                  on_t INTEGER, on_o TEXT, cn_t INTEGER, cn_dk REAL, cn_o TEXT, durum TEXT, h INTEGER, a INTEGER)""")
+    for k in ("ih INTEGER", "ia INTEGER"):
+        try:
+            c.execute(f"ALTER TABLE m ADD COLUMN {k}")
+        except sqlite3.OperationalError:
+            pass
     return c
 
 
@@ -103,7 +108,7 @@ def sonuc_tur(c):
         except Exception:
             r = None
         if r and r[0] is not None:
-            c.execute("UPDATE m SET h=?, a=? WHERE pid=?", (r[0], r[1], pid))
+            c.execute("UPDATE m SET h=?, a=?, ih=?, ia=? WHERE pid=?", (r[0], r[1], r[2], r[3], pid))
     c.commit()
 
 
@@ -122,6 +127,95 @@ def calis():
         except Exception as ex:
             log("HATA", type(ex).__name__, str(ex)[:200]); time.sleep(10)
         time.sleep(10)
+
+
+# ---------------------------------------------------------------- SAHA sekmesi (06.12 kullanıcı: her oran, düşen + yükselen)
+def _sonuc(g, oran):
+    """getiri -> işaret: ✓ kazandı · ½✓ yarım kazanç · ↺ iade · ½✗ yarım kayıp · ✗ kaybetti"""
+    if g is None:
+        return None
+    if g >= oran - 1e-6:
+        return "ok"
+    if g > 1 + 1e-6:
+        return "yk"
+    if abs(g - 1) <= 1e-6:
+        return "iade"
+    if g > 1e-6:
+        return "yy"
+    return "no"
+
+
+def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
+    O, C = json.loads(oo or "{}"), json.loads(co or "{}")
+    ms, dus, yuk = [], [], []
+    for k, v in O.items():
+        cv = C.get(k)
+        if not cv:
+            continue
+        per, tip, yan, des, L = k.split("|")
+        per = int(per); Lf = float(L) if L else None
+        w = None
+        if son and son[0] is not None:
+            try:
+                w = _sonuc(P.getiri(per, tip, yan, des, Lf, v, *son), v)
+            except Exception:
+                w = None
+        x = {"pazar": P.pazar_ad(per, tip, yan), "sec": P.sec_ad(tip, des, Lf) if tip != "moneyline" else P.SEC.get(des, des),
+             "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w}
+        if per == 0 and tip == "moneyline":
+            ms.append(x)
+        elif x["dus"] >= 0.5:
+            dus.append(x)
+        elif x["dus"] <= -0.5:
+            yuk.append(x)
+    ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
+    dus.sort(key=lambda x: -x["dus"]); yuk.sort(key=lambda x: x["dus"])
+    tum = [x for x in ms if x["dus"] >= 0.5] + dus
+    tumy = [x for x in ms if x["dus"] <= -0.5] + yuk
+    if not ms and not tum and not tumy:
+        return None
+    fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
+    en = max(tum, key=lambda x: x["dus"]) if tum else None
+    eny = min(tumy, key=lambda x: x["dus"]) if tumy else None
+    m0 = sum(1 / x["once"] for x in ms) - 1 if len(ms) == 3 else None
+    m1 = sum(1 / x["canli"] for x in ms) - 1 if len(ms) == 3 else None
+    return {"mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M"), "dk": cn_dk,
+            "skor": f"{son[0]}-{son[1]}" if son and son[0] is not None else None,
+            "iy": f"İY {son[2]}-{son[3]}" if son and son[2] is not None else None, "bitti": bool(son and son[0] is not None),
+            "ms": ms, "dus": dus, "yuk": yuk, "fav": fav, "en": en, "eny": eny, "en_dus": en["dus"] if en else 0,
+            "marj0": round(100 * m0, 2) if m0 is not None else None, "marj1": round(100 * m1, 2) if m1 is not None else None,
+            "n_dus": len(tum), "n_yuk": len(tumy)}
+
+
+def canli_liste(saat=3, bit_saat=24):
+    """SAHA 'Pin Açılış' sekmesi: M = canlıya geçmiş maçlar, B = biten maçlar (✓/✗). Maç öncesi gösterilmez."""
+    if not os.path.exists(DB):
+        return {"M": [], "B": [], "mac": 0, "n": 0, "ny": 0, "oz": {}, "veri": None}
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+    try:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(m)")}
+        ext = ", ih, ia" if "ih" in cols else ", NULL, NULL"
+        now = int(time.time())
+        R = c.execute("SELECT pid, mac, lig, bas, cn_dk, on_o, cn_o FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
+                      (now - saat * 3600,)).fetchall()
+        RB = c.execute(f"SELECT pid, mac, lig, bas, cn_dk, on_o, cn_o, h, a{ext} FROM m WHERE cn_o IS NOT NULL AND h IS NOT NULL AND bas > ?",
+                       (now - bit_saat * 3600,)).fetchall()
+    finally:
+        c.close()
+    M = [k for k in (_kart(*r) for r in R) if k]
+    B = [k for k in (_kart(*r[:7], r[7:]) for r in RB) if k]
+    M.sort(key=lambda m: -m["en_dus"]); B.sort(key=lambda m: -m["en_dus"])
+    def say(X):
+        X = [x for x in X if x and x["w"] is not None]
+        return len(X), sum(1 for x in X if x["w"] in ("ok", "yk"))
+    oz = {}
+    oz["en_n"], oz["en_w"] = say([m["en"] for m in B])
+    oz["eny_n"], oz["eny_w"] = say([m["eny"] for m in B])
+    oz["d_n"], oz["d_w"] = say([x for m in B for x in m["dus"]] + [x for m in B for x in m["ms"] if x["dus"] >= 0.5])
+    oz["y_n"], oz["y_w"] = say([x for m in B for x in m["yuk"]] + [x for m in B for x in m["ms"] if x["dus"] <= -0.5])
+    f = os.path.join(P.KAYNAK, "canli.json")
+    veri = int(time.time() - os.path.getmtime(f)) if os.path.exists(f) else None
+    return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M), "veri": veri}
 
 
 # ---------------------------------------------------------------- rapor

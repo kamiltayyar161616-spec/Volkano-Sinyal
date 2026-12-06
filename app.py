@@ -620,6 +620,17 @@ def acilis_page():
     return render_template("acilis.html", d=d, active_page="acilis")
 
 
+@app.route("/pin-acilis")
+def pin_acilis_page():
+    """06.12 kullanıcı: Pinnacle maç öncesi son oran -> canlı ilk oran (0–3. dk, 0-0), her oran, düşen + yükselen"""
+    try:
+        import pin_gecis
+        d = pin_gecis.canli_liste()
+    except Exception as ex:
+        d = {"M": [], "B": [], "mac": 0, "n": 0, "ny": 0, "oz": {}, "veri": None, "hata": str(ex)[:200]}
+    return render_template("pin_acilis.html", d=d, active_page="pinacilis")
+
+
 @app.route("/pin_al", methods=["POST"])
 def pin_al():
     """03.12 Pinnacle tam oranlar: telefondaki pin_topla.py gönderir (jeton data/pin_token). Son anlık görüntü data/pin_full/<tur>.json"""
