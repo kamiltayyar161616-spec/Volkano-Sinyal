@@ -132,50 +132,68 @@ def calis():
 
 
 # ---------------------------------------------------------------- SAHA sekmesi (06.12 kullanıcı)
-def canli_liste(saat=3):
-    """canlıya geçmiş, henüz sonuçlanmamış maçlar -> maç başına tek kart.
-    Kartta: MS 1/X/2 her zaman (düşen/yükselen), diğer pazarlarda sadece düşenler; satırlar düşüş % büyükten küçüğe.
-    Kartlar maçtaki en büyük düşüşe göre sıralı. Maç öncesi aşamadaki maçlar gösterilmez."""
+def _kart(iid, mac, lig, bas, cn_dk, oo, co, sk, son=None):
+    """maç kartı: MS 1/X/2 her zaman, diğer pazarlarda sadece düşenler. son=(h, a, ih, ia) -> her satırda w (tuttu mu)"""
+    SIRA = {"MS": 0, "Alt/Üst": 1, "KG": 2, "Tek/Çift": 3}
+    O, C = json.loads(oo or "{}"), json.loads(co or "{}")
+    ms, diger = [], []
+    for k, v in O.items():
+        st, sov, sec = k.split("|")
+        if st not in ESLE:
+            continue
+        cv = C.get(f"{ESLE[st]}|{sov}|{sec}")
+        if not cv:
+            continue
+        w = None
+        if son and son[0] is not None:
+            try:
+                w = IA.ONU[st][1](son[2] or 0, son[3] or 0, son[0], son[1], float(sov) if sov else None, sec)
+            except Exception:
+                w = None
+        x = {"pazar": AD[st] + (f" {sov}" if sov else ""), "sec": "X" if st == "1" and sec == "0" else sec,
+             "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w}
+        if st == "1":
+            ms.append(x)
+        elif cv < v:
+            diger.append(x)
+    ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
+    diger.sort(key=lambda x: -x["dus"])
+    tum = [x for x in ms if x["dus"] > 0] + diger
+    if not tum and not ms:
+        return None
+    en = max(tum, key=lambda x: x["dus"]) if tum else None
+    fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
+    skor = (f"{son[0]}-{son[1]}" if son and son[0] is not None else (f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None))
+    iy = f"İY {son[2]}-{son[3]}" if son and son[2] is not None else None
+    return {"iid": iid, "mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M"),
+            "dk": cn_dk, "skor": skor, "iy": iy, "bitti": bool(son and son[0] is not None),
+            "ms": ms, "diger": diger, "fav": fav, "en": en, "en_dus": en["dus"] if en else 0, "n_dus": len(tum)}
+
+
+def canli_liste(saat=3, bit_saat=24):
+    """Açılış sekmesi: M = canlıya geçmiş, sonuçlanmamış maçlar · B = biten maçlar (son bit_saat saat, ✓/✗ ile).
+    Maç öncesi aşamadaki maçlar gösterilmez. Kartlar maçtaki en büyük düşüşe göre sıralı."""
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
-    R = c.execute("SELECT iid, mac, lig, bas, cn_t, cn_dk, on_o, cn_o FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
-                  (int(time.time()) - saat * 3600,)).fetchall()
+    now = int(time.time())
+    R = c.execute("SELECT iid, mac, lig, bas, cn_dk, on_o, cn_o FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
+                  (now - saat * 3600,)).fetchall()
+    RB = c.execute("SELECT iid, mac, lig, bas, cn_dk, on_o, cn_o, h, a, ih, ia FROM m WHERE cn_o IS NOT NULL AND h IS NOT NULL AND bas > ?",
+                   (now - bit_saat * 3600,)).fetchall()
     c.close()
     try:
         import iddaa_skor
         SK = {r[0]: (r[3], r[4], r[5]) for r in iddaa_skor.canli()}
     except Exception:
         SK = {}
-    SIRA = {"MS": 0, "Alt/Üst": 1, "KG": 2, "Tek/Çift": 3}
-    M = []
-    for iid, mac, lig, bas, cn_t, cn_dk, oo, co in R:
-        O, C = json.loads(oo or "{}"), json.loads(co or "{}")
-        ms, diger = [], []
-        for k, v in O.items():
-            st, sov, sec = k.split("|")
-            if st not in ESLE:
-                continue
-            cv = C.get(f"{ESLE[st]}|{sov}|{sec}")
-            if not cv:
-                continue
-            x = {"pazar": AD[st] + (f" {sov}" if sov else ""), "sira": (SIRA[AD[st]], float(sov) if sov else 0),
-                 "sec": "X" if st == "1" and sec == "0" else sec, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1)}
-            if st == "1":
-                ms.append(x)
-            elif cv < v:
-                diger.append(x)
-        ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
-        diger.sort(key=lambda x: -x["dus"])
-        tum = [x for x in ms if x["dus"] > 0] + diger
-        if not tum and not ms:
-            continue
-        sk = SK.get(iid)
-        en = max(tum, key=lambda x: x["dus"]) if tum else None
-        fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
-        M.append({"iid": iid, "mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%H:%M"),
-                  "dk": cn_dk, "skor": f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None, "durum": sk[2] if sk else None,
-                  "ms": ms, "diger": diger, "fav": fav, "en": en, "en_dus": en["dus"] if en else 0, "n_dus": len(tum)})
+    M = [k for k in (_kart(*r, SK.get(r[0])) for r in R) if k]
+    B = [k for k in (_kart(*r[:7], None, r[7:]) for r in RB) if k]
     M.sort(key=lambda m: -m["en_dus"])
-    return {"M": M, "mac": len(R), "n": sum(m["n_dus"] for m in M)}
+    B.sort(key=lambda m: -m["en_dus"])
+    en = [m["en"] for m in B if m["en"] and m["en"]["w"] is not None]
+    msd = [x for m in B for x in m["ms"] if x["dus"] > 0 and x["w"] is not None]
+    oz = {"en_n": len(en), "en_w": sum(1 for x in en if x["w"]),
+          "ms_n": len(msd), "ms_w": sum(1 for x in msd if x["w"])}
+    return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M)}
 
 
 # ---------------------------------------------------------------- rapor

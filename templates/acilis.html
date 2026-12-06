@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — Açılış Düşüşü{% endblock %}
 {% block page_tag %}AÇILIŞ DÜŞÜŞÜ{% endblock %}
-{% block subtitle %}iddaa'nın maç öncesi SON oranı ile maç canlıya geçtiği İLK oran (0–3. dakika, skor 0-0) karşılaştırılır. Sadece canlıya geçmiş ve devam eden maçlar görünür; maç öncesi gösterilmez. Her maç tek kart: MS 1/X/2 her zaman (düşen kırmızı, yükselen yeşil), Alt/Üst · KG · Tek/Çift'te sadece düşenler. Kartlar maçtaki en büyük düşüşe göre sıralı. ★ = maç öncesi favori. Kupon yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block subtitle %}iddaa'nın maç öncesi SON oranı ile maç canlıya geçtiği İLK oran (0–3. dakika, skor 0-0) karşılaştırılır. Sadece canlıya geçmiş ve devam eden maçlar görünür; maç öncesi gösterilmez. Her maç tek kart: MS 1/X/2 her zaman (düşen kırmızı, yükselen yeşil), Alt/Üst · KG · Tek/Çift'te sadece düşenler. Kartlar maçtaki en büyük düşüşe göre sıralı. ★ = maç öncesi favori. Maç bitince skor eklenir ve kart aşağıya 'Bitenler'e iner: tutan ✓, tutmayan ✗. Kupon yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -38,6 +38,12 @@
   .ac-tbl th{ text-align:left; font-weight:600; font-size:10.5px; letter-spacing:.6px; text-transform:uppercase; color:var(--chalk-faint); padding:6px 14px; border-top:1px solid var(--navy-line); }
   .ac-tbl td{ padding:7px 14px; border-top:1px solid rgba(255,255,255,.04); }
   .ac-tbl td.n{ text-align:right; white-space:nowrap; } .ac-tbl th.n{ text-align:right; }
+  .tk{ display:inline-block; min-width:18px; padding:0 5px; border-radius:6px; font-weight:900; font-size:12px; text-align:center; }
+  .tk.ok{ background:rgba(61,220,151,.18); color:#3ddc97; } .tk.no{ background:rgba(255,107,91,.15); color:#ff6b5b; }
+  .ac-card.done{ opacity:.93; } .ac-skr.fin{ background:rgba(61,220,151,.15); }
+  .ac-iy{ display:block; margin-top:3px; font-size:11px; color:var(--chalk-faint); }
+  .ac-sec{ margin:22px 16px 12px; padding-top:12px; border-top:1px solid var(--navy-line); font-weight:800; font-size:14px; }
+  .ac-oz{ font-weight:400; font-size:12px; color:var(--chalk-dim); margin-top:4px; }
   .ac-bos{ padding:8px 14px 12px; font-size:12px; color:var(--chalk-faint); }
 </style>
 {% endblock %}
@@ -47,8 +53,9 @@
 {% if not d.M %}
 <div class="empty">Şu an canlıya geçmiş maç yok. Maçlar başladıkça burada görünür.</div>
 {% endif %}
-{% for m in d.M %}
-<div class="ac-card {{ 'b15' if m.en_dus >= 15 else ('b8' if m.en_dus >= 8 else '') }}">
+{% macro tik(x) %}{% if x.w is not none %} <span class="tk {{ 'ok' if x.w else 'no' }}">{{ '✓' if x.w else '✗' }}</span>{% endif %}{% endmacro %}
+{% macro kart(m) %}
+<div class="ac-card {{ 'done' if m.bitti else '' }} {{ 'b15' if m.en_dus >= 15 else ('b8' if m.en_dus >= 8 else '') }}">
   <div class="ac-head">
     <div>
       <div class="ac-mac">{{ m.mac }}</div>
@@ -56,15 +63,16 @@
       <div class="ac-meta">başlama {{ m.saat }} · canlı oran {{ m.dk|int }}. dk</div>
     </div>
     <div class="ac-right">
-      {% if m.skor %}<span class="ac-skr">{{ m.skor }}</span>{% endif %}
-      {% if m.en %}<span class="ac-max">en çok: {{ m.en.pazar }} {{ m.en.sec }} −%{{ m.en.dus }}</span>{% endif %}
+      {% if m.skor %}<span class="ac-skr {{ 'fin' if m.bitti else '' }}">{{ m.skor }}</span>{% endif %}
+      {% if m.iy %}<span class="ac-iy">{{ m.iy }}</span>{% endif %}
+      {% if m.en %}<span class="ac-max">en çok: {{ m.en.pazar }} {{ m.en.sec }} −%{{ m.en.dus }}{{ tik(m.en) }}</span>{% endif %}
     </div>
   </div>
   {% if m.ms %}
   <div class="ac-ms">
     {% for x in m.ms %}
     <div class="c {{ 'dn-b' if x.dus > 0 else '' }}">
-      <div class="k">MS {{ x.sec }}{% if m.fav == x.sec %} ★{% endif %}</div>
+      <div class="k">MS {{ x.sec }}{% if m.fav == x.sec %} ★{% endif %}{{ tik(x) }}</div>
       <div class="o">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></div>
       <div class="p {{ 'dn' if x.dus > 0 else ('up' if x.dus < 0 else 'eq') }}">{% if x.dus > 0 %}−%{{ x.dus }}{% elif x.dus < 0 %}+%{{ -x.dus }}{% else %}0{% endif %}</div>
     </div>
@@ -75,12 +83,19 @@
   <table class="ac-tbl">
     <tr><th>Pazar</th><th>Seçenek</th><th class="n">Maç öncesi → Canlı</th><th class="n">Düşüş</th></tr>
     {% for x in m.diger %}
-    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b></td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n dn"><b>−%{{ x.dus }}</b></td></tr>
+    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b>{{ tik(x) }}</td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n dn"><b>−%{{ x.dus }}</b></td></tr>
     {% endfor %}
   </table>
   {% else %}
   <div class="ac-bos">Alt/Üst · KG · Tek/Çift'te düşen oran yok.</div>
   {% endif %}
 </div>
-{% endfor %}
+{% endmacro %}
+{% for m in d.M %}{{ kart(m) }}{% endfor %}
+{% if d.B %}
+<div class="ac-sec">✅ Bitenler · son 24 saat · {{ d.B|length }} maç
+  <div class="ac-oz">en çok düşen seçenek tuttu <b>{{ d.oz.en_w }}/{{ d.oz.en_n }}</b>{% if d.oz.en_n %} (%{{ (100 * d.oz.en_w / d.oz.en_n)|round|int }}){% endif %} · MS'te düşen taraf tuttu <b>{{ d.oz.ms_w }}/{{ d.oz.ms_n }}</b>{% if d.oz.ms_n %} (%{{ (100 * d.oz.ms_w / d.oz.ms_n)|round|int }}){% endif %}</div>
+</div>
+{% for m in d.B %}{{ kart(m) }}{% endfor %}
+{% endif %}
 {% endblock %}
