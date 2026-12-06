@@ -214,7 +214,46 @@ def canli_liste(saat=3, bit_saat=24):
           "ms_n": len(msd), "ms_w": sum(1 for x in msd if x["w"]),
           "eny_n": len(eny), "eny_w": sum(1 for x in eny if x["w"]),
           "msy_n": len(msy), "msy_w": sum(1 for x in msy if x["w"])}
-    return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M)}
+    panel = _panel(B, lambda x: None if x["w"] is None else (x["canli"] if x["w"] else 0.0))
+    return {"M": M, "B": B, "oz": oz, "panel": panel, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M)}
+
+
+def _panel(B, getiri_fn):
+    """Bitenler paneli: grup -> oynanan, kazandı, kaybetti, başarı %, ROI (1 birim, CANLI oranla — oynanabilir fiyat).
+    getiri_fn(x) -> 1 birimin geri dönüşü (oran / 1 iade / yarım / 0) ya da None"""
+    def grup(ad, X):
+        X = [x for x in X if x and x.get("canli")]
+        G = [(x, getiri_fn(x)) for x in X]
+        G = [(x, g) for x, g in G if g is not None]
+        n = len(G)
+        if not n:
+            return {"ad": ad, "n": 0}
+        kaz = sum(1 for x, g in G if g > 1 + 1e-6)
+        kay = sum(1 for x, g in G if g < 1 - 1e-6)
+        net = sum(g for x, g in G) - n
+        return {"ad": ad, "n": n, "kaz": kaz, "kay": kay, "iade": n - kaz - kay,
+                "yuz": round(100 * kaz / max(1, kaz + kay)), "roi": round(100 * net / n, 1), "net": round(net, 2),
+                "ort": round(sum(x["canli"] for x, g in G) / n, 2)}
+    ms = lambda m: [x for x in m["ms"] if x["dus"] is not None]
+    fav = lambda m: next((x for x in ms(m) if x["sec"] == m["fav"]), None)
+    hep = lambda m: ms(m) + m.get("dus", m.get("diger", [])) + m["yuk"]
+    R = [grup("Maçta EN ÇOK düşen", [m["en"] for m in B]),
+         grup("Maçta EN ÇOK yükselen", [m["eny"] for m in B]),
+         grup("MS · düşen taraf", [x for m in B for x in ms(m) if x["dus"] > 0]),
+         grup("MS · yükselen taraf", [x for m in B for x in ms(m) if x["dus"] < 0]),
+         grup("MS · favori (★)", [fav(m) for m in B]),
+         grup("MS · favori düştüyse", [fav(m) for m in B if fav(m) and fav(m)["dus"] > 0]),
+         grup("Bütün düşenler", [x for m in B for x in hep(m) if x["dus"] > 0]),
+         grup("Bütün yükselenler", [x for m in B for x in hep(m) if x["dus"] < 0]),
+         grup("Düşüş %3–8", [x for m in B for x in hep(m) if 3 <= x["dus"] < 8]),
+         grup("Düşüş %8–15", [x for m in B for x in hep(m) if 8 <= x["dus"] < 15]),
+         grup("Düşüş %15+", [x for m in B for x in hep(m) if x["dus"] >= 15])]
+    pz = sorted({x["pazar"].split(" ")[0] if x["pazar"].startswith("Alt/Üst") else x["pazar"] for m in B for x in hep(m)})
+    for p in pz:
+        if p == "MS":
+            continue
+        R.append(grup(f"{p} · düşenler", [x for m in B for x in hep(m) if x["dus"] > 0 and (x["pazar"] == p or x["pazar"].startswith(p + " "))]))
+    return [r for r in R if r["n"]]
 
 
 # ---------------------------------------------------------------- rapor

@@ -165,7 +165,8 @@ def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
             except Exception:
                 w = None
         x = {"pazar": P.pazar_ad(per, tip, yan), "sec": P.sec_ad(tip, des, Lf) if tip != "moneyline" else P.SEC.get(des, des),
-             "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w}
+             "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w,
+             "g": None if w is None else P.getiri(per, tip, yan, des, Lf, cv, *son)}
         if per == 0 and tip == "moneyline":
             continue                                     # MS aşağıda sabit 1/X/2
         if x["dus"] >= 0.5:
@@ -180,7 +181,8 @@ def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
                 w = _sonuc(P.getiri(0, "moneyline", "", des, None, v or cv, *son), v or cv)
             except Exception:
                 w = None
-        ms.append({"pazar": "MS", "sec": ad, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1) if v and cv else None, "w": w})
+        ms.append({"pazar": "MS", "sec": ad, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1) if v and cv else None, "w": w,
+                   "g": None if w is None or not cv else P.getiri(0, "moneyline", "", des, None, cv, *son)})
     dus.sort(key=lambda x: -x["dus"]); yuk.sort(key=lambda x: x["dus"])
     tum = [x for x in ms if x["dus"] is not None and x["dus"] >= 0.5] + dus
     tumy = [x for x in ms if x["dus"] is not None and x["dus"] <= -0.5] + yuk
@@ -228,7 +230,46 @@ def canli_liste(saat=3, bit_saat=24):
     oz["y_n"], oz["y_w"] = say([x for m in B for x in m["yuk"]] + [x for m in B for x in m["ms"] if x["dus"] is not None and x["dus"] <= -0.5])
     f = os.path.join(P.KAYNAK, "canli.json")
     veri = int(time.time() - os.path.getmtime(f)) if os.path.exists(f) else None
-    return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M), "veri": veri}
+    panel = _panel(B, lambda x: x.get("g"))
+    return {"M": M, "B": B, "oz": oz, "panel": panel, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M), "veri": veri}
+
+
+def _panel(B, getiri_fn):
+    """Bitenler paneli: grup -> oynanan, kazandı, kaybetti, başarı %, ROI (1 birim, CANLI oranla — oynanabilir fiyat).
+    getiri_fn(x) -> 1 birimin geri dönüşü (oran / 1 iade / yarım / 0) ya da None"""
+    def grup(ad, X):
+        X = [x for x in X if x and x.get("canli")]
+        G = [(x, getiri_fn(x)) for x in X]
+        G = [(x, g) for x, g in G if g is not None]
+        n = len(G)
+        if not n:
+            return {"ad": ad, "n": 0}
+        kaz = sum(1 for x, g in G if g > 1 + 1e-6)
+        kay = sum(1 for x, g in G if g < 1 - 1e-6)
+        net = sum(g for x, g in G) - n
+        return {"ad": ad, "n": n, "kaz": kaz, "kay": kay, "iade": n - kaz - kay,
+                "yuz": round(100 * kaz / max(1, kaz + kay)), "roi": round(100 * net / n, 1), "net": round(net, 2),
+                "ort": round(sum(x["canli"] for x, g in G) / n, 2)}
+    ms = lambda m: [x for x in m["ms"] if x["dus"] is not None]
+    fav = lambda m: next((x for x in ms(m) if x["sec"] == m["fav"]), None)
+    hep = lambda m: ms(m) + m.get("dus", m.get("diger", [])) + m["yuk"]
+    R = [grup("Maçta EN ÇOK düşen", [m["en"] for m in B]),
+         grup("Maçta EN ÇOK yükselen", [m["eny"] for m in B]),
+         grup("MS · düşen taraf", [x for m in B for x in ms(m) if x["dus"] > 0]),
+         grup("MS · yükselen taraf", [x for m in B for x in ms(m) if x["dus"] < 0]),
+         grup("MS · favori (★)", [fav(m) for m in B]),
+         grup("MS · favori düştüyse", [fav(m) for m in B if fav(m) and fav(m)["dus"] > 0]),
+         grup("Bütün düşenler", [x for m in B for x in hep(m) if x["dus"] > 0]),
+         grup("Bütün yükselenler", [x for m in B for x in hep(m) if x["dus"] < 0]),
+         grup("Düşüş %3–8", [x for m in B for x in hep(m) if 3 <= x["dus"] < 8]),
+         grup("Düşüş %8–15", [x for m in B for x in hep(m) if 8 <= x["dus"] < 15]),
+         grup("Düşüş %15+", [x for m in B for x in hep(m) if x["dus"] >= 15])]
+    pz = sorted({x["pazar"].split(" ")[0] if x["pazar"].startswith("Alt/Üst") else x["pazar"] for m in B for x in hep(m)})
+    for p in pz:
+        if p == "MS":
+            continue
+        R.append(grup(f"{p} · düşenler", [x for m in B for x in hep(m) if x["dus"] > 0 and (x["pazar"] == p or x["pazar"].startswith(p + " "))]))
+    return [r for r in R if r["n"]]
 
 
 # ---------------------------------------------------------------- rapor
