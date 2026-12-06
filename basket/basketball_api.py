@@ -187,8 +187,9 @@ def analiz(mid, zorla=False):
         return an
     if not yeni.get("home"):
         return an
-    if an and an.get("ko_x"):
-        yeni["ko_x"] = an["ko_x"]
+    for k in ("ko_x", "xb"):                             # 1xBet saati ve son maç öncesi oranlar kalıcı
+        if an and an.get(k):
+            yeni[k] = an[k]
     _A[mid] = yeni
     _yaz(yeni)
     return yeni
@@ -257,9 +258,28 @@ def _isci_dongu():
                 if an is None or time.time() - an.get("at", 0) >= _yas(an):
                     analiz(mid)
                     time.sleep(0.6)
+            _oran_on_yukle()
         except Exception as e:
             print(f"[NG] işçi hatası: {e}")
         time.sleep(120)
+
+
+def _oran_on_yukle(limit=40):
+    """başlamak üzere olan maçların 1xBet oranlarını önceden çek ve analiz dosyasına yaz
+    (bülten sadece maç öncesi: maç başlayınca/bitince kartta son maç öncesi oranlar kalır)"""
+    simdi, n = time.time(), 0
+    for mid in list(_A):
+        an = _A.get(mid) or {}
+        ko = an.get("ko_x")
+        if not ko or an.get("state") not in (None, 0) or not (-600 < ko - simdi < 4 * 3600):
+            continue
+        if simdi - (an.get("xb") or {}).get("t", 0) < 1800:
+            continue
+        get_odds(mid)
+        n += 1
+        if n >= limit:
+            break
+        time.sleep(0.5)
 
 
 def _isci_baslat():
@@ -300,6 +320,7 @@ def get_fixtures_by_date(date_str):
         if yerel.strftime("%Y-%m-%d") != date_str or _haric(an.get("lig"), an.get("home"), an.get("away")):
             continue
         st = _durum(an)
+        xb = an.get("xb") or {}
         out.append({
             "match_id": mid, "home_team": an["home"], "away_team": an["away"],
             "home_id": an["home_id"], "away_id": an["away_id"],
@@ -309,9 +330,9 @@ def get_fixtures_by_date(date_str):
             "home_score": an.get("h"), "away_score": an.get("a"),
             "home_ht_score": an.get("ht_h"), "away_ht_score": an.get("ht_a"),
             "quarters": {k: None for k in ("q1_home", "q1_away", "q2_home", "q2_away", "q3_home", "q3_away", "q4_home", "q4_away")},
-            "odd_home": None, "odd_draw": None, "odd_away": None,
-            "ah_main_line": None, "ah_main_home": None, "ah_main_away": None,
-            "ou_lines_market": [], "iy_ou_lines_market": [],
+            "odd_home": xb.get("odd_home"), "odd_draw": None, "odd_away": xb.get("odd_away"),
+            "ah_main_line": xb.get("ah_line"), "ah_main_home": xb.get("ah_home"), "ah_main_away": xb.get("ah_away"),
+            "ou_lines_market": xb.get("ou_lines_market") or [], "iy_ou_lines_market": xb.get("iy_ou_lines_market") or [],
             "ng_ah_line": an.get("ah_line"), "ng_ou_line": an.get("ou_line"),
         })
     out.sort(key=lambda x: x["timestamp"])
@@ -446,7 +467,8 @@ def get_odds(event_key):
     out = {}
     try:
         an = analiz(ek)
-        g = _xb_esle(an) if an and an.get("ko") else None
+        bas = an and an.get("state") not in (None, 0)    # başladı/bitti: bültende yok, kayıtlı kapanış oranları
+        g = _xb_esle(an) if an and an.get("ko") and not bas else None
         if g:
             G = _xb(f"/GetGameZip?id={g['I']}&lng=en&isSubGames=true&GroupEvents=true&countevents=500&grMode=4&partner=1&topGroups=&marketType=1").get("Value") or {}
             D = _gruplar(G)
@@ -477,6 +499,12 @@ def get_odds(event_key):
                 except Exception:
                     pass
             out["kaynak"] = f"1xBet · {g['O1']} - {g['O2']}"
+            if an and (out.get("odd_home") or out.get("ou_line") or out.get("ah_line")):
+                an["xb"] = dict(out, t=time.time())
+                _yaz(an)
+        if an and not (out.get("odd_home") or out.get("ou_line") or out.get("ah_line")) and an.get("xb"):
+            out = {k: v for k, v in an["xb"].items() if k != "t"}
+            out["kaynak"] = (out.get("kaynak") or "1xBet") + " (maç öncesi son)"
         if an:
             out["ng_ah_line"], out["ng_ou_line"] = an.get("ah_line"), an.get("ou_line")
     except Exception as e:
