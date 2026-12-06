@@ -2,7 +2,7 @@
 Soru: iddaa canlıya geçince oranları yüzde kaç düşürüyor? Kazanmasını muhtemel gördüğü tarafı normalden fazla mı düşürüyor? Sonuç ne oluyor?
 Sadece kayıt + rapor; bahis/kupon yok.
   Maç öncesi : başlamaya 15 dk kala -> 1 dk arayla bütün açık pazarlar (son kayıt = başlamadan önceki son oran)
-  Canlı ilk  : maç canlı listede görününce, dakika ≤ 5 ve skor 0-0 iken ilk açık MS oranlarının olduğu an (bir kez)
+  Canlı ilk  : maç canlı listede görününce, dakika ≤ 3 ve skor 0-0 iken ilk açık MS oranlarının olduğu an (bir kez)
   Sonuç      : iddaa_skor (bitmiş maç: MS + İY skoru)
 Pazar eşleşmesi (maç öncesi kod -> canlı kod): MS 1->4 · Alt/Üst 101->14 · KG 89->131 · Tek/Çift 91->136 (iddaa_ani.CANLI ile aynı)
   python3 acilis.py calis     (servis)
@@ -16,7 +16,7 @@ import iddaa_ani as IA
 DB = os.path.join(KOK, "data", "acilis.db")
 TR = timezone(timedelta(hours=3))
 ONCE_DK = 15                    # başlamaya bu kadar kala maç öncesi oranını izlemeye başla
-CANLI_DK_MAX = 5                # canlı ilk oran en geç bu dakikada alınır
+CANLI_DK_MAX = 3                # 06.12 kullanıcı: canlı ilk oran 0–3. dk arası (daha geç alınmaz)
 ESLE = {"1": "4", "101": "14", "89": "131", "91": "136"}
 AD = {"1": "MS", "101": "Alt/Üst", "89": "KG", "91": "Tek/Çift"}
 
@@ -113,7 +113,7 @@ def sonuc_tur(c):
 
 def calis():
     c = db()
-    log("AÇILIŞ ORANI kaydı başladı · maç öncesi son oran -> canlı ilk oran (dk ≤ 5, 0-0)")
+    log("AÇILIŞ ORANI kaydı başladı · maç öncesi son oran -> canlı ilk oran (dk ≤ 3, 0-0)")
     son_onu = son_sonuc = 0
     while True:
         try:
