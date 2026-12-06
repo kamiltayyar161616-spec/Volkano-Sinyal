@@ -136,7 +136,7 @@ def _kart(iid, mac, lig, bas, cn_dk, oo, co, sk, son=None):
     """maç kartı: MS 1/X/2 her zaman, diğer pazarlarda sadece düşenler. son=(h, a, ih, ia) -> her satırda w (tuttu mu)"""
     SIRA = {"MS": 0, "Alt/Üst": 1, "KG": 2, "Tek/Çift": 3}
     O, C = json.loads(oo or "{}"), json.loads(co or "{}")
-    ms, diger = [], []
+    ms, diger, yuk = [], [], []
     for k, v in O.items():
         st, sov, sec = k.split("|")
         if st not in ESLE:
@@ -156,18 +156,24 @@ def _kart(iid, mac, lig, bas, cn_dk, oo, co, sk, son=None):
             ms.append(x)
         elif cv < v:
             diger.append(x)
+        elif cv > v:
+            yuk.append(x)
     ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
     diger.sort(key=lambda x: -x["dus"])
+    yuk.sort(key=lambda x: x["dus"])                     # en çok yükselen önce (dus en negatif)
     tum = [x for x in ms if x["dus"] > 0] + diger
     if not tum and not ms:
         return None
     en = max(tum, key=lambda x: x["dus"]) if tum else None
+    tumy = [x for x in ms if x["dus"] < 0] + yuk
+    eny = min(tumy, key=lambda x: x["dus"]) if tumy else None
     fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
     skor = (f"{son[0]}-{son[1]}" if son and son[0] is not None else (f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None))
     iy = f"İY {son[2]}-{son[3]}" if son and son[2] is not None else None
     return {"iid": iid, "mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M"),
             "dk": cn_dk, "skor": skor, "iy": iy, "bitti": bool(son and son[0] is not None),
-            "ms": ms, "diger": diger, "fav": fav, "en": en, "en_dus": en["dus"] if en else 0, "n_dus": len(tum)}
+            "ms": ms, "diger": diger, "yuk": yuk, "fav": fav, "en": en, "eny": eny,
+            "en_dus": en["dus"] if en else 0, "n_dus": len(tum), "n_yuk": len(tumy)}
 
 
 def canli_liste(saat=3, bit_saat=24):
@@ -191,9 +197,13 @@ def canli_liste(saat=3, bit_saat=24):
     B.sort(key=lambda m: -m["en_dus"])
     en = [m["en"] for m in B if m["en"] and m["en"]["w"] is not None]
     msd = [x for m in B for x in m["ms"] if x["dus"] > 0 and x["w"] is not None]
+    eny = [m["eny"] for m in B if m["eny"] and m["eny"]["w"] is not None]
+    msy = [x for m in B for x in m["ms"] if x["dus"] < 0 and x["w"] is not None]
     oz = {"en_n": len(en), "en_w": sum(1 for x in en if x["w"]),
-          "ms_n": len(msd), "ms_w": sum(1 for x in msd if x["w"])}
-    return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M)}
+          "ms_n": len(msd), "ms_w": sum(1 for x in msd if x["w"]),
+          "eny_n": len(eny), "eny_w": sum(1 for x in eny if x["w"]),
+          "msy_n": len(msy), "msy_w": sum(1 for x in msy if x["w"])}
+    return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M)}
 
 
 # ---------------------------------------------------------------- rapor
