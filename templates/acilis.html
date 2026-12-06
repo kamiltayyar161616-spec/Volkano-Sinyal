@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — Açılış Düşüşü{% endblock %}
 {% block page_tag %}AÇILIŞ DÜŞÜŞÜ{% endblock %}
-{% block subtitle %}iddaa'nın maç öncesi SON oranı ile maç canlıya geçtiği İLK oran (0–3. dakika, skor 0-0) karşılaştırılır. Sadece canlıya geçmiş ve devam eden maçlar görünür; maç öncesi gösterilmez. Liste düşüş yüzdesine göre büyükten küçüğe sıralıdır (MS, Alt/Üst, KG, Tek/Çift). Kupon yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block subtitle %}iddaa'nın maç öncesi SON oranı ile maç canlıya geçtiği İLK oran (0–3. dakika, skor 0-0) karşılaştırılır. Sadece canlıya geçmiş ve devam eden maçlar görünür; maç öncesi gösterilmez. Her maç tek kart: MS 1/X/2 her zaman (düşen kırmızı, yükselen yeşil), Alt/Üst · KG · Tek/Çift'te sadece düşenler. Kartlar maçtaki en büyük düşüşe göre sıralı. ★ = maç öncesi favori. Kupon yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -18,33 +18,69 @@
 })();
 </script>
 <style>
-  .ac-row{ margin:0 16px 8px; padding:10px 12px; border-radius:12px; background:linear-gradient(165deg,var(--navy-soft),var(--navy)); border:1px solid var(--navy-line); }
-  .ac-row.b15{ border:2px solid #ff8c1a; } .ac-row.b8{ border-color:var(--amber); }
-  .ac-top{ display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .ac-mac{ font-weight:700; font-size:14px; } .ac-lig{ font-size:11px; color:var(--amber,#f0b429); }
-  .ac-dus{ font-size:20px; font-weight:800; color:#ff8c1a; white-space:nowrap; }
-  .ac-bot{ display:flex; flex-wrap:wrap; gap:10px; margin-top:6px; font-size:13px; color:var(--chalk-dim); }
-  .ac-bot b{ color:#fff; } .ac-skr{ font-weight:800; padding:1px 8px; border-radius:8px; background:rgba(255,140,26,.2); color:#fff; }
+  .ac-sum{ margin:6px 16px 12px; font-size:13px; color:var(--chalk-dim); }
+  .ac-card{ margin:0 16px 14px; border-radius:14px; background:linear-gradient(165deg,var(--navy-soft),var(--navy)); border:1px solid var(--navy-line); overflow:hidden; }
+  .ac-card.b15{ border:2px solid #ff8c1a; box-shadow:0 0 12px rgba(255,140,26,.18); } .ac-card.b8{ border-color:var(--amber,#f0b429); }
+  .ac-head{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:12px 14px 10px; border-bottom:1px solid var(--navy-line); }
+  .ac-mac{ font-weight:800; font-size:15px; line-height:1.25; } .ac-lig{ font-size:11px; color:var(--amber,#f0b429); margin-top:3px; }
+  .ac-meta{ font-size:11px; color:var(--chalk-faint); margin-top:3px; }
+  .ac-right{ text-align:right; white-space:nowrap; }
+  .ac-skr{ display:inline-block; font-weight:800; font-size:15px; padding:2px 10px; border-radius:8px; background:rgba(255,255,255,.08); color:#fff; }
+  .ac-max{ display:block; margin-top:5px; font-size:12px; font-weight:800; color:#ff8c1a; }
+  .ac-ms{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px 14px; }
+  .ac-ms .c{ border-radius:10px; background:rgba(255,255,255,.04); padding:7px 6px; text-align:center; }
+  .ac-ms .c .k{ font-size:11px; color:var(--chalk-dim); letter-spacing:.5px; }
+  .ac-ms .c .o{ font-size:12px; color:var(--chalk-faint); margin-top:2px; } .ac-ms .c .o b{ color:#fff; font-size:15px; }
+  .ac-ms .c .p{ font-size:13px; font-weight:800; margin-top:2px; }
+  .dn{ color:#ff6b5b; } .up{ color:#3ddc97; } .eq{ color:var(--chalk-faint); }
+  .ac-ms .c.dn-b{ background:rgba(255,107,91,.12); }
+  .ac-tbl{ width:100%; border-collapse:collapse; font-size:13px; }
+  .ac-tbl th{ text-align:left; font-weight:600; font-size:10.5px; letter-spacing:.6px; text-transform:uppercase; color:var(--chalk-faint); padding:6px 14px; border-top:1px solid var(--navy-line); }
+  .ac-tbl td{ padding:7px 14px; border-top:1px solid rgba(255,255,255,.04); }
+  .ac-tbl td.n{ text-align:right; white-space:nowrap; } .ac-tbl th.n{ text-align:right; }
+  .ac-bos{ padding:8px 14px 12px; font-size:12px; color:var(--chalk-faint); }
 </style>
 {% endblock %}
 {% block content %}
 {% if d.hata %}<div class="empty">Hata: {{ d.hata }}</div>{% endif %}
-<div style="margin:6px 16px 10px;font-size:13px;color:var(--chalk-dim)">Canlıya geçmiş {{ d.mac }} maç · düşen {{ d.L|length }} oran</div>
-{% if not d.L %}
-<div class="empty">Şu an canlıya geçmiş ve oranı düşmüş maç yok. Maçlar başladıkça burada görünür.</div>
+<div class="ac-sum">Canlıya geçmiş <b>{{ d.mac }}</b> maç · <b>{{ d.M|length }}</b> kart · toplam <b>{{ d.n }}</b> düşen oran</div>
+{% if not d.M %}
+<div class="empty">Şu an canlıya geçmiş maç yok. Maçlar başladıkça burada görünür.</div>
 {% endif %}
-{% for x in d.L %}
-<div class="ac-row {{ 'b15' if x.dus >= 15 else ('b8' if x.dus >= 8 else '') }}">
-  <div class="ac-top">
-    <div><div class="ac-mac">{{ x.mac }}</div><div class="ac-lig">{{ x.saat }} · {{ x.lig }}</div></div>
-    <div class="ac-dus">−%{{ x.dus }}</div>
+{% for m in d.M %}
+<div class="ac-card {{ 'b15' if m.en_dus >= 15 else ('b8' if m.en_dus >= 8 else '') }}">
+  <div class="ac-head">
+    <div>
+      <div class="ac-mac">{{ m.mac }}</div>
+      <div class="ac-lig">{{ m.lig }}</div>
+      <div class="ac-meta">başlama {{ m.saat }} · canlı oran {{ m.dk|int }}. dk</div>
+    </div>
+    <div class="ac-right">
+      {% if m.skor %}<span class="ac-skr">{{ m.skor }}</span>{% endif %}
+      {% if m.en %}<span class="ac-max">en çok: {{ m.en.pazar }} {{ m.en.sec }} −%{{ m.en.dus }}</span>{% endif %}
+    </div>
   </div>
-  <div class="ac-bot">
-    <span><b>{{ x.pazar }} {{ x.sec }}</b></span>
-    <span>maç öncesi <b>{{ '%.2f'|format(x.once) }}</b> → canlı <b>{{ '%.2f'|format(x.canli) }}</b></span>
-    <span>{{ x.dk|int }}. dk alındı</span>
-    {% if x.skor %}<span class="ac-skr">{{ x.skor }}</span>{% endif %}
+  {% if m.ms %}
+  <div class="ac-ms">
+    {% for x in m.ms %}
+    <div class="c {{ 'dn-b' if x.dus > 0 else '' }}">
+      <div class="k">MS {{ x.sec }}{% if m.fav == x.sec %} ★{% endif %}</div>
+      <div class="o">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></div>
+      <div class="p {{ 'dn' if x.dus > 0 else ('up' if x.dus < 0 else 'eq') }}">{% if x.dus > 0 %}−%{{ x.dus }}{% elif x.dus < 0 %}+%{{ -x.dus }}{% else %}0{% endif %}</div>
+    </div>
+    {% endfor %}
   </div>
+  {% endif %}
+  {% if m.diger %}
+  <table class="ac-tbl">
+    <tr><th>Pazar</th><th>Seçenek</th><th class="n">Maç öncesi → Canlı</th><th class="n">Düşüş</th></tr>
+    {% for x in m.diger %}
+    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b></td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n dn"><b>−%{{ x.dus }}</b></td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <div class="ac-bos">Alt/Üst · KG · Tek/Çift'te düşen oran yok.</div>
+  {% endif %}
 </div>
 {% endfor %}
 {% endblock %}

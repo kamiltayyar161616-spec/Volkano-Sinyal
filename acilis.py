@@ -133,8 +133,9 @@ def calis():
 
 # ---------------------------------------------------------------- SAHA sekmesi (06.12 kullanıcı)
 def canli_liste(saat=3):
-    """canlıya geçmiş, henüz sonuçlanmamış maçlar: düşen oranlar (maç öncesi son -> canlı ilk), düşüş % büyükten küçüğe.
-    Maç öncesi aşamadaki maçlar gösterilmez."""
+    """canlıya geçmiş, henüz sonuçlanmamış maçlar -> maç başına tek kart.
+    Kartta: MS 1/X/2 her zaman (düşen/yükselen), diğer pazarlarda sadece düşenler; satırlar düşüş % büyükten küçüğe.
+    Kartlar maçtaki en büyük düşüşe göre sıralı. Maç öncesi aşamadaki maçlar gösterilmez."""
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
     R = c.execute("SELECT iid, mac, lig, bas, cn_t, cn_dk, on_o, cn_o FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
                   (int(time.time()) - saat * 3600,)).fetchall()
@@ -144,24 +145,37 @@ def canli_liste(saat=3):
         SK = {r[0]: (r[3], r[4], r[5]) for r in iddaa_skor.canli()}
     except Exception:
         SK = {}
-    L = []
+    SIRA = {"MS": 0, "Alt/Üst": 1, "KG": 2, "Tek/Çift": 3}
+    M = []
     for iid, mac, lig, bas, cn_t, cn_dk, oo, co in R:
         O, C = json.loads(oo or "{}"), json.loads(co or "{}")
-        sk = SK.get(iid)
+        ms, diger = [], []
         for k, v in O.items():
             st, sov, sec = k.split("|")
             if st not in ESLE:
                 continue
             cv = C.get(f"{ESLE[st]}|{sov}|{sec}")
-            if not cv or cv >= v:
+            if not cv:
                 continue
-            ad = AD[st] + (f" {sov}" if sov else "")
-            L.append({"iid": iid, "mac": mac, "lig": lig or "", "pazar": ad, "sec": "X" if st == "1" and sec == "0" else sec,
-                      "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "dk": cn_dk,
-                      "saat": datetime.fromtimestamp(bas, TR).strftime("%H:%M"),
-                      "skor": f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None, "durum": sk[2] if sk else None})
-    L.sort(key=lambda x: -x["dus"])
-    return {"L": L, "mac": len(R)}
+            x = {"pazar": AD[st] + (f" {sov}" if sov else ""), "sira": (SIRA[AD[st]], float(sov) if sov else 0),
+                 "sec": "X" if st == "1" and sec == "0" else sec, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1)}
+            if st == "1":
+                ms.append(x)
+            elif cv < v:
+                diger.append(x)
+        ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
+        diger.sort(key=lambda x: -x["dus"])
+        tum = [x for x in ms if x["dus"] > 0] + diger
+        if not tum and not ms:
+            continue
+        sk = SK.get(iid)
+        en = max(tum, key=lambda x: x["dus"]) if tum else None
+        fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
+        M.append({"iid": iid, "mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%H:%M"),
+                  "dk": cn_dk, "skor": f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None, "durum": sk[2] if sk else None,
+                  "ms": ms, "diger": diger, "fav": fav, "en": en, "en_dus": en["dus"] if en else 0, "n_dus": len(tum)})
+    M.sort(key=lambda m: -m["en_dus"])
+    return {"M": M, "mac": len(R), "n": sum(m["n_dus"] for m in M)}
 
 
 # ---------------------------------------------------------------- rapor
