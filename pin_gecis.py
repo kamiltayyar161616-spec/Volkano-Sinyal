@@ -163,22 +163,31 @@ def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
         x = {"pazar": P.pazar_ad(per, tip, yan), "sec": P.sec_ad(tip, des, Lf) if tip != "moneyline" else P.SEC.get(des, des),
              "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w}
         if per == 0 and tip == "moneyline":
-            ms.append(x)
-        elif x["dus"] >= 0.5:
+            continue                                     # MS aşağıda sabit 1/X/2
+        if x["dus"] >= 0.5:
             dus.append(x)
         elif x["dus"] <= -0.5:
             yuk.append(x)
-    ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
+    for des, ad in (("home", "1"), ("draw", "X"), ("away", "2")):            # 06.12 kullanıcı: her kartta sabit 1 · X · 2
+        v, cv = O.get(f"0|moneyline||{des}|"), C.get(f"0|moneyline||{des}|")
+        w = None
+        if son and son[0] is not None and (v or cv):
+            try:
+                w = _sonuc(P.getiri(0, "moneyline", "", des, None, v or cv, *son), v or cv)
+            except Exception:
+                w = None
+        ms.append({"pazar": "MS", "sec": ad, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1) if v and cv else None, "w": w})
     dus.sort(key=lambda x: -x["dus"]); yuk.sort(key=lambda x: x["dus"])
-    tum = [x for x in ms if x["dus"] >= 0.5] + dus
-    tumy = [x for x in ms if x["dus"] <= -0.5] + yuk
-    if not ms and not tum and not tumy:
+    tum = [x for x in ms if x["dus"] is not None and x["dus"] >= 0.5] + dus
+    tumy = [x for x in ms if x["dus"] is not None and x["dus"] <= -0.5] + yuk
+    if not any(x["once"] for x in ms) and not dus and not yuk:
         return None
-    fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
+    msa = [x for x in ms if x["once"]]
+    fav = min(msa, key=lambda x: x["once"])["sec"] if len(msa) == 3 else None
     en = max(tum, key=lambda x: x["dus"]) if tum else None
     eny = min(tumy, key=lambda x: x["dus"]) if tumy else None
-    m0 = sum(1 / x["once"] for x in ms) - 1 if len(ms) == 3 else None
-    m1 = sum(1 / x["canli"] for x in ms) - 1 if len(ms) == 3 else None
+    m0 = sum(1 / x["once"] for x in ms) - 1 if all(x["once"] for x in ms) else None
+    m1 = sum(1 / x["canli"] for x in ms) - 1 if all(x["canli"] for x in ms) else None
     return {"mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M"), "dk": cn_dk,
             "skor": f"{son[0]}-{son[1]}" if son and son[0] is not None else None,
             "iy": f"İY {son[2]}-{son[3]}" if son and son[2] is not None else None, "bitti": bool(son and son[0] is not None),
@@ -211,8 +220,8 @@ def canli_liste(saat=3, bit_saat=24):
     oz = {}
     oz["en_n"], oz["en_w"] = say([m["en"] for m in B])
     oz["eny_n"], oz["eny_w"] = say([m["eny"] for m in B])
-    oz["d_n"], oz["d_w"] = say([x for m in B for x in m["dus"]] + [x for m in B for x in m["ms"] if x["dus"] >= 0.5])
-    oz["y_n"], oz["y_w"] = say([x for m in B for x in m["yuk"]] + [x for m in B for x in m["ms"] if x["dus"] <= -0.5])
+    oz["d_n"], oz["d_w"] = say([x for m in B for x in m["dus"]] + [x for m in B for x in m["ms"] if x["dus"] is not None and x["dus"] >= 0.5])
+    oz["y_n"], oz["y_w"] = say([x for m in B for x in m["yuk"]] + [x for m in B for x in m["ms"] if x["dus"] is not None and x["dus"] <= -0.5])
     f = os.path.join(P.KAYNAK, "canli.json")
     veri = int(time.time() - os.path.getmtime(f)) if os.path.exists(f) else None
     return {"M": M, "B": B, "oz": oz, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M), "veri": veri}

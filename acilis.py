@@ -153,21 +153,32 @@ def _kart(iid, mac, lig, bas, cn_dk, oo, co, sk, son=None):
         x = {"pazar": AD[st] + (f" {sov}" if sov else ""), "sec": "X" if st == "1" and sec == "0" else sec,
              "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w}
         if st == "1":
-            ms.append(x)
-        elif cv < v:
+            continue                                     # MS aşağıda her zaman 1/X/2 olarak kurulur
+        if cv < v:
             diger.append(x)
         elif cv > v:
             yuk.append(x)
-    ms.sort(key=lambda x: {"1": 0, "X": 1, "2": 2}.get(x["sec"], 9))
+    # 06.12 kullanıcı: MS her kartta sabit 1 · X · 2 (bir taraf kapalı olsa bile kutusu durur)
+    for sec, ad in (("1", "1"), ("0", "X"), ("2", "2")):
+        v, cv = O.get(f"1||{sec}"), C.get(f"4||{sec}")
+        w = None
+        if son and son[0] is not None:
+            try:
+                w = IA.ONU["1"][1](son[2] or 0, son[3] or 0, son[0], son[1], None, sec)
+            except Exception:
+                w = None
+        ms.append({"pazar": "MS", "sec": ad, "once": v, "canli": cv,
+                   "dus": round(100 * (v - cv) / v, 1) if v and cv else None, "w": w})
     diger.sort(key=lambda x: -x["dus"])
     yuk.sort(key=lambda x: x["dus"])                     # en çok yükselen önce (dus en negatif)
-    tum = [x for x in ms if x["dus"] > 0] + diger
-    if not tum and not ms:
+    if not any(x["once"] for x in ms) and not diger and not yuk:
         return None
+    tum = [x for x in ms if x["dus"] is not None and x["dus"] > 0] + diger
     en = max(tum, key=lambda x: x["dus"]) if tum else None
-    tumy = [x for x in ms if x["dus"] < 0] + yuk
+    tumy = [x for x in ms if x["dus"] is not None and x["dus"] < 0] + yuk
     eny = min(tumy, key=lambda x: x["dus"]) if tumy else None
-    fav = min(ms, key=lambda x: x["once"])["sec"] if len(ms) == 3 else None
+    msa = [x for x in ms if x["once"]]
+    fav = min(msa, key=lambda x: x["once"])["sec"] if len(msa) == 3 else None
     skor = (f"{son[0]}-{son[1]}" if son and son[0] is not None else (f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None))
     iy = f"İY {son[2]}-{son[3]}" if son and son[2] is not None else None
     return {"iid": iid, "mac": mac, "lig": lig or "", "saat": datetime.fromtimestamp(bas, TR).strftime("%d.%m %H:%M"),
@@ -196,9 +207,9 @@ def canli_liste(saat=3, bit_saat=24):
     M.sort(key=lambda m: -m["en_dus"])
     B.sort(key=lambda m: -m["en_dus"])
     en = [m["en"] for m in B if m["en"] and m["en"]["w"] is not None]
-    msd = [x for m in B for x in m["ms"] if x["dus"] > 0 and x["w"] is not None]
+    msd = [x for m in B for x in m["ms"] if x["dus"] is not None and x["dus"] > 0 and x["w"] is not None]
     eny = [m["eny"] for m in B if m["eny"] and m["eny"]["w"] is not None]
-    msy = [x for m in B for x in m["ms"] if x["dus"] < 0 and x["w"] is not None]
+    msy = [x for m in B for x in m["ms"] if x["dus"] is not None and x["dus"] < 0 and x["w"] is not None]
     oz = {"en_n": len(en), "en_w": sum(1 for x in en if x["w"]),
           "ms_n": len(msd), "ms_w": sum(1 for x in msd if x["w"]),
           "eny_n": len(eny), "eny_w": sum(1 for x in eny if x["w"]),
