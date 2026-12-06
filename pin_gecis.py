@@ -1,7 +1,8 @@
 """06.12 kullanıcı: Pinnacle canlıya geçerken oranları düşürüyor mu? (iddaa'daki açılış düşüşünün Pinnacle karşılığı)
 Veri: PC'deki pin_topla.py -> /pin_al -> data/pin_full/{onu,canli}.json (pin_ani.oku ile okunur). Bahis yok, sadece kayıt + rapor.
   Maç öncesi : başlamaya ≤ 20 dk kalan maçların her okumada son oranları (son kayıt = başlamadan önceki son bülten)
-  Canlı ilk  : aynı maç (parentId) canlı bültende ilk göründüğü an, dakika ≤ 3 ve skor 0-0 iken (bir kez)
+  Canlı ilk  : aynı maç (parentId) canlı bültende ilk göründüğü an, dakika ≤ 15 ve skor 0-0 iken (bir kez)
+               (06.12: Pinnacle canlı oranı maç başlar başlamaz değil ~7–12. dakikada açıyor; iddaa 0. dk)
   Anahtar    : (devre, tip, yan, seçim, çizgi) — moneyline 1/X/2, spread (handikap), total (alt/üst), team_total
   python3 pin_gecis.py calis | rapor"""
 import json, os, sqlite3, sys, time
@@ -13,7 +14,7 @@ import pin_ani as P
 
 DB = os.path.join(KOK, "data", "pin_gecis.db")
 TR = timezone(timedelta(hours=3))
-ONCE_DK, DK_MAX = 20, 3
+ONCE_DK, DK_MAX = 20, 15          # 06.12 kullanıcı: Pinnacle canlıyı ~7–12. dk açıyor -> ilk canlı oran 15. dk'ya kadar (skor 0-0)
 
 
 def log(*a):
@@ -91,7 +92,7 @@ def canli_tur(c, son):
             continue
         c.execute("UPDATE m SET cn_t=?, cn_dk=?, cn_o=?, durum='canli' WHERE pid=?", (int(alindi), dk, json.dumps(oj), b["pid"]))
         n += 1
-    c.execute("UPDATE m SET durum='canlı yok' WHERE cn_t IS NULL AND durum='once' AND bas < ?", (int(time.time()) - 900,))
+    c.execute("UPDATE m SET durum='canlı yok' WHERE cn_t IS NULL AND durum='once' AND bas < ?", (int(time.time()) - (DK_MAX + 5) * 60,))
     c.commit()
     return n
 
@@ -114,7 +115,10 @@ def sonuc_tur(c):
 
 def calis():
     c = db()
-    log("PİNNACLE GEÇİŞ kaydı başladı · maç öncesi son -> canlı ilk (dk ≤ 3, 0-0) · veri: PC pin_topla")
+    log(f"PİNNACLE GEÇİŞ kaydı başladı · maç öncesi son -> canlı ilk (dk ≤ {DK_MAX}, 0-0) · veri: PC pin_topla")
+    # 06.12: kural 3 -> 15 dk; hâlâ penceresi açık olan 0-0 'atlandı' maçlar tekrar beklemeye
+    c.execute("UPDATE m SET durum='once' WHERE cn_t IS NULL AND durum LIKE 'atlandı (%'' 0-0)' AND bas > ?", (int(time.time()) - DK_MAX * 60,))
+    c.commit()
     son, s_son = {}, 0
     while True:
         try:

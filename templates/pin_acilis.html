@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — Pinnacle Açılış{% endblock %}
 {% block page_tag %}PİNNACLE AÇILIŞ{% endblock %}
-{% block subtitle %}Pinnacle'ın maç öncesi SON oranı ile maç canlıya geçtiği İLK oran (0–3. dakika, skor 0-0) karşılaştırılır — HER oran: MS, İY MS, Asya handikap ve alt/üst bütün çizgileri, takım alt/üst. Veri PC'deki pin_topla'dan gelir (PC kapalıyken kayıt olmaz). Sadece canlıya geçmiş maçlar; maç öncesi gösterilmez. MS her kartta sabit 1 · X · 2 (canlıda açılmamışsa 'kapalı'); diğerleri ▼ düşenler ve ▲ yükselenler (±%0.5 altı değişim gösterilmez). Marj = MS 1/X/2 ihtimal toplamı − 1. Maç bitince skor eklenir ve kart 'Bitenler' sekmesine geçer: ✓ kazandı · ½✓ yarım kazanç · ↺ iade · ½✗ yarım kayıp · ✗ kaybetti. Kupon yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block subtitle %}Pinnacle'ın maç öncesi SON oranı ile canlıda İLK açılan oran (Pinnacle canlıyı ~7–12. dakikada açıyor; 15. dakikaya kadar, skor 0-0 iken — kartta alındığı dakika yazar) karşılaştırılır — HER oran: MS, İY MS, Asya handikap ve alt/üst bütün çizgileri, takım alt/üst. Veri PC'deki pin_topla'dan gelir (PC kapalıyken kayıt olmaz). Sadece canlıya geçmiş maçlar; maç öncesi gösterilmez. MS her kartta sabit 1 · X · 2 (canlıda açılmamışsa 'kapalı'); diğerleri ▼ düşenler ve ▲ yükselenler (±%0.5 altı değişim gösterilmez). Marj = MS 1/X/2 ihtimal toplamı − 1. Maç bitince skor eklenir ve kart 'Bitenler' sekmesine geçer: ✓ kazandı · ½✓ yarım kazanç · ↺ iade · ½✗ yarım kayıp · ✗ kaybetti. Kupon yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
