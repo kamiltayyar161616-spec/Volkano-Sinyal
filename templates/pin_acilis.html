@@ -54,6 +54,7 @@
   .ac-tabs a.on{ border-color:var(--amber,#f0b429); color:#fff; background:rgba(240,180,41,.12); }
   .ac-tabs a span{ display:inline-block; margin-left:6px; padding:0 7px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
   .ac-tbl.pn td, .ac-tbl.pn th{ padding:7px 6px; } .ac-tbl.pn{ font-size:13px; } .pn-alt{ font-size:10.5px; color:var(--chalk-faint); margin-top:2px; } .ac-tbl.pn td:first-child, .ac-tbl.pn th:first-child{ padding-left:14px; }
+  .idd{ font-size:11px; color:var(--amber,#f0b429); margin-top:3px; } .idd b{ color:#fff; }
   .ac-bos{ padding:8px 14px 12px; font-size:12px; color:var(--chalk-faint); }
 </style>
 {% endblock %}
@@ -83,6 +84,7 @@
       <div class="k">MS {{ x.sec }}{% if m.fav == x.sec %} ★{% endif %}{{ tik(x) }}</div>
       <div class="o">{{ '%.2f'|format(x.once) if x.once else '—' }} → <b>{{ '%.2f'|format(x.canli) if x.canli else 'kapalı' }}</b></div>
       <div class="p {{ 'dn' if x.dus is not none and x.dus > 0 else ('up' if x.dus is not none and x.dus < 0 else 'eq') }}">{% if x.dus is none %}—{% elif x.dus > 0 %}−%{{ x.dus }}{% elif x.dus < 0 %}+%{{ -x.dus }}{% else %}%0{% endif %}</div>
+      {% if x.idd %}<div class="idd">iddaa <b>{{ '%.2f'|format(x.idd) }}</b>{% if x.ig is not none %} <span class="tk {{ 'ok' if x.ig > 1 else 'no' }}">{{ '✓' if x.ig > 1 else '✗' }}</span>{% endif %}</div>{% endif %}
     </div>
     {% endfor %}
   </div>
@@ -92,11 +94,11 @@
     <tr><th>Pazar</th><th>Seçenek</th><th class="n">Maç öncesi → Canlı</th><th class="n">Değişim</th></tr>
     {% if m.dus %}<tr class="grp"><td colspan="4" class="dn">▼ Düşenler</td></tr>{% endif %}
     {% for x in m.dus %}
-    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b>{{ tik(x) }}</td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n dn"><b>−%{{ x.dus }}</b></td></tr>
+    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b>{{ tik(x) }}{% if x.idd %}<div class="idd">iddaa {{ x.idd_sec }} <b>{{ '%.2f'|format(x.idd) }}</b>{% if x.ig is not none %} <span class="tk {{ 'ok' if x.ig > 1 else 'no' }}">{{ '✓' if x.ig > 1 else '✗' }}</span>{% endif %}</div>{% endif %}</td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n dn"><b>−%{{ x.dus }}</b></td></tr>
     {% endfor %}
     {% if m.yuk %}<tr class="grp"><td colspan="4" class="up">▲ Yükselenler</td></tr>{% endif %}
     {% for x in m.yuk %}
-    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b>{{ tik(x) }}</td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n up"><b>+%{{ -x.dus }}</b></td></tr>
+    <tr><td>{{ x.pazar }}</td><td><b>{{ x.sec }}</b>{{ tik(x) }}{% if x.idd %}<div class="idd">iddaa {{ x.idd_sec }} <b>{{ '%.2f'|format(x.idd) }}</b>{% if x.ig is not none %} <span class="tk {{ 'ok' if x.ig > 1 else 'no' }}">{{ '✓' if x.ig > 1 else '✗' }}</span>{% endif %}</div>{% endif %}</td><td class="n">{{ '%.2f'|format(x.once) }} → <b>{{ '%.2f'|format(x.canli) }}</b></td><td class="n up"><b>+%{{ -x.dus }}</b></td></tr>
     {% endfor %}
   </table>
   {% else %}
@@ -134,6 +136,24 @@
     {% endfor %}
   </table>
   <div class="ac-bos">K–K = kazandı–kaybetti · Net = 1 birimle toplam kâr/zarar (birim) · ROI = Net ÷ oyun · Başarı = kazanan ÷ (kazanan + kaybeden){% if 'pin' in request.path %}; iade ve yarım sonuçlar ROI'ye oranıyla girer{% endif %}. Örneklem küçükken yüzdeler çok oynar.</div>
+</div>
+{% endif %}
+{% if d.panel_idd %}
+<div class="ac-card" style="padding:0;border-color:var(--amber,#f0b429)">
+  <div class="ac-head" style="padding-bottom:8px"><div class="ac-mac">🎯 Pinnacle sinyali → iddaa'da oynasaydık</div><div class="ac-meta" style="text-align:right">aynı seçenek · Pinnacle canlı oranının alındığı andaki iddaa oranı · 1 birim</div></div>
+  <table class="ac-tbl pn">
+    <tr><th>Grup</th><th class="n">K–K</th><th class="n">Başarı</th><th class="n">Net</th><th class="n">ROI</th></tr>
+    {% for r in d.panel_idd %}
+    <tr>
+      <td>{{ r.ad }}<div class="pn-alt">{{ r.n }} oyun · ort. iddaa oranı {{ '%.2f'|format(r.ort) }}</div></td>
+      <td class="n"><span class="up">{{ r.kaz }}</span>–<span class="dn">{{ r.kay }}</span></td>
+      <td class="n"><b>%{{ r.yuz }}</b></td>
+      <td class="n {{ 'up' if r.net > 0 else 'dn' }}"><b>{{ '%+.1f'|format(r.net) }}</b></td>
+      <td class="n {{ 'up' if r.roi > 0 else 'dn' }}"><b>{{ '%+.0f'|format(r.roi) }}%</b></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <div class="ac-bos">Sadece iddaa'da karşılığı olan seçenekler: MS 1/X/2 ve maç Alt/Üst (Pinnacle Asya çizgisi iddaa'nın en yakın x.5 çizgisine eşlenir; sonuç iddaa çizgisine göre). Kayıt 07.12'den itibaren.</div>
 </div>
 {% endif %}
 {% if not d.B %}<div class="empty">Henüz biten maç yok. Skorlar maç başladıktan ~2 saat sonra eklenir.</div>{% endif %}

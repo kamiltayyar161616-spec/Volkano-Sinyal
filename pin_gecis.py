@@ -26,7 +26,7 @@ def db():
     c = sqlite3.connect(DB, timeout=30)
     c.execute("""CREATE TABLE IF NOT EXISTS m (pid INTEGER PRIMARY KEY, mac TEXT, lig TEXT, bas INTEGER,
                  on_t INTEGER, on_o TEXT, cn_t INTEGER, cn_dk REAL, cn_o TEXT, durum TEXT, h INTEGER, a INTEGER)""")
-    for k in ("ih INTEGER", "ia INTEGER"):
+    for k in ("ih INTEGER", "ia INTEGER", "idd_iid INTEGER", "idd TEXT"):
         try:
             c.execute(f"ALTER TABLE m ADD COLUMN {k}")
         except sqlite3.OperationalError:
@@ -91,10 +91,44 @@ def canli_tur(c, son):
         if not any(k.startswith("0|moneyline") for k in oj):
             continue
         c.execute("UPDATE m SET cn_t=?, cn_dk=?, cn_o=?, durum='canli' WHERE pid=?", (int(alindi), dk, json.dumps(oj), b["pid"]))
+        _idd_yaz(c, b["pid"], b["mac"], bekle[b["pid"]], oj)
         n += 1
     c.execute("UPDATE m SET durum='canlı yok' WHERE cn_t IS NULL AND durum='once' AND bas < ?", (int(time.time()) - (DK_MAX + 5) * 60,))
     c.commit()
     return n
+
+
+def _idd_yaz(c, pid, mac, bas, oj):
+    """07.12 kullanıcı: Pinnacle canlı ilk oranının alındığı AN, aynı maçın iddaa canlı oranları (MS + maç Alt/Üst).
+    Pinnacle Asya çizgisi iddaa'nın en yakın x.5 çizgisine eşlenir (pin_ani.idd_pazar). Kayıt: {pin_anahtar: [st, sov, seçenek, oran]}"""
+    try:
+        iid = P.idd_esle("canli", mac, bas)
+        if not iid:
+            return
+        O, kapali = P.idd_oranlar(iid)
+        M = {}
+        for k in oj:
+            per, tip, yan, des, L = k.split("|")
+            m = P.idd_pazar("canli", int(per), tip, yan, des, float(L) if L else None)
+            if m and O.get(m) and (m[0], m[1]) not in kapali:
+                M[k] = [m[0], m[1], m[2], O[m]]
+        c.execute("UPDATE m SET idd_iid=?, idd=? WHERE pid=?", (iid, json.dumps(M, ensure_ascii=False), pid))
+    except Exception as e:
+        log("iddaa eşleşme hatası", mac, type(e).__name__, str(e)[:120])
+
+
+_IDD_ST = {"4": "1", "14": "101"}                       # canlı kod -> sonuç fonksiyonu (iddaa_ani.ONU) kodu
+
+
+def _idd_getiri(im, son):
+    """iddaa kaydı [st, sov, seçenek, oran] + son (h, a, ih, ia) -> 1 birimin geri dönüşü"""
+    import iddaa_ani as IA
+    st, sov, sec, o = im
+    try:
+        w = IA.ONU[_IDD_ST[st]][1](son[2] or 0, son[3] or 0, son[0], son[1], float(sov) if sov else None, sec)
+    except Exception:
+        return None
+    return None if w is None else (o if w else 0.0)
 
 
 def sonuc_tur(c):
@@ -149,8 +183,17 @@ def _sonuc(g, oran):
     return "no"
 
 
-def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
+def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None, ij=None):
     O, C = json.loads(oo or "{}"), json.loads(co or "{}")
+    I = json.loads(ij or "{}")
+    bitti = bool(son and son[0] is not None)
+    def iek(x, k):                                       # 07.12: aynı andaki iddaa oranı + iddaa oranıyla getiri
+        im = I.get(k)
+        if not im:
+            return x
+        x["idd"] = im[3]; x["idd_sec"] = ("X" if im[2] == "0" else im[2]) + (f" {im[1]}" if im[1] else ""); x["pid"] = pid
+        x["ig"] = _idd_getiri(im, son) if bitti else None
+        return x
     ms, dus, yuk = [], [], []
     for k, v in O.items():
         cv = C.get(k)
@@ -167,6 +210,7 @@ def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
         x = {"pazar": P.pazar_ad(per, tip, yan), "sec": P.sec_ad(tip, des, Lf) if tip != "moneyline" else P.SEC.get(des, des),
              "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "w": w,
              "g": None if w is None else P.getiri(per, tip, yan, des, Lf, cv, *son)}
+        iek(x, k)
         if per == 0 and tip == "moneyline":
             continue                                     # MS aşağıda sabit 1/X/2
         if x["dus"] >= 0.5:
@@ -181,8 +225,8 @@ def _kart(pid, mac, lig, bas, cn_dk, oo, co, son=None):
                 w = _sonuc(P.getiri(0, "moneyline", "", des, None, v or cv, *son), v or cv)
             except Exception:
                 w = None
-        ms.append({"pazar": "MS", "sec": ad, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1) if v and cv else None, "w": w,
-                   "g": None if w is None or not cv else P.getiri(0, "moneyline", "", des, None, cv, *son)})
+        ms.append(iek({"pazar": "MS", "sec": ad, "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1) if v and cv else None, "w": w,
+                       "g": None if w is None or not cv else P.getiri(0, "moneyline", "", des, None, cv, *son)}, f"0|moneyline||{des}|"))
     dus.sort(key=lambda x: -x["dus"]); yuk.sort(key=lambda x: x["dus"])
     tum = [x for x in ms if x["dus"] is not None and x["dus"] >= 0.5] + dus
     tumy = [x for x in ms if x["dus"] is not None and x["dus"] <= -0.5] + yuk
@@ -210,15 +254,16 @@ def canli_liste(saat=3, bit_saat=24):
     try:
         cols = {r[1] for r in c.execute("PRAGMA table_info(m)")}
         ext = ", ih, ia" if "ih" in cols else ", NULL, NULL"
+        ix = ", idd" if "idd" in cols else ", NULL"
         now = int(time.time())
-        R = c.execute("SELECT pid, mac, lig, bas, cn_dk, on_o, cn_o FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
+        R = c.execute(f"SELECT pid, mac, lig, bas, cn_dk, on_o, cn_o{ix} FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
                       (now - saat * 3600,)).fetchall()
-        RB = c.execute(f"SELECT pid, mac, lig, bas, cn_dk, on_o, cn_o, h, a{ext} FROM m WHERE cn_o IS NOT NULL AND h IS NOT NULL AND bas > ?",
+        RB = c.execute(f"SELECT pid, mac, lig, bas, cn_dk, on_o, cn_o, h, a{ext}{ix} FROM m WHERE cn_o IS NOT NULL AND h IS NOT NULL AND bas > ?",
                        (now - bit_saat * 3600,)).fetchall()
     finally:
         c.close()
-    M = [k for k in (_kart(*r) for r in R) if k]
-    B = [k for k in (_kart(*r[:7], r[7:]) for r in RB) if k]
+    M = [k for k in (_kart(*r[:7], None, r[7]) for r in R) if k]
+    B = [k for k in (_kart(*r[:7], r[7:11], r[11]) for r in RB) if k]
     M.sort(key=lambda m: -m["en_dus"]); B.sort(key=lambda m: -m["en_dus"])
     def say(X):
         X = [x for x in X if x and x["w"] is not None]
@@ -231,7 +276,32 @@ def canli_liste(saat=3, bit_saat=24):
     f = os.path.join(P.KAYNAK, "canli.json")
     veri = int(time.time() - os.path.getmtime(f)) if os.path.exists(f) else None
     panel = _panel(B, lambda x: x.get("g"))
-    return {"M": M, "B": B, "oz": oz, "panel": panel, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M), "veri": veri}
+    # 07.12 kullanıcı: Pinnacle hareketi -> iddaa oranıyla oynansaydı (aynı seçenek, Pinnacle canlı oranının alındığı an)
+    hep = lambda m: [x for x in m["ms"] if x["dus"] is not None] + m["dus"] + m["yuk"]
+    def ig(ad, X):
+        T = {}
+        for x in X:                                      # aynı maçta aynı iddaa bahsine düşen Pinnacle çizgileri tek sayılır
+            if x.get("ig") is not None:
+                T.setdefault((x["pid"], x["pazar"], x["idd_sec"]), x)
+        X = list(T.values())
+        n = len(X)
+        if not n:
+            return {"ad": ad, "n": 0}
+        kaz = sum(1 for x in X if x["ig"] > 1); net = sum(x["ig"] for x in X) - n
+        return {"ad": ad, "n": n, "kaz": kaz, "kay": n - kaz, "iade": 0, "yuz": round(100 * kaz / n), "roi": round(100 * net / n, 1),
+                "net": round(net, 2), "ort": round(sum(x["idd"] for x in X) / n, 2)}
+    Xd = [x for m in B for x in hep(m)]
+    panel_idd = [r for r in (
+        ig("Pin %15+ düşürdü → iddaa", [x for x in Xd if x["dus"] >= 15]),
+        ig("Pin %8–15 düşürdü → iddaa", [x for x in Xd if 8 <= x["dus"] < 15]),
+        ig("Pin %3–8 düşürdü → iddaa", [x for x in Xd if 3 <= x["dus"] < 8]),
+        ig("Pin sabit (±%3) → iddaa", [x for x in Xd if -3 < x["dus"] < 3]),
+        ig("Pin %3–15 yükseltti → iddaa", [x for x in Xd if -15 < x["dus"] <= -3]),
+        ig("Pin %15+ yükseltti → iddaa", [x for x in Xd if x["dus"] <= -15]),
+        ig("Maçta en çok düşen → iddaa", [m["en"] for m in B if m["en"]]),
+        ig("MS · Pin düşürdü → iddaa", [x for m in B for x in m["ms"] if x["dus"] is not None and x["dus"] >= 3]),
+        ig("Alt/Üst · Pin düşürdü → iddaa", [x for m in B for x in m["dus"] if x["pazar"] == "Alt/Üst" and x["dus"] >= 3])) if r["n"]]
+    return {"M": M, "B": B, "oz": oz, "panel": panel, "panel_idd": panel_idd, "mac": len(R), "n": sum(m["n_dus"] for m in M), "ny": sum(m["n_yuk"] for m in M), "veri": veri}
 
 
 def _panel(B, getiri_fn):
