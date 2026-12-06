@@ -113,6 +113,10 @@ def _cizgi(x):
     return None if x is None or abs(x) >= 900 else x          # NowGoal 999 = çizgi yok
 
 
+def _ters(x):
+    return None if x is None else -x                          # NowGoal AH işareti 1xBet'in tersi -> ev sahibi handikabı yapılır
+
+
 def _analiz_parse(s, mid):
     def js(pat, cast=str):
         m = re.search(pat, s)
@@ -142,7 +146,7 @@ def _analiz_parse(s, mid):
     return {"mid": str(mid), "home": mv("hName"), "away": mv("gName"), "lig": mv("lName"),
             "home_id": _int(mv("hId", False)), "away_id": _int(mv("gId", False)), "state": st,
             "ko": ko.isoformat() if ko else None, "h": h, "a": a, "ht_h": hh, "ht_a": ha,
-            "ah_line": _cizgi(js(r"var _AHGoal\s*=\s*(-?[\d.]+)", float)), "ou_line": _cizgi(js(r"var _OUGoal\s*=\s*([\d.]+)", float)),
+            "ah_line": _ters(_cizgi(js(r"var _AHGoal\s*=\s*(-?[\d.]+)", float))), "ou_line": _cizgi(js(r"var _OUGoal\s*=\s*([\d.]+)", float)),
             "v1": _tablo(s, "table_v1"), "v2": _tablo(s, "table_v2"), "at": time.time()}
 
 
@@ -219,11 +223,24 @@ def _haric(*adlar):
 
 
 def _isci_dongu():
-    """arka plan: sitemap'teki maçların analizini sırayla tazeler (iki gunicorn işçisi ortak disk önbelleği kullanır)"""
+    """arka plan: sitemap'teki maçların analizini sırayla tazeler. Tek işçi çalışır (dosya kilidi);
+    diğer gunicorn işçisi aynı disk önbelleğini okur. Sitemap sonu (bugün/yarın) önce."""
+    import fcntl
+    os.makedirs(KLASOR, exist_ok=True)
+    kf = open(os.path.join(KLASOR, ".isci.lock"), "w")
+    try:
+        fcntl.flock(kf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        while True:                                      # başka işçi çalışıyor: sadece bülteni tazele (saat eşleşmesi için)
+            try:
+                _xb_bulten()
+            except Exception:
+                pass
+            time.sleep(600)
     while True:
         try:
             _xb_bulten()
-            for mid in _sitemap():
+            for mid in reversed(_sitemap()):
                 an = _A.get(mid)
                 if an is None or time.time() - an.get("at", 0) >= _yas(an):
                     analiz(mid)
