@@ -609,6 +609,17 @@ def ucuz_page():
     return render_template("ucuz.html", d=d, active_page="ucuz")
 
 
+@app.route("/acilis")
+def acilis_page():
+    """06.12 kullanıcı: iddaa maç öncesi son oran -> canlıya geçtiği ilk oran (0–3. dk, 0-0). Sadece canlı maçlar, düşüş % sıralı."""
+    try:
+        import acilis
+        d = acilis.canli_liste()
+    except Exception as ex:
+        d = {"L": [], "mac": 0, "hata": str(ex)[:200]}
+    return render_template("acilis.html", d=d, active_page="acilis")
+
+
 @app.route("/pin_al", methods=["POST"])
 def pin_al():
     """03.12 Pinnacle tam oranlar: telefondaki pin_topla.py gönderir (jeton data/pin_token). Son anlık görüntü data/pin_full/<tur>.json"""

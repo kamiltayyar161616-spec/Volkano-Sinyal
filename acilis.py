@@ -131,6 +131,39 @@ def calis():
         time.sleep(15)
 
 
+# ---------------------------------------------------------------- SAHA sekmesi (06.12 kullanıcı)
+def canli_liste(saat=3):
+    """canlıya geçmiş, henüz sonuçlanmamış maçlar: düşen oranlar (maç öncesi son -> canlı ilk), düşüş % büyükten küçüğe.
+    Maç öncesi aşamadaki maçlar gösterilmez."""
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+    R = c.execute("SELECT iid, mac, lig, bas, cn_t, cn_dk, on_o, cn_o FROM m WHERE cn_o IS NOT NULL AND h IS NULL AND bas > ?",
+                  (int(time.time()) - saat * 3600,)).fetchall()
+    c.close()
+    try:
+        import iddaa_skor
+        SK = {r[0]: (r[3], r[4], r[5]) for r in iddaa_skor.canli()}
+    except Exception:
+        SK = {}
+    L = []
+    for iid, mac, lig, bas, cn_t, cn_dk, oo, co in R:
+        O, C = json.loads(oo or "{}"), json.loads(co or "{}")
+        sk = SK.get(iid)
+        for k, v in O.items():
+            st, sov, sec = k.split("|")
+            if st not in ESLE:
+                continue
+            cv = C.get(f"{ESLE[st]}|{sov}|{sec}")
+            if not cv or cv >= v:
+                continue
+            ad = AD[st] + (f" {sov}" if sov else "")
+            L.append({"iid": iid, "mac": mac, "lig": lig or "", "pazar": ad, "sec": "X" if st == "1" and sec == "0" else sec,
+                      "once": v, "canli": cv, "dus": round(100 * (v - cv) / v, 1), "dk": cn_dk,
+                      "saat": datetime.fromtimestamp(bas, TR).strftime("%H:%M"),
+                      "skor": f"{sk[0]}-{sk[1]}" if sk and sk[0] is not None else None, "durum": sk[2] if sk else None})
+    L.sort(key=lambda x: -x["dus"])
+    return {"L": L, "mac": len(R)}
+
+
 # ---------------------------------------------------------------- rapor
 def _cift(c):
     """[(mac, pazar, sov, seçenek, maç öncesi oran, canlı oran, sonuç True/False/None, h, a)]"""
