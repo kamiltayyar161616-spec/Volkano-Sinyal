@@ -109,6 +109,10 @@ def _tablo(s, tid):
     return out
 
 
+def _cizgi(x):
+    return None if x is None or abs(x) >= 900 else x          # NowGoal 999 = çizgi yok
+
+
 def _analiz_parse(s, mid):
     def js(pat, cast=str):
         m = re.search(pat, s)
@@ -138,7 +142,7 @@ def _analiz_parse(s, mid):
     return {"mid": str(mid), "home": mv("hName"), "away": mv("gName"), "lig": mv("lName"),
             "home_id": _int(mv("hId", False)), "away_id": _int(mv("gId", False)), "state": st,
             "ko": ko.isoformat() if ko else None, "h": h, "a": a, "ht_h": hh, "ht_a": ha,
-            "ah_line": js(r"var _AHGoal\s*=\s*(-?[\d.]+)", float), "ou_line": js(r"var _OUGoal\s*=\s*([\d.]+)", float),
+            "ah_line": _cizgi(js(r"var _AHGoal\s*=\s*(-?[\d.]+)", float)), "ou_line": _cizgi(js(r"var _OUGoal\s*=\s*([\d.]+)", float)),
             "v1": _tablo(s, "table_v1"), "v2": _tablo(s, "table_v2"), "at": time.time()}
 
 
@@ -150,9 +154,10 @@ def _yas(an):
     """bu analiz ne kadar taze tutulmalı (sn)"""
     if an.get("state") == -1:
         return 10 ** 9                                   # bitti: bir daha çekme
-    ko = an.get("ko")
+    ko = datetime.datetime.fromtimestamp(an["ko_x"], datetime.timezone.utc) if an.get("ko_x") else \
+        (datetime.datetime.fromisoformat(an["ko"]) if an.get("ko") else None)
     if ko:
-        kalan = (datetime.datetime.fromisoformat(ko) - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+        kalan = (ko - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
         if kalan > 3 * 3600:
             return 3 * 3600
         if kalan > -4 * 3600:
@@ -178,15 +183,21 @@ def analiz(mid, zorla=False):
         return an
     if not yeni.get("home"):
         return an
+    if an and an.get("ko_x"):
+        yeni["ko_x"] = an["ko_x"]
     _A[mid] = yeni
+    _yaz(yeni)
+    return yeni
+
+
+def _yaz(an):
     try:
         os.makedirs(KLASOR, exist_ok=True)
-        tmp = _dosya(mid) + ".tmp"
-        json.dump(yeni, open(tmp, "w"), ensure_ascii=False)
-        os.replace(tmp, _dosya(mid))
+        tmp = _dosya(an["mid"]) + f".{os.getpid()}.tmp"
+        json.dump(an, open(tmp, "w"), ensure_ascii=False)
+        os.replace(tmp, _dosya(an["mid"]))
     except Exception:
         pass
-    return yeni
 
 
 def _sitemap():
@@ -211,6 +222,7 @@ def _isci_dongu():
     """arka plan: sitemap'teki maçların analizini sırayla tazeler (iki gunicorn işçisi ortak disk önbelleği kullanır)"""
     while True:
         try:
+            _xb_bulten()
             for mid in _sitemap():
                 an = _A.get(mid)
                 if an is None or time.time() - an.get("at", 0) >= _yas(an):
@@ -247,7 +259,17 @@ def get_fixtures_by_date(date_str):
             an = analiz(mid)                             # diskten (taze değilse işçi yeniler)
         if not an or not an.get("ko") or not an.get("home_id"):
             continue
-        yerel = datetime.datetime.fromisoformat(an["ko"]) + datetime.timedelta(hours=TZ_OFFSET)
+        ko = datetime.datetime.fromisoformat(an["ko"])
+        g = None
+        if not an.get("ko_x") and _XB["E"] and an.get("state") != -1:
+            g = _xb_esle(an, _XB["E"])
+            if g:
+                an["ko_x"] = g["S"]                      # gerçek saat kalıcı olsun (maç bitince 1xBet bülteninden düşer)
+                _yaz(an)
+        if an.get("ko_x"):
+            g = True
+            ko = datetime.datetime.fromtimestamp(an["ko_x"], datetime.timezone.utc)
+        yerel = ko + datetime.timedelta(hours=TZ_OFFSET)
         if yerel.strftime("%Y-%m-%d") != date_str or _haric(an.get("lig"), an.get("home"), an.get("away")):
             continue
         st = _durum(an)
@@ -255,7 +277,7 @@ def get_fixtures_by_date(date_str):
             "match_id": mid, "home_team": an["home"], "away_team": an["away"],
             "home_id": an["home_id"], "away_id": an["away_id"],
             "league": an.get("lig") or "", "league_name": an.get("lig") or "", "league_key": int(mid),
-            "time": yerel.strftime("%H:%M"), "timestamp": int(datetime.datetime.fromisoformat(an["ko"]).timestamp()),
+            "time": yerel.strftime("%H:%M") if g or an.get("state") == -1 else "--:--", "timestamp": int(ko.timestamp()),
             "status": st, "live_min": "CANLI" if st == "live" else "",
             "home_score": an.get("h"), "away_score": an.get("a"),
             "home_ht_score": an.get("ht_h"), "away_ht_score": an.get("ht_a"),
@@ -338,14 +360,16 @@ def _benz(a, b):
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _xb_esle(an):
+def _xb_esle(an, bulten=None):
+    """NowGoal maçı -> 1xBet bülten maçı. NowGoal analiz sayfası saati kaba (günün sabit saati) olduğu için
+    ±20 saat içinde isim benzerliğiyle eşleşir; maçın gerçek saati 1xBet'ten alınır."""
     t = datetime.datetime.fromisoformat(an["ko"]).timestamp()
     en = None
-    for g in _xb_bulten():
-        if abs(g["S"] - t) > 1800:
+    for g in (bulten if bulten is not None else _xb_bulten()):
+        if abs(g["S"] - t) > 20 * 3600:
             continue
         s1, s2 = _benz(an["home"], g["O1"]), _benz(an["away"], g["O2"])
-        if s1 >= 0.55 and s2 >= 0.55 and (en is None or s1 + s2 > en[0]):
+        if s1 >= 0.6 and s2 >= 0.6 and (en is None or s1 + s2 > en[0]):
             en = (s1 + s2, g)
     return en[1] if en else None
 

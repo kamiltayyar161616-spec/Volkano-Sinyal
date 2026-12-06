@@ -13,7 +13,7 @@ ids = B._sitemap()
 print(f"sitemap: {len(ids)} basketbol maçı")
 t0 = time.time()
 A = []
-for mid in ids[:N]:
+for mid in ids[-N:]:                 # sitemap sonu = bugün/yarın
     an = B.analiz(mid)
     if an:
         A.append(an)
@@ -24,17 +24,13 @@ for a in A[:6]:
 
 E = B._xb_bulten()
 print(f"\n1xBet basketbol bülteni: {len(E)} maç")
-for tz in (8, 0, 1):
-    n = 0
-    for a in A:
-        if not a.get("ko") or a.get("state") == -1:
-            continue
-        t = datetime.datetime.fromisoformat(a["ko"]).timestamp() + (8 - tz) * 3600
-        if any(abs(g["S"] - t) <= 1800 and B._benz(a["home"], g["O1"]) >= .55 and B._benz(a["away"], g["O2"]) >= .55 for g in E):
-            n += 1
-    print(f"  NowGoal saati GMT+{tz} kabul edilirse 1xBet ile eşleşen: {n}")
+ac = [a for a in A if a.get("state") != -1]
+es = [(a, B._xb_esle(a, E)) for a in ac]
+print(f"başlamamış/canlı {len(ac)} maçın {sum(1 for a, g in es if g)} tanesi 1xBet'le eşleşti")
+for a, g in es[:12]:
+    print(f"  {a['home']} - {a['away']} ({a['lig']}) -> " + (f"1xBet {g['O1']} - {g['O2']} · {datetime.datetime.fromtimestamp(g['S'], datetime.timezone.utc):%d.%m %H:%M} UTC" if g else "eşleşmedi"))
 
-bugun = (datetime.datetime.utcnow() + datetime.timedelta(hours=B.TZ_OFFSET)).strftime("%Y-%m-%d")
+bugun = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=B.TZ_OFFSET)).strftime("%Y-%m-%d")
 F = B.get_fixtures_by_date(bugun)
 print(f"\nfikstür {bugun} (TR): {len(F)} maç (önbellekte olanlar; işçi arka planda kalanları tamamlar)")
 for m in F[:8]:
