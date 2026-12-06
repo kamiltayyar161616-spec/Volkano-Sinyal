@@ -44,6 +44,8 @@ _odds_cache = {}         # match_id -> (zaman, oranlar)
 _A = {}                  # match_id -> analiz (bellek)
 _SM = {"t": 0, "ids": []}
 _XB = {"t": 0, "E": []}
+_GL = {"t": 0, "M": {}}   # Goaloo canlı liste (us.xml): maç no -> gerçek saat/durum/skor
+GL_URL = "https://live.goaloo.live/gf/nba/us.xml"
 _kilit = threading.Lock()
 _isci = {"calisiyor": False}
 
@@ -187,7 +189,7 @@ def analiz(mid, zorla=False):
         return an
     if not yeni.get("home"):
         return an
-    for k in ("ko_x", "xb"):                             # 1xBet saati ve son maç öncesi oranlar kalıcı
+    for k in ("ko_x", "xb", "q"):                             # 1xBet saati ve son maç öncesi oranlar kalıcı
         if an and an.get(k):
             yeni[k] = an[k]
     _A[mid] = yeni
@@ -230,6 +232,49 @@ def _sitemap():
     return _SM["ids"]
 
 
+def _gl_liste():
+    """Goaloo basketbol canlı listesi (futboldaki bf_us.js'in basket karşılığı): dünün+bugünün+yarının maçları,
+    gerçek başlama saati (UTC), durum, skor, çeyrekler. Maç no = NowGoal analiz no. 60 sn önbellek."""
+    if time.time() - _GL["t"] < 60 and _GL["M"]:
+        return _GL["M"]
+    try:
+        req = urllib.request.Request(GL_URL, headers=dict(UA, Referer="https://live.goaloo.live/basketball"))
+        with urllib.request.urlopen(req, timeout=15) as f:
+            b = f.read().decode("utf-8", "replace")
+        M = {}
+        for satir in re.findall(r"<h><!\[CDATA\[(.*?)\]\]></h>", b, re.S):
+            x = satir.split("^")
+            if len(x) < 21 or not x[0].isdigit():
+                continue
+            t = [int(v) for v in re.findall(r"\d+", x[4])]
+            if len(t) < 6:
+                continue
+            ko = datetime.datetime(t[0], t[1], t[3], t[4], t[5], tzinfo=datetime.timezone.utc).timestamp()  # "2026,12-1,06,20,30,00" (JS ayı)
+            q = [_int(v) for v in x[13:21]]
+            M[x[0]] = {"ko_x": ko, "state": _int(x[5]), "saat": x[6], "lig": x[1],
+                       "home": re.sub(r"\[[^\]]*\]$", "", x[8]).strip(), "away": re.sub(r"\[[^\]]*\]$", "", x[10]).strip(),
+                       "home_id": _int(x[7]), "away_id": _int(x[9]), "h": _int(x[11]), "a": _int(x[12]), "q": q,
+                       "ht_h": q[0] + q[2] if q[0] is not None and q[2] is not None else None,
+                       "ht_a": q[1] + q[3] if q[1] is not None and q[3] is not None else None}
+        if M:
+            _GL.update(t=time.time(), M=M)
+    except Exception as e:
+        print(f"[GL] liste alınamadı: {e}")
+    return _GL["M"]
+
+
+def _gl_uygula(an, g):
+    """Goaloo kaydını analize işle (değiştiyse diske yaz: maç listeden düşünce de kalsın)"""
+    d = False
+    for k in ("ko_x", "state", "h", "a", "ht_h", "ht_a", "q"):
+        if g.get(k) is not None and an.get(k) != g[k]:
+            an[k] = g[k]
+            d = True
+    if d:
+        _yaz(an)
+    return an
+
+
 def _haric(*adlar):
     t = " ".join(a or "" for a in adlar).lower()
     return any(k in t for k in EXCLUDE_KW) or bool(re.search(r"\(w\)|\bw$| women", t))
@@ -253,7 +298,9 @@ def _isci_dongu():
     while True:
         try:
             _xb_bulten()
-            for mid in reversed(_sitemap()):
+            G = _gl_liste()
+            once = sorted((m for m, g in G.items() if g["state"] in (0, None) or (g["state"] or 0) > 0), key=lambda m: G[m]["ko_x"])
+            for mid in once + [m for m in G if m not in once] + list(reversed(_sitemap())):
                 an = _A.get(mid)
                 if an is None or time.time() - an.get("at", 0) >= _yas(an):
                     analiz(mid)
@@ -294,6 +341,8 @@ def _durum(an):
     st = an.get("state")
     if st == -1:
         return "finished"
+    if st is not None and st < -1:
+        return "postponed"
     if st is not None and st > 0:
         return "live"
     return "upcoming"
@@ -302,9 +351,18 @@ def _durum(an):
 def get_fixtures_by_date(date_str):
     _isci_baslat()
     out = []
-    for mid in _sitemap():
+    G = _gl_liste()
+    for mid in list(dict.fromkeys(list(G) + _sitemap())):
         an = _diskten(mid)                               # işçinin yazdığı en güncel kopya (ağa çıkmaz)
+        gk = G.get(mid)
+        if gk:
+            if an and an.get("home_id"):
+                an = _gl_uygula(an, gk)
+            else:                                        # henüz analiz edilmedi: listede Goaloo bilgisiyle görünsün
+                an = dict(gk, mid=mid, ko=datetime.datetime.fromtimestamp(gk["ko_x"], datetime.timezone.utc).isoformat())
         if not an or not an.get("ko") or not an.get("home_id"):
+            continue
+        if an.get("state") in (-4, -5, -14):            # iptal / ertelendi
             continue
         ko = datetime.datetime.fromisoformat(an["ko"])
         g = None
@@ -321,15 +379,21 @@ def get_fixtures_by_date(date_str):
             continue
         st = _durum(an)
         xb = an.get("xb") or {}
+        q = an.get("q") or [None] * 8
+        canli = ""
+        if st == "live":
+            s = an.get("state")
+            canli = "Devre" if s == 50 else (f"Q{s} {gk.get('saat') or ''}".strip() if gk and 1 <= s <= 4 else
+                                              ("UZ" if s and s > 4 and s != 50 else "CANLI"))
         out.append({
             "match_id": mid, "home_team": an["home"], "away_team": an["away"],
             "home_id": an["home_id"], "away_id": an["away_id"],
             "league": an.get("lig") or "", "league_name": an.get("lig") or "", "league_key": int(mid),
             "time": yerel.strftime("%H:%M") if g or an.get("state") == -1 else "--:--", "timestamp": int(ko.timestamp()),
-            "status": st, "live_min": "CANLI" if st == "live" else "",
+            "status": st, "live_min": canli,
             "home_score": an.get("h"), "away_score": an.get("a"),
             "home_ht_score": an.get("ht_h"), "away_ht_score": an.get("ht_a"),
-            "quarters": {k: None for k in ("q1_home", "q1_away", "q2_home", "q2_away", "q3_home", "q3_away", "q4_home", "q4_away")},
+            "quarters": dict(zip(("q1_home", "q1_away", "q2_home", "q2_away", "q3_home", "q3_away", "q4_home", "q4_away"), q)),
             "odd_home": xb.get("odd_home"), "odd_draw": None, "odd_away": xb.get("odd_away"),
             "ah_main_line": xb.get("ah_line"), "ah_main_home": xb.get("ah_home"), "ah_main_away": xb.get("ah_away"),
             "ou_lines_market": xb.get("ou_lines_market") or [], "iy_ou_lines_market": xb.get("iy_ou_lines_market") or [],
@@ -421,10 +485,11 @@ def _benz(a, b):
 def _xb_esle(an, bulten=None):
     """NowGoal maçı -> 1xBet bülten maçı. NowGoal analiz sayfası saati kaba (günün sabit saati) olduğu için
     ±20 saat içinde isim benzerliğiyle eşleşir; maçın gerçek saati 1xBet'ten alınır."""
-    t = datetime.datetime.fromisoformat(an["ko"]).timestamp()
+    t = an.get("ko_x") or datetime.datetime.fromisoformat(an["ko"]).timestamp()
+    pen = 3 * 3600 if an.get("ko_x") else 20 * 3600     # Goaloo'dan gerçek saat varsa ±3 saat
     en = None
     for g in (bulten if bulten is not None else _xb_bulten()):
-        if abs(g["S"] - t) > 20 * 3600:
+        if abs(g["S"] - t) > pen:
             continue
         s1, s2 = _benz(an["home"], g["O1"]), _benz(an["away"], g["O2"])
         if s1 >= 0.45 and s2 >= 0.45 and s1 + s2 >= 1.25 and (en is None or s1 + s2 > en[0]):
