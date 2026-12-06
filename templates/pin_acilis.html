@@ -24,7 +24,10 @@
   .ac-head{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:12px 14px 10px; border-bottom:1px solid var(--navy-line); }
   .ac-mac{ font-weight:800; font-size:15px; line-height:1.25; } .ac-lig{ font-size:11px; color:var(--amber,#f0b429); margin-top:3px; }
   .ac-meta{ font-size:11px; color:var(--chalk-faint); margin-top:3px; }
-  .ac-right{ text-align:right; white-space:nowrap; }
+  .ac-head > div:first-child{ min-width:0; flex:1; }
+  .ac-right{ text-align:right; white-space:nowrap; flex:0 0 auto; }
+  .ac-enler{ padding:8px 14px 2px; border-bottom:1px solid var(--navy-line); }
+  .ac-enler .ac-max{ margin:0 0 6px; white-space:normal; line-height:1.35; }
   .ac-skr{ display:inline-block; font-weight:800; font-size:15px; padding:2px 10px; border-radius:8px; background:rgba(255,255,255,.08); color:#fff; }
   .ac-max{ display:block; margin-top:5px; font-size:12px; font-weight:800; color:#ff8c1a; }
   .ac-ms{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px 14px; }
@@ -67,10 +70,12 @@
     <div class="ac-right">
       {% if m.skor %}<span class="ac-skr {{ 'fin' if m.bitti else '' }}">{{ m.skor }}</span>{% endif %}
       {% if m.iy %}<span class="ac-iy">{{ m.iy }}</span>{% endif %}
-      {% if m.en %}<span class="ac-max">▼ en çok: {{ m.en.pazar }} {{ m.en.sec }} −%{{ m.en.dus }}{{ tik(m.en) }}</span>{% endif %}
-      {% if m.eny %}<span class="ac-max up">▲ en çok: {{ m.eny.pazar }} {{ m.eny.sec }} +%{{ -m.eny.dus }}{{ tik(m.eny) }}</span>{% endif %}
     </div>
   </div>
+  {% if m.en or m.eny %}<div class="ac-enler">
+    {% if m.en %}<span class="ac-max">▼ en çok düşen: {{ m.en.pazar }} {{ m.en.sec }} −%{{ m.en.dus }}{{ tik(m.en) }}</span>{% endif %}
+    {% if m.eny %}<span class="ac-max up">▲ en çok yükselen: {{ m.eny.pazar }} {{ m.eny.sec }} +%{{ -m.eny.dus }}{{ tik(m.eny) }}</span>{% endif %}
+  </div>{% endif %}
   {% if m.ms %}
   <div class="ac-ms">
     {% for x in m.ms %}
