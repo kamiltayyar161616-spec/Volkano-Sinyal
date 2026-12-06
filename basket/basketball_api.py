@@ -204,6 +204,18 @@ def _yaz(an):
         pass
 
 
+def _diskten(mid):
+    an = _A.get(mid)
+    f = _dosya(mid)
+    try:
+        if os.path.exists(f) and (an is None or os.path.getmtime(f) > an.get("at", 0) + 1):
+            an = json.load(open(f))
+            _A[mid] = an
+    except Exception:
+        pass
+    return an
+
+
 def _sitemap():
     if time.time() - _SM["t"] < 1800 and _SM["ids"]:
         return _SM["ids"]
@@ -271,9 +283,7 @@ def get_fixtures_by_date(date_str):
     _isci_baslat()
     out = []
     for mid in _sitemap():
-        an = _A.get(mid)
-        if an is None and os.path.exists(_dosya(mid)):
-            an = analiz(mid)                             # diskten (taze değilse işçi yeniler)
+        an = _diskten(mid)                               # işçinin yazdığı en güncel kopya (ağa çıkmaz)
         if not an or not an.get("ko") or not an.get("home_id"):
             continue
         ko = datetime.datetime.fromisoformat(an["ko"])
