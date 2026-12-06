@@ -115,11 +115,11 @@
     en çok yükselen seçenek tuttu <b>{{ d.oz.eny_w }}/{{ d.oz.eny_n }}</b>{% if d.oz.eny_n %} (%{{ (100 * d.oz.eny_w / d.oz.eny_n)|round|int }}){% endif %} · MS'te yükselen taraf tuttu <b>{{ d.oz.msy_w }}/{{ d.oz.msy_n }}</b>{% if d.oz.msy_n %} (%{{ (100 * d.oz.msy_w / d.oz.msy_n)|round|int }}){% endif %}</div></div>
 {% if d.panel %}
 <div class="ac-card" style="padding:0">
-  <div class="ac-head" style="padding-bottom:8px"><div class="ac-mac">📊 Başarı paneli</div><div class="ac-meta" style="text-align:right">1 birim · CANLI oranla<br>(canlıya geçince oynanabilecek fiyat)</div></div>
+  <div class="ac-head" style="padding-bottom:8px"><div class="ac-mac">📊 Başarı paneli</div><div class="ac-meta" style="text-align:right">her seçeneğe 1 birim · CANLI oranla<br>Net = toplam kâr/zarar (birim) · ROI = Net ÷ oynanan</div></div>
   <table class="ac-tbl pn">
-    <tr><th>Grup</th><th class="n">Oyn.</th><th class="n">Kaz.</th><th class="n">Kay.</th><th class="n">Başarı</th><th class="n">Ort. oran</th><th class="n">ROI</th></tr>
+    <tr><th>Grup</th><th class="n">Oyn.</th><th class="n">Kaz.</th><th class="n">Kay.</th><th class="n">Başarı</th><th class="n">Ort. oran</th><th class="n">Net (birim)</th><th class="n">ROI</th></tr>
     {% for r in d.panel %}
-    <tr><td>{{ r.ad }}</td><td class="n">{{ r.n }}</td><td class="n up">{{ r.kaz }}</td><td class="n dn">{{ r.kay }}</td><td class="n"><b>%{{ r.yuz }}</b></td><td class="n">{{ '%.2f'|format(r.ort) }}</td><td class="n {{ 'up' if r.roi > 0 else 'dn' }}"><b>{{ '%+.1f'|format(r.roi) }}%</b></td></tr>
+    <tr><td>{{ r.ad }}</td><td class="n">{{ r.n }}</td><td class="n up">{{ r.kaz }}</td><td class="n dn">{{ r.kay }}</td><td class="n"><b>%{{ r.yuz }}</b></td><td class="n">{{ '%.2f'|format(r.ort) }}</td><td class="n {{ 'up' if r.net > 0 else 'dn' }}"><b>{{ '%+.2f'|format(r.net) }}</b></td><td class="n {{ 'up' if r.roi > 0 else 'dn' }}"><b>{{ '%+.1f'|format(r.roi) }}%</b></td></tr>
     {% endfor %}
   </table>
   <div class="ac-bos">Başarı = kazanan ÷ (kazanan + kaybeden){% if 'pin' in request.path %}; iade ve yarım sonuçlar ROI'ye oranıyla girer{% endif %}. Örneklem küçükken yüzdeler çok oynar.</div>
