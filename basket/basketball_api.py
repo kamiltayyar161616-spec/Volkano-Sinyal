@@ -346,18 +346,28 @@ def _xb_bulten():
     return _XB["E"]
 
 
+_STOP = {"bc", "bk", "kk", "kb", "sc", "cb", "fc", "club", "basket", "basketball", "team", "the", "de", "do", "da", "del",
+         "united", "city", "sport", "sports", "ac", "as", "cd", "ud", "cs", "bbc", "tsv", "sv", "ss", "pb", "b"}
+
+
 def _nz(s):
-    s = re.sub(r"\b(bc|bk|kk|kb|sc|cb|fc|club|basket(ball)?|team)\b", " ", (s or "").lower())
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+    s = re.sub(r"[^a-z0-9]+", " ", (s or "").lower())
+    return " ".join(w for w in s.split() if w not in _STOP)
 
 
 def _benz(a, b):
+    """isim benzerliği: tam metin oranı ile kelime örtüşmesinin büyüğü ('Fraport Skyliners' ~ 'Skyliners Frankfurt')"""
     a, b = _nz(a), _nz(b)
     if not a or not b:
         return 0.0
     if a in b or b in a:
         return 0.95
-    return SequenceMatcher(None, a, b).ratio()
+    r = SequenceMatcher(None, a, b).ratio()
+    A, B = [w for w in a.split() if len(w) >= 3], [w for w in b.split() if len(w) >= 3]
+    if A and B:
+        ort = sum(1 for x in A if any(x == y or SequenceMatcher(None, x, y).ratio() >= 0.85 for y in B))
+        r = max(r, 0.9 * ort / min(len(A), len(B)))
+    return r
 
 
 def _xb_esle(an, bulten=None):
@@ -369,7 +379,7 @@ def _xb_esle(an, bulten=None):
         if abs(g["S"] - t) > 20 * 3600:
             continue
         s1, s2 = _benz(an["home"], g["O1"]), _benz(an["away"], g["O2"])
-        if s1 >= 0.6 and s2 >= 0.6 and (en is None or s1 + s2 > en[0]):
+        if s1 >= 0.45 and s2 >= 0.45 and s1 + s2 >= 1.25 and (en is None or s1 + s2 > en[0]):
             en = (s1 + s2, g)
     return en[1] if en else None
 

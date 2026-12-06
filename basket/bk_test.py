@@ -44,6 +44,7 @@ except Exception as e:
     print("value_hunting_basket yüklenemedi:", e)
 print("\n== uçtan uca (model + 1xBet oranı), başlamamış maçlar")
 k = 0
+F = sorted(F, key=lambda m: m["time"] == "--:--")      # 1xBet'le eşleşenler önce
 for m in F:
     if m["status"] != "upcoming":
         continue
