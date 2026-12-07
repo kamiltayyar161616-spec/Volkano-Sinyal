@@ -74,15 +74,18 @@
       <div class="ar-lig">{{ m.lig }} · <b style="color:var(--ar-gd)">{{ m.pad or '1X2' }}</b></div>
     </div>
     <div class="r">
-      {% if m.canli %}<span class="ar-dk"><i></i>CANLI {{ m.dk }}'</span>{% else %}<span class="ar-saat">⏳ {{ m.saat }}</span>{% endif %}
-      <span class="ar-top-eur">{{ '{:,}'.format(m.top).replace(',', '.') }} € <small>eşleşen</small></span>
+      {% if m.canli %}<span class="ar-dk"><i></i>{{ (m.dk ~ ("'" if m.dk and m.dk[:1].isdigit() else '')) if m.dk else 'CANLI' }}</span>
+        {% if m.g1 is not none %}<span class="ar-top-eur" style="color:#fff;font-size:22px">{{ m.g1 }} - {{ m.g2 }}</span>{% endif %}
+        <span class="ar-saat" style="display:block;margin-top:4px;font-size:11px">{% if m.mac_ici %}maç içi {{ '{:,}'.format(m.top).replace(',', '.') }} € · toplam {{ '{:,}'.format(m.top_hepsi).replace(',', '.') }} €{% else %}toplam {{ '{:,}'.format(m.top_hepsi or m.top).replace(',', '.') }} € (başlangıç kaydı yok){% endif %}</span>
+      {% else %}<span class="ar-saat">⏳ {{ m.saat }}</span>
+      <span class="ar-top-eur">{{ '{:,}'.format(m.top).replace(',', '.') }} € <small>eşleşen</small></span>{% endif %}
     </div>
   </div>
   {% for g in m.giris or [] %}
-  <div class="ar-ban" style="background:linear-gradient(90deg,#ff8c1a,#ffc46b);color:#1a0d00">⚡ {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(g.sec, g.sec) }}{{ ' ' ~ m.pad[-3:] if m.pazar != '1x2' else '' }} · son {{ g.dk }} dk'da +{{ '{:,}'.format(g.delta).replace(',', '.') }} € yeni para @ {{ g.oran }}</div>
+  <div class="ar-ban" style="background:linear-gradient(90deg,#ff8c1a,#ffc46b);color:#1a0d00">⚡ {{ m.zaman }}{{ ' · ' ~ m.dk ~ ("'" if m.dk and m.dk[:1].isdigit() else '') ~ ' ' ~ m.g1 ~ '-' ~ m.g2 if m.g1 is not none else '' }} · {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(g.sec, g.sec) }}{{ ' ' ~ m.pad[-3:] if m.pazar != '1x2' else '' }} · son {{ g.dk }} dk'da +{{ '{:,}'.format(g.delta).replace(',', '.') }} € yeni para @ {{ g.oran }}</div>
   {% endfor %}
   {% for z in m.R if m.sig and z.fark >= 25 %}
-  <div class="ar-ban">💶 Para yığılması → {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(z.sec, z.sec) }} @ {{ z.oran }} · para %{{ z.pay }} / ihtimal %{{ z.ih }} (+{{ z.fark }})</div>
+  <div class="ar-ban">💶 {{ m.zaman }}{{ ' · ' ~ m.dk ~ ("'" if m.dk and m.dk[:1].isdigit() else '') ~ ' ' ~ m.g1 ~ '-' ~ m.g2 if m.g1 is not none else '' }} · Para {{ 'girişi (maç içi)' if m.mac_ici else 'yığılması' }} → {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(z.sec, z.sec) }} @ {{ z.oran }} · para %{{ z.pay }} / ihtimal %{{ z.ih }} (+{{ z.fark }})</div>
   {% endfor %}
   <div class="ar-sec{{ ' iki' if m.R|length == 2 else '' }}">
     {% for z in m.R %}
@@ -149,7 +152,8 @@
   <div class="ar-b {{ 'ok' if b.ok else 'no' }}">
     <div>
       <div class="m">{{ b.mac }}</div>
-      <div class="s">{{ b.lig }} · {{ b.saat }} · {{ 'canlıda' if b.canli else 'maç öncesi' }} · {{ '{:,}'.format(b.top).replace(',', '.') }} €</div>
+      <div class="s">{{ b.lig }} · maç {{ b.saat }} · {{ b.pad }} · {{ '{:,}'.format(b.top).replace(',', '.') }} €</div>
+      <div class="s">🕒 sinyal {{ b.an }}{% if b.canli %} · canlı {{ b.mdk ~ ("'" if b.mdk and b.mdk[:1].isdigit() else '') if b.mdk else '' }}{{ ' · skor ' ~ b.sk if b.sk else '' }}{% else %} · maç öncesi{% endif %}</div>
       {% if b.delta %}<div class="s" style="color:var(--chalk-dim);margin-top:3px">⚡ {{ b.pad }} {{ b.sec|upper }} @ <b style="color:#fff">{{ b.oran }}</b> · {{ b.dk }} dk'da +{{ '{:,}'.format(b.delta).replace(',', '.') }} €</div>
       {% else %}<div class="s" style="color:var(--chalk-dim);margin-top:3px">💶 {{ b.sec|upper }} @ <b style="color:#fff">{{ b.oran }}</b> · para %{{ b.pay }} / ihtimal %{{ b.ih }}</div>{% endif %}
     </div>

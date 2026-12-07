@@ -44,6 +44,12 @@ def db():
                  oran REAL, ihtimal REAL, pay REAL, hacim REAL, canli INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")
     c.execute("""CREATE TABLE IF NOT EXISTS giris (mid INTEGER, pazar TEXT, sec TEXT, blok INTEGER, t INTEGER, ko TEXT, lig TEXT, ev TEXT, dep TEXT,
                  oran REAL, delta REAL, dk INTEGER, canli INTEGER, hacim REAL, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec, blok))""")
+    for tb in ("sinyal", "giris"):                     # 07.12: sinyal anındaki maç dakikası + skor
+        for col in ("mdk TEXT", "g1 INTEGER", "g2 INTEGER"):
+            try:
+                c.execute(f"ALTER TABLE {tb} ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
     c.execute("CREATE INDEX IF NOT EXISTS snap_mt ON snap(mid, t)")
     c.execute("DELETE FROM snap WHERE t < ?", (int(time.time()) - 3 * 86400,))
     return c
@@ -102,6 +108,66 @@ def _ko(s):
         return None
 
 
+_M7 = {"t": 0, "P": {}, "A": {}}      # 7M canlı program + adlar (skor/dakika için)
+_ESL = {}                                # Arbworld (ev, dep, ko) -> 7M id
+
+
+def _m7_canli():
+    """7M canlı program (90 sn önbellek) + takım adları (m7 ad önbelleği)"""
+    import m7
+    if time.time() - _M7["t"] < 90 and _M7["P"]:
+        return _M7
+    try:
+        P = {i: x for i, x in m7.program().items() if x["durum"] in (1, 2, 3, 4)}
+        c7 = m7._db()
+        try:
+            for i in P:
+                if i not in _M7["A"]:
+                    try:
+                        _M7["A"][i] = m7.ad(i, c7)[:2]
+                    except Exception:
+                        pass
+        finally:
+            c7.close()
+        _M7.update(t=time.time(), P=P)
+    except Exception:
+        pass
+    return _M7
+
+
+def _skor(ev, dep, ko):
+    """canlı maçın 7M'deki (dakika, ev gol, dep gol, durum) ya da None"""
+    import m7
+    import pin_xb as X
+    k = (ev, dep, ko)
+    M = _m7_canli()
+    i = _ESL.get(k)
+    if i is None:
+        kd = _ko(ko); en = None
+        for j, (ta, tb) in M["A"].items():
+            x = M["P"].get(j)
+            if not x or (x.get("ko") and kd and abs((x["ko"] - kd).total_seconds()) > 2 * 3600):
+                continue
+            s1, s2 = X._benz(ev, ta), X._benz(dep, tb)
+            if s1 >= 0.5 and s2 >= 0.5 and s1 + s2 >= 1.3 and (en is None or s1 + s2 > en[0]):
+                en = (s1 + s2, j)
+        if not en:
+            return None
+        i = _ESL[k] = en[1]
+    x = M["P"].get(i)
+    if not x:
+        return None
+    return {"dk": "Bitti" if x["durum"] == 4 else m7.dakika(x), "g1": x["ev"], "g2": x["dep"], "durum": x["durum"]}
+
+
+def _karar(pz, sec, g1, g2):
+    """Alt/Üst'te skor çizgiyi geçtiyse sonuç belli -> sinyal anlamsız"""
+    L = CIZGI.get(pz)
+    if L is None or g1 is None:
+        return False
+    return g1 + g2 > L                                     # Üst kazandı / Alt kaybetti, ikisi de belli
+
+
 def tara(c=None, yaz=True):
     now = int(time.time())
     adet = 0
@@ -118,45 +184,68 @@ def tara(c=None, yaz=True):
             print(pz, "okunamadı", type(e).__name__, str(e)[:100]); continue
         S = []
         for m in L:
-            top, R = analiz(m)
             ko = _ko(m["ko"])
             canli = 1 if ko and ko.timestamp() <= now else 0
+            sk = None
+            if canli:
+                try:
+                    sk = _skor(m["ev"], m["dep"], m["ko"])
+                except Exception:
+                    sk = None
+                if sk and sk["durum"] == 4:
+                    canli = 2                              # bitti (Arbworld hâlâ listeliyor)
+            # canlıda: SADECE maç başladıktan sonra giren para (başlama öncesi son okuma çıkarılır)
+            V = m["para"]; mac_ici = False
+            if canli and c is not None and ko:
+                b0 = c.execute("SELECT para FROM snap WHERE mid=? AND t<=? ORDER BY t DESC LIMIT 1", (m["mid"], int(ko.timestamp()))).fetchone()
+                if b0:
+                    P0 = json.loads(b0[0])
+                    V = {k: max(0.0, v - float(P0.get(k, 0) or 0)) for k, v in m["para"].items()}
+                    mac_ici = True
+            top, R = analiz(dict(m, para=V))
+            g1 = sk["g1"] if sk else None; g2 = sk["g2"] if sk else None; dks = sk["dk"] if sk else None
             GR = []
-            if c is not None:                              # ⚡ son 10 dk yeni para
+            if c is not None and canli != 2:               # ⚡ son 10 dk yeni para
                 onc = c.execute("SELECT t, para FROM snap WHERE mid=? AND t>=? AND t<? ORDER BY t LIMIT 1", (m["mid"], now - GIRIS_PEN - 60, now)).fetchone()
                 if onc:
                     P0 = json.loads(onc[1])
                     for k, v in m["para"].items():
                         dv = v - float(P0.get(k, 0) or 0)
-                        if dv >= GIRIS_MIN:
+                        if dv >= GIRIS_MIN and not _karar(pz, k, g1, g2):
                             dk_ = max(1, round((now - onc[0]) / 60))
                             GR.append({"sec": k, "delta": round(dv), "dk": dk_, "oran": m["oran"][k]})
-                            c.execute("INSERT OR IGNORE INTO giris VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
-                                      (m["mid"], pz, k, now // 1800, now, m["ko"], m["lig"], m["ev"], m["dep"], m["oran"][k], round(dv), dk_, canli, round(top)))
+                            c.execute("INSERT OR IGNORE INTO giris (mid, pazar, sec, blok, t, ko, lig, ev, dep, oran, delta, dk, canli, hacim, mdk, g1, g2) "
+                                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                      (m["mid"], pz, k, now // 1800, now, m["ko"], m["lig"], m["ev"], m["dep"], m["oran"][k], round(dv), dk_,
+                                       1 if canli else 0, round(sum(m["para"].values())), dks, g1, g2))
+            sig = top >= MIN_HACIM and any(z["fark"] >= MIN_FARK and not _karar(pz, z["sec"], g1, g2) for z in R) and canli != 2 \
+                and (mac_ici or not canli)
             TUM.append({"mid": m["mid"], "pazar": pz, "ko": m["ko"], "saat": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
-                        "dk": int((now - ko.timestamp()) // 60) if canli and ko else None, "lig": m["lig"], "ev": m["ev"], "dep": m["dep"],
-                        "top": round(top), "canli": canli, "yas": yas,
+                        "dk": dks, "g1": g1, "g2": g2, "mac_ici": mac_ici, "lig": m["lig"], "ev": m["ev"], "dep": m["dep"],
+                        "top": round(top), "top_hepsi": round(sum(m["para"].values())), "canli": canli, "yas": yas,
                         "R": [{"sec": z["sec"], "oran": z["oran"], "ih": round(100 * z["ihtimal"]), "pay": round(100 * z["pay"]),
-                               "fark": round(100 * z["fark"]), "para": round(m["para"][z["sec"]])} for z in R],
-                        "sig": top >= MIN_HACIM and any(z["fark"] >= MIN_FARK for z in R), "giris": GR, "pad": PAZAR_AD.get(pz, pz)})
+                               "fark": round(100 * z["fark"]), "para": round(V[z["sec"]])} for z in R],
+                        "sig": sig, "giris": GR, "pad": PAZAR_AD.get(pz, pz), "zaman": datetime.fromtimestamp(now, TR).strftime("%H:%M")})
             if c is not None:
                 c.execute("INSERT OR IGNORE INTO snap VALUES (?,?,?,?,?,?,?,?,?,?)", (m["mid"], pz, now, m["ko"], m["lig"], m["ev"], m["dep"],
                           json.dumps(m["oran"]), json.dumps(m["para"]), yas))
-            if top < MIN_HACIM:
+            if not sig:
                 continue
             for r in R:
-                if r["fark"] >= MIN_FARK:
-                    S.append((r["fark"], m, r, top, canli))
+                if r["fark"] >= MIN_FARK and not _karar(pz, r["sec"], g1, g2):
+                    S.append((r["fark"], m, r, top, canli, dks, g1, g2))
                     if c is not None:
-                        c.execute("INSERT OR IGNORE INTO sinyal VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                        c.execute("INSERT OR IGNORE INTO sinyal (mid, pazar, sec, t, ko, lig, ev, dep, oran, ihtimal, pay, hacim, canli, mdk, g1, g2) "
+                                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                   (m["mid"], pz, r["sec"], now, m["ko"], m["lig"], m["ev"], m["dep"], r["oran"], round(r["ihtimal"], 4),
-                                   round(r["pay"], 4), round(top, 2), canli))
+                                   round(r["pay"], 4), round(top, 2), 1 if canli else 0, dks, g1, g2))
         S.sort(key=lambda z: -z[0])
         print(f"== {pz}: {len(L)} pazar · veri yaşı {yas} sn · sinyal {len(S)}")
-        for fark, m, r, top, canli in S[:25]:
+        for fark, m, r, top, canli, dks, g1, g2 in S[:25]:
             ko = _ko(m["ko"])
-            print(f"  {'🔴CANLI' if canli else '⏳' + (ko.astimezone(TR).strftime('%d.%m %H:%M') if ko else '?')} {m['ev'][:20]} - {m['dep'][:20]} | {m['lig'][:22]}"
-                  f" | {r['sec']} @{r['oran']} · ihtimal %{100 * r['ihtimal']:.0f} · para %{100 * r['pay']:.0f} (+{100 * fark:.0f}) · toplam {top:,.0f}€")
+            ne = f"🔴{dks}' {g1}-{g2}" if canli else "⏳" + (ko.astimezone(TR).strftime('%d.%m %H:%M') if ko else '?')
+            print(f"  {ne} {m['ev'][:20]} - {m['dep'][:20]} | {m['lig'][:22]}"
+                  f" | {r['sec']} @{r['oran']} · ihtimal %{100 * r['ihtimal']:.0f} · para %{100 * r['pay']:.0f} (+{100 * fark:.0f}) · {top:,.0f}€")
         adet += len(S)
     if c is not None:
         c.commit()
@@ -240,14 +329,14 @@ def sayfa():
         d = json.load(open(SON))
         out["yas"] = int(time.time() - d.get("t", 0))
         M = sorted(d.get("M") or [], key=lambda m: (not m.get("giris"), not m["sig"], -max((z["fark"] for z in m["R"]), default=0)))
-        out["C"] = [m for m in M if m["canli"] and (m["dk"] or 0) <= 150]
+        out["C"] = [m for m in M if m["canli"] == 1]
         out["O"] = [m for m in M if not m["canli"] and (m["top"] >= MIN_HACIM or m.get("giris"))]
     except Exception:
         pass
     if os.path.exists(DB):
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
         try:
-            R = c.execute("SELECT pazar, sec, oran, ihtimal, pay, hacim, canli, h, a, ev, dep, ko, lig FROM sinyal ORDER BY t DESC").fetchall()
+            R = c.execute("SELECT pazar, sec, oran, ihtimal, pay, hacim, canli, h, a, ev, dep, ko, lig, t, mdk, g1, g2 FROM sinyal ORDER BY t DESC").fetchall()
         finally:
             c.close()
         B = [r for r in R if r[7] is not None and kazandi(r[0], r[1], r[7], r[8]) is not None]
@@ -255,7 +344,8 @@ def sayfa():
             ko = _ko(r[11])
             out["B"].append({"sec": r[1], "oran": r[2], "ih": round(100 * r[3]), "pay": round(100 * r[4]), "top": round(r[5]), "canli": r[6],
                              "son": f"{r[7]}-{r[8]}", "mac": f"{r[9]} - {r[10]}", "lig": r[12], "saat": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
-                             "ok": kazandi(r[0], r[1], r[7], r[8])})
+                             "ok": kazandi(r[0], r[1], r[7], r[8]), "t": r[13], "pad": PAZAR_AD.get(r[0], r[0]),
+                             "an": datetime.fromtimestamp(r[13], TR).strftime("%d.%m %H:%M"), "mdk": r[14], "sk": f"{r[15]}-{r[16]}" if r[15] is not None else None})
         for ad, f in (("Hepsi", lambda r: True), ("Maç öncesi", lambda r: not r[6]), ("Canlı", lambda r: r[6]),
                       ("Fark 40+ puan", lambda r: r[4] - r[3] >= 0.40), ("Hacim 10.000€+", lambda r: r[5] >= 10000)):
             X = [r for r in B if f(r)]
@@ -268,7 +358,7 @@ def sayfa():
         out["bekleyen"] = len(R) - len(B)
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
         try:
-            G = c.execute("SELECT pazar, sec, oran, delta, dk, canli, h, a, ev, dep, ko, lig, t, hacim FROM giris ORDER BY t DESC").fetchall()
+            G = c.execute("SELECT pazar, sec, oran, delta, dk, canli, h, a, ev, dep, ko, lig, t, hacim, mdk, g1, g2 FROM giris ORDER BY t DESC").fetchall()
         except sqlite3.OperationalError:
             G = []
         finally:
@@ -277,7 +367,8 @@ def sayfa():
         for g in GB[:100]:
             out["B"].append({"sec": g[1], "oran": g[2], "ih": None, "pay": None, "top": round(g[13] or 0), "canli": g[5], "son": f"{g[6]}-{g[7]}",
                              "mac": f"{g[8]} - {g[9]}", "lig": g[11], "saat": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"),
-                             "ok": kazandi(g[0], g[1], g[6], g[7]), "delta": round(g[3]), "dk": g[4], "pad": PAZAR_AD.get(g[0], g[0]), "t": g[12]})
+                             "ok": kazandi(g[0], g[1], g[6], g[7]), "delta": round(g[3]), "dk": g[4], "pad": PAZAR_AD.get(g[0], g[0]), "t": g[12],
+                             "an": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"), "mdk": g[14], "sk": f"{g[15]}-{g[16]}" if g[15] is not None else None})
         out["B"].sort(key=lambda b: -(b.get("t") or 0))
         for ad, f in (("⚡ Para girişi (5.000€+/10 dk)", lambda g: True), ("⚡ canlıda", lambda g: g[5]), ("⚡ 20.000€+", lambda g: g[3] >= 20000)):
             X = [g for g in GB if f(g)]
