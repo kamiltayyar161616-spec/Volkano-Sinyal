@@ -15,7 +15,7 @@ import pin_ani as P
 
 XB = "https://1xbet.mobi/service-api/LiveFeed"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36", "Accept": "application/json, text/plain, */*"}
-ESIK = float(sys.argv[1]) / 100 if len(sys.argv) > 1 else 0.03
+ESIK = 0.03
 _STOP = {"fc", "sc", "cf", "cd", "ac", "fk", "nk", "afc", "club", "ud", "sd", "if", "bk", "sk", "the", "de", "al", "el", "united", "city",
          "sporting", "athletic", "atletico", "real", "deportivo", "cs", "as", "us", "sv", "tsv", "vfb", "vfl", "ks", "rc"}
 
@@ -124,6 +124,9 @@ def ad(k):
 
 
 def main():
+    global ESIK
+    if __name__ == "__main__" and len(sys.argv) > 1:
+        ESIK = float(sys.argv[1]) / 100
     alindi, PL = pin_canli()
     yas = int(time.time() - alindi) if alindi else None
     XL = xb_canli()
