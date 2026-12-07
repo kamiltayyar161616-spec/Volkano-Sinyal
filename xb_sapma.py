@@ -236,6 +236,21 @@ def sayfa():
             out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(1 / r[3] for r in X) / len(X)),
                                  "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
         out["bekleyen"] = len(R) - len(B)
+        # 07.12 kullanıcı: sinyaller oran değişince kaybolmasın — sonuç bekleyen bütün kayıtlı sinyaller (son 6 saat)
+        simdi = {m.get("mid"): m for m in out["M"]}
+        for r in R:
+            if r[5] is not None or r[11] < time.time() - 6 * 3600:
+                continue
+            mid = None
+            out.setdefault("A", []).append({"pazar": r[0], "sec": r[1], "xb": r[2], "adil": r[3], "sap": round(100 * r[4], 1), "mac": r[7],
+                                             "an": f"{r[8]}-{r[9]}", "dk": r[10], "saat": datetime.fromtimestamp(r[11], TR).strftime("%H:%M"), "lig": r[12], "n": r[13]})
+        if out.get("A"):
+            ad2m = {m["mac"]: m for m in out["M"]}
+            for a_ in out["A"]:
+                m = ad2m.get(a_["mac"])
+                if m:
+                    a_["simdi"] = {"dk": m["dk"], "skor": f"{m['skor'][0]}-{m['skor'][1]}",
+                                   "xb": m["xb"]["1X2".index(a_["sec"])] if a_["pazar"] == "MS" and a_["sec"] in "1X2" else None}
     return out
 
 

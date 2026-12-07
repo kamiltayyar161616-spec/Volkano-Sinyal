@@ -379,6 +379,31 @@ def sayfa():
             out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(1 / g[2] for g in X) / len(X)),
                                  "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
         out["bekleyen"] += len(G) - len(GB)
+        # 07.12 kullanıcı: sinyaller kaybolmasın — sonuç bekleyen bütün kayıtlı sinyal + alarmlar
+        now = time.time()
+        for r in R:
+            if r[7] is not None:
+                continue
+            ko = _ko(r[11])
+            if ko and ko.timestamp() < now - 4 * 3600:
+                continue
+            out.setdefault("A", []).append({"tur": "💶", "pazar": r[0], "pad": PAZAR_AD.get(r[0], r[0]), "sec": r[1], "oran": r[2],
+                                             "ne": f"para %{round(100 * r[4])} / ihtimal %{round(100 * r[3])}", "top": round(r[5]), "canli": r[6],
+                                             "mac": f"{r[9]} - {r[10]}", "lig": r[12], "ko": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
+                                             "an": datetime.fromtimestamp(r[13], TR).strftime("%d.%m %H:%M"), "mdk": r[14],
+                                             "sk": f"{r[15]}-{r[16]}" if r[15] is not None else None, "t": r[13]})
+        for g in G:
+            if g[6] is not None:
+                continue
+            ko = _ko(g[10])
+            if ko and ko.timestamp() < now - 4 * 3600:
+                continue
+            out.setdefault("A", []).append({"tur": "⚡", "pazar": g[0], "pad": PAZAR_AD.get(g[0], g[0]), "sec": g[1], "oran": g[2],
+                                             "ne": f"{g[4]} dk'da +{round(g[3]):,} €".replace(",", "."), "top": round(g[13] or 0), "canli": g[5],
+                                             "mac": f"{g[8]} - {g[9]}", "lig": g[11], "ko": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
+                                             "an": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"), "mdk": g[14],
+                                             "sk": f"{g[15]}-{g[16]}" if g[15] is not None else None, "t": g[12]})
+        out["A"] = sorted(out.get("A") or [], key=lambda a_: -a_["t"])
     return out
 
 

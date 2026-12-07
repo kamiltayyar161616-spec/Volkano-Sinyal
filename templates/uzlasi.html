@@ -115,6 +115,20 @@
 {% if d.hata %}<div class="uz-bos">Hata: {{ d.hata }}</div>{% endif %}
 
 {% if d.sekme == 'canli' %}
+  {% if d.A %}
+  <div class="uz-sec">📌 KAYITLI SİNYALLER · sonuç bekliyor ({{ d.A|length }}) — oran değişse de burada kalır</div>
+  {% for b in d.A %}
+  <div class="uz-b" style="border-left-color:var(--uz-or)">
+    <div>
+      <div class="m">{{ b.mac }}</div>
+      <div class="s">{{ b.lig }} · 🕒 sinyal {{ b.saat }} · {{ b.dk }}{{ "'" if b.dk and b.dk[:1].isdigit() else '' }} skor {{ b.an }} · {{ b.n }} büro</div>
+      <div class="s" style="color:var(--chalk-dim);margin-top:3px">🚨 {{ 'MS ' if b.pazar == 'MS' else '' }}{{ b.sec }} @ <b style="color:#fff">{{ b.xb }}</b> · uzlaşı {{ b.adil }} · kısma {{ b.sap }}%</div>
+    </div>
+    <div class="x">{% if b.simdi %}<div style="font-size:11px;color:var(--uz-gr)">şimdi {{ b.simdi.dk }}{{ "'" if b.simdi.dk and b.simdi.dk[:1].isdigit() else '' }}</div><div style="font-size:18px">{{ b.simdi.skor }}</div>{% if b.simdi.xb %}<div style="font-size:11px;color:var(--chalk-faint)">1xBet {{ b.simdi.xb }}</div>{% endif %}{% else %}<div style="font-size:11px;color:var(--chalk-faint)">sonuç<br>bekleniyor</div>{% endif %}</div>
+  </div>
+  {% endfor %}
+  <div class="uz-sec">⚡ ŞU AN</div>
+  {% endif %}
   {% if d.yas is none %}<div class="uz-bos">Tarayıcı henüz çalışmadı (xb-sapma servisi). İlk tur ~1–2 dk sürer.</div>
   {% elif not d.M %}<div class="uz-bos">Şu an 1xBet + 10 büronun birlikte fiyatladığı canlı maç yok.</div>{% endif %}
   {% for m in d.M %}

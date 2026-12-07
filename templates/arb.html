@@ -101,6 +101,22 @@
 </div>
 {%- endmacro %}
 
+{% macro kayit(L) -%}
+{% if L %}
+<div class="ar-h">📌 KAYITLI SİNYALLER · sonuç bekliyor ({{ L|length }}) — oran/para değişse de burada kalır</div>
+{% for b in L %}
+<div class="ar-b" style="border-left-color:{{ '#ff8c1a' if b.tur == '⚡' else 'var(--ar-gr)' }}">
+  <div>
+    <div class="m">{{ b.mac }}</div>
+    <div class="s">{{ b.lig }} · maç {{ b.ko }} · {{ b.pad }}</div>
+    <div class="s">🕒 sinyal {{ b.an }}{% if b.canli %} · {{ b.mdk ~ ("'" if b.mdk and b.mdk[:1].isdigit() else '') if b.mdk else 'canlı' }}{{ ' · skor ' ~ b.sk if b.sk else '' }}{% else %} · maç öncesi{% endif %}</div>
+    <div class="s" style="color:var(--chalk-dim);margin-top:3px">{{ b.tur }} {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(b.sec, b.sec) }} @ <b style="color:#fff">{{ b.oran }}</b> · {{ b.ne }}</div>
+  </div>
+  <div class="x" style="font-size:11px;color:var(--chalk-faint)">sonuç<br>bekleniyor</div>
+</div>
+{% endfor %}
+{% endif %}
+{%- endmacro %}
 <div class="ar-hero">
   <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
     <defs><linearGradient id="arg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ffd166"/><stop offset="1" stop-color="#2fd18b"/></linearGradient></defs>
@@ -128,10 +144,14 @@
 {% if d.sekme == 'canli' %}
   {% if d.yas is none %}<div class="ar-bos">Toplayıcı (arb-para servisi) henüz ilk turunu yazmadı.</div>
   {% elif not d.C %}<div class="ar-bos">Şu an Betfair'de para akışı görünen canlı maç yok.</div>{% endif %}
+  {{ kayit((d.A or [])|selectattr('canli')|list) }}
+  {% if d.A and d.C %}<div class="ar-h">⚡ ŞU AN</div>{% endif %}
   {% for m in d.C %}{{ kart(m) }}{% endfor %}
 {% elif d.sekme == 'oncesi' %}
   {% set S = d.O %}
   {% if not S %}<div class="ar-bos">Şu an para girişi sinyali olan maç öncesi pazar yok.</div>{% endif %}
+  {{ kayit((d.A or [])|rejectattr('canli')|list) }}
+  {% if d.A and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
 {% else %}
   {% if d.karne %}
