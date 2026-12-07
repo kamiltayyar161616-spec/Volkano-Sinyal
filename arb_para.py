@@ -1,0 +1,194 @@
+"""07.12 kullanıcı: Betfair Exchange PARA AKIŞI (moneyway) — Arbworld'ün herkese açık sayfaları (robots.txt: sayfalar serbest, /api/ yasak -> API'ye dokunulmaz).
+Sayfadaki <script id="table-snapshot"> JSON'u okunur: her Betfair pazarı için oranlar (coef_*_new) ve seçenek başına eşleşen para (volume_*).
+Fikir: bir seçeneğe giden PARA PAYI, oranın verdiği İHTİMALDEN çok fazlaysa "para girişi" sinyali (maç öncesi + canlı).
+Sonuç 7M programından (biten maç, isim + saat eşleşmesi). Sadece okur/kaydeder, bahis yok.
+  python3 arb_para.py tara     tek okuma, en büyük para/ihtimal farkları ekrana
+  python3 arb_para.py calis    sürekli (TUR_SN), data/arb_para.db
+  python3 arb_para.py rapor    sinyallerin karnesi (Betfair oranıyla, %5 komisyon)"""
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import traceback
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+KOK = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(KOK, "data", "arb_para.db")
+TR = timezone(timedelta(hours=3))
+SAYFALAR = {"1x2": "https://arbworld.net/moneyway/football/1x2",
+            "au25": "https://arbworld.net/moneyway/football/over-under-2-5"}
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
+TUR_SN = 180
+MIN_HACIM = 1000.0       # pazarda toplam en az 1000 € eşleşmiş para
+MIN_FARK = 0.25          # para payı - ihtimal >= 25 puan
+KOM = 0.05
+
+
+def db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    c = sqlite3.connect(DB, timeout=30)
+    c.execute("""CREATE TABLE IF NOT EXISTS snap (mid INTEGER, pazar TEXT, t INTEGER, ko TEXT, lig TEXT, ev TEXT, dep TEXT,
+                 oran TEXT, para TEXT, yas INTEGER, PRIMARY KEY (mid, t))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS sinyal (mid INTEGER, pazar TEXT, sec TEXT, t INTEGER, ko TEXT, lig TEXT, ev TEXT, dep TEXT,
+                 oran REAL, ihtimal REAL, pay REAL, hacim REAL, canli INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")
+    return c
+
+
+def oku(pazar):
+    req = urllib.request.Request(SAYFALAR[pazar], headers=UA)
+    with urllib.request.urlopen(req, timeout=30) as f:
+        s = f.read().decode("utf-8", "replace")
+    m = re.search(r'<script[^>]*id="table-snapshot"[^>]*>(.*?)</script>', s, re.S)
+    if not m:
+        return [], None
+    d = json.loads(m.group(1))
+    out = []
+    for r in d.get("data") or []:
+        secs = [k[len("volume_"):] for k in r if k.startswith("volume_")]
+        O = {k: r.get(f"coef_{k}_new") or r.get(f"coef_{k}") for k in secs}
+        V = {k: float(r.get(f"volume_{k}") or 0) for k in secs}
+        if not secs or not all(O.values()):
+            continue
+        out.append({"mid": r.get("market_id"), "pazar": pazar, "ko": r.get("date"), "lig": r.get("leage") or r.get("league") or "",
+                    "ev": r.get("home") or "", "dep": r.get("away") or "", "oran": {k: round(float(v), 3) for k, v in O.items()}, "para": V,
+                    "son": r.get("last_update")})
+    return out, d.get("data_age_seconds")
+
+
+def analiz(m):
+    """seçenek başına: ihtimal (marjsız), para payı, fark"""
+    O, V = m["oran"], m["para"]
+    top = sum(V.values())
+    t = sum(1 / v for v in O.values())
+    R = []
+    for k in O:
+        p = (1 / O[k]) / t
+        pay = V[k] / top if top else 0
+        R.append({"sec": k, "oran": O[k], "ihtimal": p, "pay": pay, "fark": pay - p})
+    return top, R
+
+
+def _ko(s):
+    try:
+        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def tara(c=None, yaz=True):
+    now = int(time.time())
+    adet = 0
+    for pz in SAYFALAR:
+        try:
+            L, yas = oku(pz)
+        except Exception as e:
+            print(pz, "okunamadı", type(e).__name__, str(e)[:100]); continue
+        S = []
+        for m in L:
+            top, R = analiz(m)
+            ko = _ko(m["ko"])
+            canli = 1 if ko and ko.timestamp() <= now else 0
+            if c is not None:
+                c.execute("INSERT OR IGNORE INTO snap VALUES (?,?,?,?,?,?,?,?,?,?)", (m["mid"], pz, now, m["ko"], m["lig"], m["ev"], m["dep"],
+                          json.dumps(m["oran"]), json.dumps(m["para"]), yas))
+            if top < MIN_HACIM:
+                continue
+            for r in R:
+                if r["fark"] >= MIN_FARK:
+                    S.append((r["fark"], m, r, top, canli))
+                    if c is not None:
+                        c.execute("INSERT OR IGNORE INTO sinyal VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                                  (m["mid"], pz, r["sec"], now, m["ko"], m["lig"], m["ev"], m["dep"], r["oran"], round(r["ihtimal"], 4),
+                                   round(r["pay"], 4), round(top, 2), canli))
+        S.sort(key=lambda z: -z[0])
+        print(f"== {pz}: {len(L)} pazar · veri yaşı {yas} sn · sinyal {len(S)}")
+        for fark, m, r, top, canli in S[:25]:
+            ko = _ko(m["ko"])
+            print(f"  {'🔴CANLI' if canli else '⏳' + (ko.astimezone(TR).strftime('%d.%m %H:%M') if ko else '?')} {m['ev'][:20]} - {m['dep'][:20]} | {m['lig'][:22]}"
+                  f" | {r['sec']} @{r['oran']} · ihtimal %{100 * r['ihtimal']:.0f} · para %{100 * r['pay']:.0f} (+{100 * fark:.0f}) · toplam {top:,.0f}€")
+        adet += len(S)
+    if c is not None:
+        c.commit()
+    return adet
+
+
+def sonuclandir(c):
+    """başlamasının üzerinden 2.5 saat geçmiş sinyaller: 7M programında biten maç (isim + ±3 saat)"""
+    import m7
+    import pin_xb as X
+    now = datetime.now(timezone.utc)
+    bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL").fetchall()
+    bek = [b for b in bek if _ko(b[1]) and now - _ko(b[1]) > timedelta(hours=2.5)]
+    if not bek:
+        return
+    P = {i: x for i, x in m7.program().items() if x["durum"] == 4}
+    c7 = m7._db()
+    try:
+        A = {}
+        for i, x in P.items():
+            try:
+                A[i] = (m7.ad(i, c7), x)
+            except Exception:
+                pass
+    finally:
+        c7.close()
+    for mid, ko, ev, dep in bek:
+        k = _ko(ko); en = None
+        for i, ((ta, tb, mn), x) in A.items():
+            if x.get("ko") and abs((x["ko"] - k).total_seconds()) > 3 * 3600:
+                continue
+            s1, s2 = X._benz(ev, ta), X._benz(dep, tb)
+            if s1 >= 0.5 and s2 >= 0.5 and s1 + s2 >= 1.3 and (en is None or s1 + s2 > en[0]):
+                en = (s1 + s2, x)
+        if en:
+            c.execute("UPDATE sinyal SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
+    c.commit()
+
+
+def kazandi(pz, sec, h, a):
+    s = str(sec).lower()
+    if pz == "1x2":
+        return {"1": h > a, "x": h == a, "2": h < a}.get(s)
+    if "over" in s or s in ("o", "u1", "1"):
+        return h + a > 2.5
+    if "under" in s or s in ("u", "u2", "2"):
+        return h + a < 2.5
+    return None
+
+
+def rapor():
+    c = db()
+    R = c.execute("SELECT pazar, sec, oran, ihtimal, pay, hacim, canli, h, a, ev, dep, ko FROM sinyal").fetchall()
+    B = [r for r in R if r[7] is not None and kazandi(r[0], r[1], r[7], r[8]) is not None]
+    print(f"sinyal {len(R)} · sonuçlanan {len(B)}")
+    for ad, f in (("HEPSİ", lambda r: True), ("maç öncesi", lambda r: not r[6]), ("canlı", lambda r: r[6]),
+                  ("fark 40+ puan", lambda r: r[4] - r[3] >= 0.40), ("hacim 10.000€+", lambda r: r[5] >= 10000),
+                  ("oran < 2.5", lambda r: r[2] < 2.5), ("oran 2.5+", lambda r: r[2] >= 2.5)):
+        X = [r for r in B if f(r)]
+        if not X:
+            continue
+        w = sum(1 for r in X if kazandi(r[0], r[1], r[7], r[8]))
+        net = sum((1 + (r[2] - 1) * (1 - KOM) - 1) if kazandi(r[0], r[1], r[7], r[8]) else -1 for r in X)
+        print(f"  {ad:<16} {len(X):>4} · tuttu %{round(100 * w / len(X))} (oranın ihtimali %{round(100 * sum(r[3] for r in X) / len(X))})"
+              f" · Betfair oranıyla ROI {100 * net / len(X):+.1f}")
+
+
+def calis():
+    c = db()
+    while True:
+        t0 = time.time()
+        try:
+            n = tara(c)
+            sonuclandir(c)
+            print(f"{datetime.now(TR):%H:%M:%S} tur bitti · sinyal {n}", flush=True)
+        except Exception:
+            traceback.print_exc()
+        time.sleep(max(30, TUR_SN - (time.time() - t0)))
+
+
+if __name__ == "__main__":
+    k = sys.argv[1] if len(sys.argv) > 1 else "tara"
+    {"tara": lambda: tara(None), "calis": calis, "rapor": rapor}[k]()
