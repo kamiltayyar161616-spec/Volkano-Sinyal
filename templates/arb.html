@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}SAHA — ARB Para Akışı{% endblock %}
+{% block page_tag %}ARB · PARA AKIŞI{% endblock %}
+{% block subtitle %}Betfair Exchange'te her seçeneğe yatırılan eşleşmiş para (Arbworld moneyway, ~1–2 dk gecikmeli, 3 dk'da bir okunur). Her seçenekte iki sayı: <b>ihtimal</b> = Betfair oranının marjsız ihtimali, <b>para</b> = toplam paranın o seçeneğe giden payı. Para payı ihtimalden en az 25 puan fazlaysa ve pazarda en az 1.000 € varsa <b>💶 para girişi</b> sinyali. Canlı / Maç öncesi / Bitenler sekmeleri; bitenlerde ✓/✗ ve karne (Betfair oranıyla, %5 komisyon). Sayfa 30 sn'de yenilenir. Bahis yok, sadece kayıt.{% endblock %}
+{% block extra_style %}
+<script>
+(function(){ if (window.__sessiz) return; window.__sessiz = 1;
+  setInterval(function(){
+    if (document.hidden) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      eski.innerHTML = yeni.innerHTML; window.scrollTo(0, y);
+    }).catch(function(){});
+  }, 30000);
+})();
+</script>
+<style>
+  :root{ --ar-or:#ff8c1a; --ar-gr:#2fd18b; --ar-bl:#4da3ff; --ar-rd:#ff5d5d; --ar-gd:#ffd166; }
+  .ar-hero{ display:flex; align-items:center; gap:14px; margin:8px 16px 14px; padding:14px 16px; border-radius:16px;
+            background:linear-gradient(135deg, rgba(47,209,139,.16), rgba(255,209,102,.10) 55%, rgba(255,140,26,.10)); border:1px solid rgba(47,209,139,.35); }
+  .ar-hero h2{ margin:0; font-size:21px; letter-spacing:2px; font-weight:800; } .ar-hero h2 span{ color:var(--ar-gr); }
+  .ar-hero p{ margin:3px 0 0; font-size:12px; color:var(--chalk-dim); }
+  .ar-tabs{ display:flex; gap:8px; margin:0 16px 12px; }
+  .ar-tabs a{ flex:1; text-align:center; padding:10px 4px; border-radius:12px; border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:800; font-size:13.5px; }
+  .ar-tabs a.on{ border-color:var(--ar-gr); color:#fff; background:linear-gradient(135deg, rgba(47,209,139,.22), rgba(47,209,139,.05)); }
+  .ar-tabs a span{ margin-left:5px; padding:0 7px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
+  .ar-card{ margin:0 16px 14px; border-radius:16px; overflow:hidden; background:linear-gradient(170deg, #17294a, #0f1a30); border:1px solid var(--navy-line); }
+  .ar-card.sig{ border:2px solid var(--ar-gr); box-shadow:0 0 18px rgba(47,209,139,.20); }
+  .ar-top{ display:flex; justify-content:space-between; gap:10px; padding:12px 14px 10px; }
+  .ar-top .l{ min-width:0; flex:1; }
+  .ar-mac{ font-weight:800; font-size:15.5px; line-height:1.25; }
+  .ar-lig{ font-size:11.5px; color:var(--ar-bl); margin-top:3px; font-weight:600; }
+  .ar-top .r{ text-align:right; flex:0 0 auto; }
+  .ar-dk{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:800; color:var(--ar-rd); padding:2px 8px; border-radius:8px; background:rgba(255,93,93,.12); }
+  .ar-dk i{ width:7px; height:7px; border-radius:50%; background:var(--ar-rd); box-shadow:0 0 6px var(--ar-rd); animation:arp 1.4s infinite; }
+  @keyframes arp{ 50%{ opacity:.35; } }
+  .ar-saat{ font-size:12px; font-weight:700; color:var(--chalk-dim); }
+  .ar-top-eur{ display:block; margin-top:6px; font-size:18px; font-weight:800; color:var(--ar-gd); }
+  .ar-top-eur small{ font-size:10.5px; color:var(--chalk-faint); font-weight:600; }
+  .ar-ban{ margin:0 14px 10px; padding:8px 12px; border-radius:10px; font-size:13px; font-weight:800; color:#04170e; background:linear-gradient(90deg, var(--ar-gr), #8ff0c4); }
+  .ar-sec{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:0 14px 12px; }
+  .ar-sec.iki{ grid-template-columns:repeat(2,1fr); }
+  .ar-sec .c{ border-radius:12px; padding:8px 8px 9px; background:rgba(255,255,255,.035); border:1px solid transparent; }
+  .ar-sec .c.hit{ border-color:var(--ar-gr); background:rgba(47,209,139,.10); }
+  .ar-sec .k{ display:flex; justify-content:space-between; font-size:11px; color:var(--chalk-faint); font-weight:700; letter-spacing:.5px; }
+  .ar-sec .o{ font-size:19px; font-weight:800; margin-top:2px; }
+  .ar-bar{ position:relative; height:7px; border-radius:4px; background:rgba(255,255,255,.08); margin-top:7px; overflow:hidden; }
+  .ar-bar .p{ position:absolute; left:0; top:0; bottom:0; border-radius:4px; background:linear-gradient(90deg, var(--ar-gd), var(--ar-or)); }
+  .ar-bar .i{ position:absolute; top:-2px; bottom:-2px; width:2px; background:#fff; opacity:.85; }
+  .ar-nm{ display:flex; justify-content:space-between; font-size:11px; margin-top:4px; color:var(--chalk-dim); }
+  .ar-nm b{ color:#fff; } .ar-nm .f{ font-weight:800; }
+  .f-gr{ color:var(--ar-gr); } .f-rd{ color:var(--ar-rd); } .f-nt{ color:var(--chalk-faint); }
+  .ar-eur{ font-size:10.5px; color:var(--chalk-faint); margin-top:2px; }
+  .ar-h{ margin:20px 16px 10px; font-weight:800; font-size:14px; color:var(--chalk-dim); letter-spacing:.5px; }
+  .ar-kar{ margin:0 16px 14px; border-radius:14px; border:1px solid var(--navy-line); overflow:hidden; }
+  .ar-kar table{ width:100%; border-collapse:collapse; font-size:13px; }
+  .ar-kar th{ text-align:left; font-size:10.5px; letter-spacing:.6px; text-transform:uppercase; color:var(--chalk-faint); padding:7px 10px; background:rgba(255,255,255,.03); }
+  .ar-kar td{ padding:8px 10px; border-top:1px solid rgba(255,255,255,.05); } .ar-kar .n{ text-align:right; white-space:nowrap; }
+  .ar-b{ display:grid; grid-template-columns:1fr auto; gap:4px 10px; margin:0 16px 10px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border-left:4px solid var(--navy-line); }
+  .ar-b.ok{ border-left-color:var(--ar-gr); } .ar-b.no{ border-left-color:var(--ar-rd); }
+  .ar-b .m{ font-weight:800; font-size:14px; } .ar-b .s{ font-size:11.5px; color:var(--chalk-faint); } .ar-b .x{ text-align:right; font-weight:800; }
+  .ar-bos{ margin:10px 16px; padding:22px; text-align:center; border:1px dashed var(--navy-line); border-radius:14px; color:var(--chalk-faint); font-size:13px; }
+</style>
+{% endblock %}
+{% block content %}
+{% macro kart(m) -%}
+<div class="ar-card{{ ' sig' if m.sig else '' }}">
+  <div class="ar-top">
+    <div class="l">
+      <div class="ar-mac">{{ m.ev }} - {{ m.dep }}</div>
+      <div class="ar-lig">{{ m.lig }}{{ ' · Alt/Üst 2.5' if m.pazar == 'au25' else '' }}</div>
+    </div>
+    <div class="r">
+      {% if m.canli %}<span class="ar-dk"><i></i>CANLI {{ m.dk }}'</span>{% else %}<span class="ar-saat">⏳ {{ m.saat }}</span>{% endif %}
+      <span class="ar-top-eur">{{ '{:,}'.format(m.top).replace(',', '.') }} € <small>eşleşen</small></span>
+    </div>
+  </div>
+  {% for z in m.R if m.sig and z.fark >= 25 %}
+  <div class="ar-ban">💶 Para girişi → {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(z.sec, z.sec) }} @ {{ z.oran }} · para %{{ z.pay }} / ihtimal %{{ z.ih }} (+{{ z.fark }})</div>
+  {% endfor %}
+  <div class="ar-sec{{ ' iki' if m.R|length == 2 else '' }}">
+    {% for z in m.R %}
+    <div class="c{{ ' hit' if m.sig and z.fark >= 25 else '' }}">
+      <div class="k"><span>{{ {'1':'1 · EV','x':'X','2':'2 · DEP'}.get(z.sec, z.sec|upper) }}</span><span class="f {{ 'f-gr' if z.fark >= 10 else ('f-rd' if z.fark <= -10 else 'f-nt') }}">{{ '%+d'|format(z.fark) }}</span></div>
+      <div class="o">{{ z.oran }}</div>
+      <div class="ar-bar"><div class="p" style="width:{{ z.pay }}%"></div><div class="i" style="left:{{ z.ih }}%"></div></div>
+      <div class="ar-nm"><span>para <b>%{{ z.pay }}</b></span><span>ihtimal %{{ z.ih }}</span></div>
+      <div class="ar-eur">{{ '{:,}'.format(z.para).replace(',', '.') }} €</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{%- endmacro %}
+
+<div class="ar-hero">
+  <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+    <defs><linearGradient id="arg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ffd166"/><stop offset="1" stop-color="#2fd18b"/></linearGradient></defs>
+    <rect x="6" y="38" width="9" height="18" rx="2" fill="url(#arg)" opacity=".55"/>
+    <rect x="19" y="30" width="9" height="26" rx="2" fill="url(#arg)" opacity=".7"/>
+    <rect x="32" y="20" width="9" height="36" rx="2" fill="url(#arg)" opacity=".85"/>
+    <rect x="45" y="10" width="9" height="46" rx="2" fill="url(#arg)"/>
+    <path d="M8 32 L22 24 L35 16 L52 5" stroke="#ff8c1a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M46 4 L53 4.5 L52 11" stroke="#ff8c1a" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="32" y="62" text-anchor="middle" font-size="9" font-weight="800" fill="#ffd166">€</text>
+  </svg>
+  <div>
+    <h2>ARB <span>· PARA AKIŞI</span></h2>
+    <p>Betfair Exchange'te para nereye akıyor · son okuma {{ d.yas if d.yas is not none else '–' }} sn önce</p>
+  </div>
+</div>
+
+<div class="ar-tabs">
+  <a href="/arb" class="{{ 'on' if d.sekme == 'canli' else '' }}">🔴 Canlı<span>{{ d.C|length }}</span></a>
+  <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|selectattr('sig')|list|length }}</span></a>
+  <a href="/arb?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
+</div>
+{% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
+
+{% if d.sekme == 'canli' %}
+  {% if d.yas is none %}<div class="ar-bos">Toplayıcı (arb-para servisi) henüz ilk turunu yazmadı.</div>
+  {% elif not d.C %}<div class="ar-bos">Şu an Betfair'de para akışı görünen canlı maç yok.</div>{% endif %}
+  {% for m in d.C %}{{ kart(m) }}{% endfor %}
+{% elif d.sekme == 'oncesi' %}
+  {% set S = d.O|selectattr('sig')|list %}
+  {% if not S %}<div class="ar-bos">Şu an para girişi sinyali olan maç öncesi pazar yok.</div>{% endif %}
+  {% for m in S %}{{ kart(m) }}{% endfor %}
+{% else %}
+  {% if d.karne %}
+  <div class="ar-h">📊 KARNE · Betfair oranıyla, %5 komisyon{% if d.bekleyen %} · {{ d.bekleyen }} sinyal sonuç bekliyor{% endif %}</div>
+  <div class="ar-kar"><table>
+    <tr><th>Grup</th><th class="n">Tuttu</th><th class="n">İhtimal</th><th class="n">Net</th><th class="n">ROI</th></tr>
+    {% for k in d.karne %}
+    <tr><td><b>{{ k.ad }}</b><br><small style="color:var(--chalk-faint)">{{ k.n }} sinyal</small></td>
+        <td class="n">{{ k.w }}/{{ k.n }}<br><b class="{{ 'f-gr' if k.yuz > k.bek else 'f-rd' }}">%{{ k.yuz }}</b></td>
+        <td class="n">%{{ k.bek }}</td>
+        <td class="n {{ 'f-gr' if k.net > 0 else 'f-rd' }}">{{ '%+.2f'|format(k.net) }}</td>
+        <td class="n"><b class="{{ 'f-gr' if k.roi > 0 else 'f-rd' }}">{{ '%+.1f'|format(k.roi) }}%</b></td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+  {% if not d.B %}<div class="ar-bos">Henüz sonuçlanmış sinyal yok (maçlar bittikçe dolar).</div>{% endif %}
+  {% for b in d.B %}
+  <div class="ar-b {{ 'ok' if b.ok else 'no' }}">
+    <div>
+      <div class="m">{{ b.mac }}</div>
+      <div class="s">{{ b.lig }} · {{ b.saat }} · {{ 'canlıda' if b.canli else 'maç öncesi' }} · {{ '{:,}'.format(b.top).replace(',', '.') }} €</div>
+      <div class="s" style="color:var(--chalk-dim);margin-top:3px">💶 {{ b.sec|upper }} @ <b style="color:#fff">{{ b.oran }}</b> · para %{{ b.pay }} / ihtimal %{{ b.ih }}</div>
+    </div>
+    <div class="x"><div style="font-size:18px">{{ b.son }}</div><div class="{{ 'f-gr' if b.ok else 'f-rd' }}" style="font-size:18px">{{ '✓' if b.ok else '✗' }}</div></div>
+  </div>
+  {% endfor %}
+{% endif %}
+{% endblock %}

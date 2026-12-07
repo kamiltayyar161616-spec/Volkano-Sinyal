@@ -621,6 +621,19 @@ def acilis_page():
     return render_template("acilis.html", d=d, active_page="acilis")
 
 
+@app.route("/arb")
+def arb_page():
+    """07.12 kullanıcı: Betfair para akışı (Arbworld moneyway) — canlı / maç öncesi / bitenler (arb_para.py)"""
+    try:
+        import arb_para
+        d = arb_para.sayfa()
+    except Exception as ex:
+        d = {"C": [], "O": [], "B": [], "karne": [], "yas": None, "hata": str(ex)[:200]}
+    s = request.args.get("sekme")
+    d["sekme"] = s if s in ("oncesi", "bitenler") else "canli"
+    return render_template("arb.html", d=d, active_page="arb")
+
+
 @app.route("/uzlasi")
 def uzlasi_page():
     """07.12 kullanıcı: 1xBet canlıda 10+ büronun (7M + Volkano) uzlaşısından ayrışınca sinyal (xb_sapma.py)"""

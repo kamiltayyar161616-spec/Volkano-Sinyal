@@ -25,6 +25,7 @@ TUR_SN = 180
 MIN_HACIM = 1000.0       # pazarda toplam en az 1000 € eşleşmiş para
 MIN_FARK = 0.25          # para payı - ihtimal >= 25 puan
 KOM = 0.05
+SON = os.path.join(KOK, "data", "arb_son.json")        # SAHA 'ARB' sekmesi: son okumanın bütün pazarları
 
 
 def db():
@@ -81,6 +82,7 @@ def _ko(s):
 def tara(c=None, yaz=True):
     now = int(time.time())
     adet = 0
+    TUM = []
     for pz in SAYFALAR:
         try:
             L, yas = oku(pz)
@@ -91,6 +93,12 @@ def tara(c=None, yaz=True):
             top, R = analiz(m)
             ko = _ko(m["ko"])
             canli = 1 if ko and ko.timestamp() <= now else 0
+            TUM.append({"mid": m["mid"], "pazar": pz, "ko": m["ko"], "saat": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
+                        "dk": int((now - ko.timestamp()) // 60) if canli and ko else None, "lig": m["lig"], "ev": m["ev"], "dep": m["dep"],
+                        "top": round(top), "canli": canli, "yas": yas,
+                        "R": [{"sec": z["sec"], "oran": z["oran"], "ih": round(100 * z["ihtimal"]), "pay": round(100 * z["pay"]),
+                               "fark": round(100 * z["fark"]), "para": round(m["para"][z["sec"]])} for z in R],
+                        "sig": top >= MIN_HACIM and any(z["fark"] >= MIN_FARK for z in R)})
             if c is not None:
                 c.execute("INSERT OR IGNORE INTO snap VALUES (?,?,?,?,?,?,?,?,?,?)", (m["mid"], pz, now, m["ko"], m["lig"], m["ev"], m["dep"],
                           json.dumps(m["oran"]), json.dumps(m["para"]), yas))
@@ -112,6 +120,11 @@ def tara(c=None, yaz=True):
         adet += len(S)
     if c is not None:
         c.commit()
+        try:
+            json.dump({"t": now, "M": TUM}, open(SON + ".tmp", "w"), ensure_ascii=False)
+            os.replace(SON + ".tmp", SON)
+        except Exception:
+            pass
     return adet
 
 
@@ -174,6 +187,42 @@ def rapor():
         net = sum((1 + (r[2] - 1) * (1 - KOM) - 1) if kazandi(r[0], r[1], r[7], r[8]) else -1 for r in X)
         print(f"  {ad:<16} {len(X):>4} · tuttu %{round(100 * w / len(X))} (oranın ihtimali %{round(100 * sum(r[3] for r in X) / len(X))})"
               f" · Betfair oranıyla ROI {100 * net / len(X):+.1f}")
+
+
+def sayfa():
+    """SAHA 'ARB' sekmesi: canlı / maç öncesi kartlar (en büyük para-ihtimal farkı önce) + bitenler + karne"""
+    out = {"C": [], "O": [], "B": [], "karne": [], "yas": None}
+    try:
+        d = json.load(open(SON))
+        out["yas"] = int(time.time() - d.get("t", 0))
+        M = sorted(d.get("M") or [], key=lambda m: (not m["sig"], -max((z["fark"] for z in m["R"]), default=0)))
+        out["C"] = [m for m in M if m["canli"] and (m["dk"] or 0) <= 150]
+        out["O"] = [m for m in M if not m["canli"] and m["top"] >= MIN_HACIM]
+    except Exception:
+        pass
+    if os.path.exists(DB):
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+        try:
+            R = c.execute("SELECT pazar, sec, oran, ihtimal, pay, hacim, canli, h, a, ev, dep, ko, lig FROM sinyal ORDER BY t DESC").fetchall()
+        finally:
+            c.close()
+        B = [r for r in R if r[7] is not None and kazandi(r[0], r[1], r[7], r[8]) is not None]
+        for r in B[:150]:
+            ko = _ko(r[11])
+            out["B"].append({"sec": r[1], "oran": r[2], "ih": round(100 * r[3]), "pay": round(100 * r[4]), "top": round(r[5]), "canli": r[6],
+                             "son": f"{r[7]}-{r[8]}", "mac": f"{r[9]} - {r[10]}", "lig": r[12], "saat": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
+                             "ok": kazandi(r[0], r[1], r[7], r[8])})
+        for ad, f in (("Hepsi", lambda r: True), ("Maç öncesi", lambda r: not r[6]), ("Canlı", lambda r: r[6]),
+                      ("Fark 40+ puan", lambda r: r[4] - r[3] >= 0.40), ("Hacim 10.000€+", lambda r: r[5] >= 10000)):
+            X = [r for r in B if f(r)]
+            if not X:
+                continue
+            w = sum(1 for r in X if kazandi(r[0], r[1], r[7], r[8]))
+            net = sum(((r[2] - 1) * (1 - KOM)) if kazandi(r[0], r[1], r[7], r[8]) else -1 for r in X)
+            out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(r[3] for r in X) / len(X)),
+                                 "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
+        out["bekleyen"] = len(R) - len(B)
+    return out
 
 
 def calis():
