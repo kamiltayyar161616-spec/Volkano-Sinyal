@@ -50,6 +50,7 @@ def db():
                 c.execute(f"ALTER TABLE {tb} ADD COLUMN {col}")
             except sqlite3.OperationalError:
                 pass
+    c.execute("CREATE TABLE IF NOT EXISTS sonuc (mid INTEGER PRIMARY KEY, h INTEGER, a INTEGER)")   # 07.12: kapanış karnesi için her pazarın sonucu
     c.execute("CREATE INDEX IF NOT EXISTS snap_mt ON snap(mid, t)")
     c.execute("DELETE FROM snap WHERE t < ?", (int(time.time()) - 3 * 86400,))
     return c
@@ -262,8 +263,9 @@ def sonuclandir(c):
     import m7
     import pin_xb as X
     now = datetime.now(timezone.utc)
-    bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL UNION SELECT DISTINCT mid, ko, ev, dep FROM giris WHERE h IS NULL").fetchall()
-    bek = [b for b in bek if _ko(b[1]) and now - _ko(b[1]) > timedelta(hours=2.5)]
+    bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL UNION SELECT DISTINCT mid, ko, ev, dep FROM giris WHERE h IS NULL "
+                    "UNION SELECT DISTINCT s.mid, s.ko, s.ev, s.dep FROM snap s LEFT JOIN sonuc o ON o.mid = s.mid WHERE o.mid IS NULL").fetchall()
+    bek = [b for b in bek if _ko(b[1]) and timedelta(hours=2.5) < now - _ko(b[1]) < timedelta(hours=30)]
     if not bek:
         return
     P = {i: x for i, x in m7.program().items() if x["durum"] == 4}
@@ -288,6 +290,7 @@ def sonuclandir(c):
         if en:
             c.execute("UPDATE sinyal SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
             c.execute("UPDATE giris SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
+            c.execute("INSERT OR REPLACE INTO sonuc VALUES (?,?,?)", (mid, en[1]["ev"], en[1]["dep"]))
     c.commit()
 
 
@@ -329,7 +332,8 @@ def sayfa():
         d = json.load(open(SON))
         out["yas"] = int(time.time() - d.get("t", 0))
         M = sorted(d.get("M") or [], key=lambda m: (not m.get("giris"), not m["sig"], -max((z["fark"] for z in m["R"]), default=0)))
-        out["C"] = [m for m in M if m["canli"] == 1]
+        now_ = time.time()
+        out["C"] = [m for m in M if not m["canli"] and _ko(m["ko"]) and _ko(m["ko"]).timestamp() - now_ <= 3600]   # ⏱ başlamasına ≤ 60 dk
         out["O"] = [m for m in M if not m["canli"] and (m["top"] >= MIN_HACIM or m.get("giris"))]
     except Exception:
         pass
@@ -379,6 +383,33 @@ def sayfa():
             out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(1 / g[2] for g in X) / len(X)),
                                  "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
         out["bekleyen"] += len(G) - len(GB)
+        # 💰 KAPANIŞ: maç listeden düşmeden önceki son okuma (başlama anı) — para yığılan taraf ne yaptı
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+        try:
+            K = c.execute("""SELECT s.pazar, s.oran, s.para, o.h, o.a FROM sonuc o JOIN snap s ON s.mid = o.mid
+                             WHERE s.t = (SELECT MAX(t) FROM snap x WHERE x.mid = o.mid AND x.t <= CAST(strftime('%s', s.ko) AS INTEGER) + 120)""").fetchall()
+        except sqlite3.OperationalError:
+            K = []
+        finally:
+            c.close()
+        KS = []
+        for pz, oj, pj, h, a in K:
+            O, V = json.loads(oj), json.loads(pj)
+            top, RR = analiz({"oran": O, "para": V})
+            if top < MIN_HACIM:
+                continue
+            for z in RR:
+                if z["fark"] >= MIN_FARK and kazandi(pz, z["sec"], h, a) is not None:
+                    KS.append((z["oran"], z["ihtimal"], kazandi(pz, z["sec"], h, a), top, z["fark"]))
+        for ad, f in (("💰 Kapanış yığılması (+25)", lambda k: True), ("💰 Kapanış +40 puan", lambda k: k[4] >= 0.40),
+                      ("💰 Kapanış 10.000€+", lambda k: k[3] >= 10000)):
+            X_ = [k for k in KS if f(k)]
+            if not X_:
+                continue
+            w = sum(1 for k in X_ if k[2])
+            net = sum(((k[0] - 1) * (1 - KOM)) if k[2] else -1 for k in X_)
+            out["karne"].append({"ad": ad, "n": len(X_), "w": w, "yuz": round(100 * w / len(X_)), "bek": round(100 * sum(k[1] for k in X_) / len(X_)),
+                                 "net": round(net, 2), "roi": round(100 * net / len(X_), 1)})
         # 07.12 kullanıcı: sinyaller kaybolmasın — sonuç bekleyen bütün kayıtlı sinyal + alarmlar
         now = time.time()
         for r in R:
@@ -404,6 +435,12 @@ def sayfa():
                                              "an": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"), "mdk": g[14],
                                              "sk": f"{g[15]}-{g[16]}" if g[15] is not None else None, "t": g[12]})
         out["A"] = sorted(out.get("A") or [], key=lambda a_: -a_["t"])
+        for a_ in out["A"]:
+            try:
+                kt = datetime.strptime(a_["ko"], "%d.%m %H:%M").replace(year=datetime.now(TR).year, tzinfo=TR).timestamp()
+            except Exception:
+                kt = 0
+            a_["yakin"] = kt - now <= 3600
     return out
 
 

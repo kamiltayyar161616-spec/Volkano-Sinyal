@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — ARB Para Akışı{% endblock %}
 {% block page_tag %}ARB · PARA AKIŞI{% endblock %}
-{% block subtitle %}Betfair Exchange'te her seçeneğe yatırılan eşleşmiş para (Arbworld moneyway, ~1–2 dk gecikmeli, 3 dk'da bir okunur). Her seçenekte iki sayı: <b>ihtimal</b> = Betfair oranının marjsız ihtimali, <b>para</b> = toplam paranın o seçeneğe giden payı. Para payı ihtimalden en az 25 puan fazlaysa ve pazarda en az 1.000 € varsa <b>💶 para yığılması</b> sinyali. Son 10 dakikada bir seçeneğe en az 5.000 € YENİ para girerse <b>⚡ para girişi</b> alarmı (kartın üstünde turuncu). Pazarlar: 1X2, Alt/Üst 1.5 · 2.5 · 3.5. Canlı / Maç öncesi / Bitenler sekmeleri; bitenlerde ✓/✗ ve karne (Betfair oranıyla, %5 komisyon). Sayfa 30 sn'de yenilenir. Bahis yok, sadece kayıt.{% endblock %}
+{% block subtitle %}Betfair Exchange'te her seçeneğe yatırılan eşleşmiş para (Arbworld moneyway, ~1–2 dk gecikmeli, 3 dk'da bir okunur). Her seçenekte iki sayı: <b>ihtimal</b> = Betfair oranının marjsız ihtimali, <b>para</b> = toplam paranın o seçeneğe giden payı. Para payı ihtimalden en az 25 puan fazlaysa ve pazarda en az 1.000 € varsa <b>💶 para yığılması</b> sinyali. Son 10 dakikada bir seçeneğe en az 5.000 € YENİ para girerse <b>⚡ para girişi</b> alarmı (kartın üstünde turuncu). Pazarlar: 1X2, Alt/Üst 1.5 · 2.5 · 3.5. Arbworld maç başlayınca pazarı listeden kaldırır, bu yüzden canlı para akışı yok: <b>⏱ Son 1 saat</b> sekmesi başlamasına 60 dk'dan az kalan maçları ve son dakika para girişlerini gösterir. Maç listeden düşmeden önceki son okuma <b>💰 kapanış</b> sayılır, karnede ayrıca değerlendirilir. Son 1 saat / Maç öncesi / Bitenler sekmeleri; bitenlerde ✓/✗ ve karne (Betfair oranıyla, %5 komisyon). Sayfa 30 sn'de yenilenir. Bahis yok, sadece kayıt.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -135,7 +135,7 @@
 </div>
 
 <div class="ar-tabs">
-  <a href="/arb" class="{{ 'on' if d.sekme == 'canli' else '' }}">🔴 Canlı<span>{{ d.C|length }}</span></a>
+  <a href="/arb" class="{{ 'on' if d.sekme == 'canli' else '' }}">⏱ Son 1 saat<span>{{ d.C|length }}</span></a>
   <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|length }}</span></a>
   <a href="/arb?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
 </div>
@@ -143,14 +143,14 @@
 
 {% if d.sekme == 'canli' %}
   {% if d.yas is none %}<div class="ar-bos">Toplayıcı (arb-para servisi) henüz ilk turunu yazmadı.</div>
-  {% elif not d.C %}<div class="ar-bos">Şu an Betfair'de para akışı görünen canlı maç yok.</div>{% endif %}
-  {{ kayit((d.A or [])|selectattr('canli')|list) }}
+  {% elif not d.C %}<div class="ar-bos">Önümüzdeki 60 dakikada başlayacak, Betfair'de parası olan maç yok.</div>{% endif %}
+  {{ kayit((d.A or [])|selectattr('yakin')|list) }}
   {% if d.A and d.C %}<div class="ar-h">⚡ ŞU AN</div>{% endif %}
   {% for m in d.C %}{{ kart(m) }}{% endfor %}
 {% elif d.sekme == 'oncesi' %}
   {% set S = d.O %}
   {% if not S %}<div class="ar-bos">Şu an para girişi sinyali olan maç öncesi pazar yok.</div>{% endif %}
-  {{ kayit((d.A or [])|rejectattr('canli')|list) }}
+  {{ kayit((d.A or [])|rejectattr('yakin')|list) }}
   {% if d.A and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
 {% else %}
