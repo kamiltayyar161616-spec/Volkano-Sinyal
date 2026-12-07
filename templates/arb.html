@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — ARB Para Akışı{% endblock %}
 {% block page_tag %}ARB · PARA AKIŞI{% endblock %}
-{% block subtitle %}Betfair Exchange'te her seçeneğe yatırılan eşleşmiş para (Arbworld moneyway, ~1–2 dk gecikmeli, 3 dk'da bir okunur). Her seçenekte iki sayı: <b>ihtimal</b> = Betfair oranının marjsız ihtimali, <b>para</b> = toplam paranın o seçeneğe giden payı. Para payı ihtimalden en az 25 puan fazlaysa ve pazarda en az 1.000 € varsa <b>💶 para girişi</b> sinyali. Canlı / Maç öncesi / Bitenler sekmeleri; bitenlerde ✓/✗ ve karne (Betfair oranıyla, %5 komisyon). Sayfa 30 sn'de yenilenir. Bahis yok, sadece kayıt.{% endblock %}
+{% block subtitle %}Betfair Exchange'te her seçeneğe yatırılan eşleşmiş para (Arbworld moneyway, ~1–2 dk gecikmeli, 3 dk'da bir okunur). Her seçenekte iki sayı: <b>ihtimal</b> = Betfair oranının marjsız ihtimali, <b>para</b> = toplam paranın o seçeneğe giden payı. Para payı ihtimalden en az 25 puan fazlaysa ve pazarda en az 1.000 € varsa <b>💶 para yığılması</b> sinyali. Son 10 dakikada bir seçeneğe en az 5.000 € YENİ para girerse <b>⚡ para girişi</b> alarmı (kartın üstünde turuncu). Pazarlar: 1X2, Alt/Üst 1.5 · 2.5 · 3.5. Canlı / Maç öncesi / Bitenler sekmeleri; bitenlerde ✓/✗ ve karne (Betfair oranıyla, %5 komisyon). Sayfa 30 sn'de yenilenir. Bahis yok, sadece kayıt.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -71,15 +71,18 @@
   <div class="ar-top">
     <div class="l">
       <div class="ar-mac">{{ m.ev }} - {{ m.dep }}</div>
-      <div class="ar-lig">{{ m.lig }}{{ ' · Alt/Üst 2.5' if m.pazar == 'au25' else '' }}</div>
+      <div class="ar-lig">{{ m.lig }} · <b style="color:var(--ar-gd)">{{ m.pad or '1X2' }}</b></div>
     </div>
     <div class="r">
       {% if m.canli %}<span class="ar-dk"><i></i>CANLI {{ m.dk }}'</span>{% else %}<span class="ar-saat">⏳ {{ m.saat }}</span>{% endif %}
       <span class="ar-top-eur">{{ '{:,}'.format(m.top).replace(',', '.') }} € <small>eşleşen</small></span>
     </div>
   </div>
+  {% for g in m.giris or [] %}
+  <div class="ar-ban" style="background:linear-gradient(90deg,#ff8c1a,#ffc46b);color:#1a0d00">⚡ {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(g.sec, g.sec) }}{{ ' ' ~ m.pad[-3:] if m.pazar != '1x2' else '' }} · son {{ g.dk }} dk'da +{{ '{:,}'.format(g.delta).replace(',', '.') }} € yeni para @ {{ g.oran }}</div>
+  {% endfor %}
   {% for z in m.R if m.sig and z.fark >= 25 %}
-  <div class="ar-ban">💶 Para girişi → {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(z.sec, z.sec) }} @ {{ z.oran }} · para %{{ z.pay }} / ihtimal %{{ z.ih }} (+{{ z.fark }})</div>
+  <div class="ar-ban">💶 Para yığılması → {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(z.sec, z.sec) }} @ {{ z.oran }} · para %{{ z.pay }} / ihtimal %{{ z.ih }} (+{{ z.fark }})</div>
   {% endfor %}
   <div class="ar-sec{{ ' iki' if m.R|length == 2 else '' }}">
     {% for z in m.R %}
@@ -114,7 +117,7 @@
 
 <div class="ar-tabs">
   <a href="/arb" class="{{ 'on' if d.sekme == 'canli' else '' }}">🔴 Canlı<span>{{ d.C|length }}</span></a>
-  <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|selectattr('sig')|list|length }}</span></a>
+  <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|length }}</span></a>
   <a href="/arb?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
 </div>
 {% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
@@ -124,7 +127,7 @@
   {% elif not d.C %}<div class="ar-bos">Şu an Betfair'de para akışı görünen canlı maç yok.</div>{% endif %}
   {% for m in d.C %}{{ kart(m) }}{% endfor %}
 {% elif d.sekme == 'oncesi' %}
-  {% set S = d.O|selectattr('sig')|list %}
+  {% set S = d.O %}
   {% if not S %}<div class="ar-bos">Şu an para girişi sinyali olan maç öncesi pazar yok.</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
 {% else %}
@@ -147,7 +150,8 @@
     <div>
       <div class="m">{{ b.mac }}</div>
       <div class="s">{{ b.lig }} · {{ b.saat }} · {{ 'canlıda' if b.canli else 'maç öncesi' }} · {{ '{:,}'.format(b.top).replace(',', '.') }} €</div>
-      <div class="s" style="color:var(--chalk-dim);margin-top:3px">💶 {{ b.sec|upper }} @ <b style="color:#fff">{{ b.oran }}</b> · para %{{ b.pay }} / ihtimal %{{ b.ih }}</div>
+      {% if b.delta %}<div class="s" style="color:var(--chalk-dim);margin-top:3px">⚡ {{ b.pad }} {{ b.sec|upper }} @ <b style="color:#fff">{{ b.oran }}</b> · {{ b.dk }} dk'da +{{ '{:,}'.format(b.delta).replace(',', '.') }} €</div>
+      {% else %}<div class="s" style="color:var(--chalk-dim);margin-top:3px">💶 {{ b.sec|upper }} @ <b style="color:#fff">{{ b.oran }}</b> · para %{{ b.pay }} / ihtimal %{{ b.ih }}</div>{% endif %}
     </div>
     <div class="x"><div style="font-size:18px">{{ b.son }}</div><div class="{{ 'f-gr' if b.ok else 'f-rd' }}" style="font-size:18px">{{ '✓' if b.ok else '✗' }}</div></div>
   </div>

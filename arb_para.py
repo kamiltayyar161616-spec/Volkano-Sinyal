@@ -19,7 +19,14 @@ KOK = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(KOK, "data", "arb_para.db")
 TR = timezone(timedelta(hours=3))
 SAYFALAR = {"1x2": "https://arbworld.net/moneyway/football/1x2",
-            "au25": "https://arbworld.net/moneyway/football/over-under-2-5"}
+            "au15": "https://arbworld.net/moneyway/football/over-under-1-5",
+            "au25": "https://arbworld.net/moneyway/football/over-under-2-5",
+            "au35": "https://arbworld.net/moneyway/football/over-under-3-5"}
+CIZGI = {"au15": 1.5, "au25": 2.5, "au35": 3.5}
+PAZAR_AD = {"1x2": "1X2", "au15": "Alt/Üst 1.5", "au25": "Alt/Üst 2.5", "au35": "Alt/Üst 3.5"}
+GIRIS_MIN = 5000.0       # 07.12 kullanıcı: son GIRIS_PEN içinde bir seçeneğe en az 5.000 € YENİ para -> ⚡ para girişi alarmı
+GIRIS_PEN = 600          # sn (10 dk)
+_OU = {}                 # Alt/Üst sayfalarında coef_1/coef_2 hangisi Üst (1.5 sayfasından otomatik: Üst 1.5 oranı genelde düşük)
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
 TUR_SN = 180
 MIN_HACIM = 1000.0       # pazarda toplam en az 1000 € eşleşmiş para
@@ -35,6 +42,10 @@ def db():
                  oran TEXT, para TEXT, yas INTEGER, PRIMARY KEY (mid, t))""")
     c.execute("""CREATE TABLE IF NOT EXISTS sinyal (mid INTEGER, pazar TEXT, sec TEXT, t INTEGER, ko TEXT, lig TEXT, ev TEXT, dep TEXT,
                  oran REAL, ihtimal REAL, pay REAL, hacim REAL, canli INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS giris (mid INTEGER, pazar TEXT, sec TEXT, blok INTEGER, t INTEGER, ko TEXT, lig TEXT, ev TEXT, dep TEXT,
+                 oran REAL, delta REAL, dk INTEGER, canli INTEGER, hacim REAL, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec, blok))""")
+    c.execute("CREATE INDEX IF NOT EXISTS snap_mt ON snap(mid, t)")
+    c.execute("DELETE FROM snap WHERE t < ?", (int(time.time()) - 3 * 86400,))
     return c
 
 
@@ -47,12 +58,24 @@ def oku(pazar):
         return [], None
     d = json.loads(m.group(1))
     out = []
-    for r in d.get("data") or []:
+    D = d.get("data") or []
+    if pazar.startswith("au") and "ust" not in _OU and pazar == "au15" and D:
+        az = sum(1 for r in D if (r.get("coef_1_new") or 0) and (r.get("coef_2_new") or 0) and r["coef_1_new"] < r["coef_2_new"])
+        _OU["ust"] = "1" if az > len(D) / 2 else "2"
+    for r in D:
         secs = [k[len("volume_"):] for k in r if k.startswith("volume_")]
         O = {k: r.get(f"coef_{k}_new") or r.get(f"coef_{k}") for k in secs}
+        if pazar.startswith("au"):                       # Alt/Üst: 'x' yok; 1/2 -> Üst/Alt
+            secs = [k for k in secs if k != "x" and O.get(k)]
         V = {k: float(r.get(f"volume_{k}") or 0) for k in secs}
+        O = {k: O[k] for k in secs}
         if not secs or not all(O.values()):
             continue
+        if pazar.startswith("au"):
+            u = _OU.get("ust", "2")
+            ad = {u: "Üst", ("1" if u == "2" else "2"): "Alt"}
+            O = {ad.get(k, k): v for k, v in O.items()}
+            V = {ad.get(k, k): v for k, v in V.items()}
         out.append({"mid": r.get("market_id"), "pazar": pazar, "ko": r.get("date"), "lig": r.get("leage") or r.get("league") or "",
                     "ev": r.get("home") or "", "dep": r.get("away") or "", "oran": {k: round(float(v), 3) for k, v in O.items()}, "para": V,
                     "son": r.get("last_update")})
@@ -83,6 +106,11 @@ def tara(c=None, yaz=True):
     now = int(time.time())
     adet = 0
     TUM = []
+    if "ust" not in _OU:                                   # Alt/Üst eşlemesi önce 1.5 sayfasından
+        try:
+            oku("au15")
+        except Exception:
+            pass
     for pz in SAYFALAR:
         try:
             L, yas = oku(pz)
@@ -93,12 +121,24 @@ def tara(c=None, yaz=True):
             top, R = analiz(m)
             ko = _ko(m["ko"])
             canli = 1 if ko and ko.timestamp() <= now else 0
+            GR = []
+            if c is not None:                              # ⚡ son 10 dk yeni para
+                onc = c.execute("SELECT t, para FROM snap WHERE mid=? AND t>=? AND t<? ORDER BY t LIMIT 1", (m["mid"], now - GIRIS_PEN - 60, now)).fetchone()
+                if onc:
+                    P0 = json.loads(onc[1])
+                    for k, v in m["para"].items():
+                        dv = v - float(P0.get(k, 0) or 0)
+                        if dv >= GIRIS_MIN:
+                            dk_ = max(1, round((now - onc[0]) / 60))
+                            GR.append({"sec": k, "delta": round(dv), "dk": dk_, "oran": m["oran"][k]})
+                            c.execute("INSERT OR IGNORE INTO giris VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                                      (m["mid"], pz, k, now // 1800, now, m["ko"], m["lig"], m["ev"], m["dep"], m["oran"][k], round(dv), dk_, canli, round(top)))
             TUM.append({"mid": m["mid"], "pazar": pz, "ko": m["ko"], "saat": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
                         "dk": int((now - ko.timestamp()) // 60) if canli and ko else None, "lig": m["lig"], "ev": m["ev"], "dep": m["dep"],
                         "top": round(top), "canli": canli, "yas": yas,
                         "R": [{"sec": z["sec"], "oran": z["oran"], "ih": round(100 * z["ihtimal"]), "pay": round(100 * z["pay"]),
                                "fark": round(100 * z["fark"]), "para": round(m["para"][z["sec"]])} for z in R],
-                        "sig": top >= MIN_HACIM and any(z["fark"] >= MIN_FARK for z in R)})
+                        "sig": top >= MIN_HACIM and any(z["fark"] >= MIN_FARK for z in R), "giris": GR, "pad": PAZAR_AD.get(pz, pz)})
             if c is not None:
                 c.execute("INSERT OR IGNORE INTO snap VALUES (?,?,?,?,?,?,?,?,?,?)", (m["mid"], pz, now, m["ko"], m["lig"], m["ev"], m["dep"],
                           json.dumps(m["oran"]), json.dumps(m["para"]), yas))
@@ -133,7 +173,7 @@ def sonuclandir(c):
     import m7
     import pin_xb as X
     now = datetime.now(timezone.utc)
-    bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL").fetchall()
+    bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL UNION SELECT DISTINCT mid, ko, ev, dep FROM giris WHERE h IS NULL").fetchall()
     bek = [b for b in bek if _ko(b[1]) and now - _ko(b[1]) > timedelta(hours=2.5)]
     if not bek:
         return
@@ -158,17 +198,21 @@ def sonuclandir(c):
                 en = (s1 + s2, x)
         if en:
             c.execute("UPDATE sinyal SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
+            c.execute("UPDATE giris SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
     c.commit()
 
 
 def kazandi(pz, sec, h, a):
-    s = str(sec).lower()
+    s_ = str(sec).lower()
     if pz == "1x2":
-        return {"1": h > a, "x": h == a, "2": h < a}.get(s)
-    if "over" in s or s in ("o", "u1", "1"):
-        return h + a > 2.5
-    if "under" in s or s in ("u", "u2", "2"):
-        return h + a < 2.5
+        return {"1": h > a, "x": h == a, "2": h < a}.get(s_)
+    L = CIZGI.get(pz)
+    if L is None:
+        return None
+    if s_ in ("üst", "over"):
+        return h + a > L
+    if s_ in ("alt", "under"):
+        return h + a < L
     return None
 
 
@@ -195,9 +239,9 @@ def sayfa():
     try:
         d = json.load(open(SON))
         out["yas"] = int(time.time() - d.get("t", 0))
-        M = sorted(d.get("M") or [], key=lambda m: (not m["sig"], -max((z["fark"] for z in m["R"]), default=0)))
+        M = sorted(d.get("M") or [], key=lambda m: (not m.get("giris"), not m["sig"], -max((z["fark"] for z in m["R"]), default=0)))
         out["C"] = [m for m in M if m["canli"] and (m["dk"] or 0) <= 150]
-        out["O"] = [m for m in M if not m["canli"] and m["top"] >= MIN_HACIM]
+        out["O"] = [m for m in M if not m["canli"] and (m["top"] >= MIN_HACIM or m.get("giris"))]
     except Exception:
         pass
     if os.path.exists(DB):
@@ -222,6 +266,28 @@ def sayfa():
             out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(r[3] for r in X) / len(X)),
                                  "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
         out["bekleyen"] = len(R) - len(B)
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+        try:
+            G = c.execute("SELECT pazar, sec, oran, delta, dk, canli, h, a, ev, dep, ko, lig, t, hacim FROM giris ORDER BY t DESC").fetchall()
+        except sqlite3.OperationalError:
+            G = []
+        finally:
+            c.close()
+        GB = [g for g in G if g[6] is not None and kazandi(g[0], g[1], g[6], g[7]) is not None]
+        for g in GB[:100]:
+            out["B"].append({"sec": g[1], "oran": g[2], "ih": None, "pay": None, "top": round(g[13] or 0), "canli": g[5], "son": f"{g[6]}-{g[7]}",
+                             "mac": f"{g[8]} - {g[9]}", "lig": g[11], "saat": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"),
+                             "ok": kazandi(g[0], g[1], g[6], g[7]), "delta": round(g[3]), "dk": g[4], "pad": PAZAR_AD.get(g[0], g[0]), "t": g[12]})
+        out["B"].sort(key=lambda b: -(b.get("t") or 0))
+        for ad, f in (("⚡ Para girişi (5.000€+/10 dk)", lambda g: True), ("⚡ canlıda", lambda g: g[5]), ("⚡ 20.000€+", lambda g: g[3] >= 20000)):
+            X = [g for g in GB if f(g)]
+            if not X:
+                continue
+            w = sum(1 for g in X if kazandi(g[0], g[1], g[6], g[7]))
+            net = sum(((g[2] - 1) * (1 - KOM)) if kazandi(g[0], g[1], g[6], g[7]) else -1 for g in X)
+            out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(1 / g[2] for g in X) / len(X)),
+                                 "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
+        out["bekleyen"] += len(G) - len(GB)
     return out
 
 
