@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}SAHA — Uzlaşı{% endblock %}
+{% block page_tag %}UZLAŞI{% endblock %}
+{% block subtitle %}Her canlı maçta 1xBet HARİÇ en az 10 büronun (7M'deki bürolar + Volkano) marjsız oranlarının ortalaması = <b>uzlaşı adil oranı</b>. 1xBet'in her seçenekteki oranı bu adil orana göre % olarak gösterilir (eksi = 1xBet kısmış). 1xBet bir seçeneği diğerlerinden belirgin şekilde fazla kısarsa (en az %8 ve diğerlerinden 7 puan fazla) <b>🚨 1xBet ayrıştı</b> sinyali — "1xBet o tarafı biliyor" varsayımı (07.12 Araz–Qarabağ 1-0 → 1-2). Alt/Üst'te 1xBet'in ana çizgisinde Üst ile Alt kısıntısı 7 puandan fazla ayrışırsa aynı şekilde. Maç bitince sinyal ✓/✗ ile Bitenler'e geçer; karne 1xBet oranıyla. Bahis yok, sadece kayıt. Sayfa 30 sn'de yenilenir.{% endblock %}
+{% block extra_style %}
+<script>
+(function(){ if (window.__sessiz) return; window.__sessiz = 1;
+  setInterval(function(){
+    if (document.hidden) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      eski.innerHTML = yeni.innerHTML; window.scrollTo(0, y);
+    }).catch(function(){});
+  }, 30000);
+})();
+</script>
+<style>
+  :root{ --uz-or:#ff8c1a; --uz-or-d:#c8640a; --uz-gr:#2fd18b; --uz-bl:#4da3ff; --uz-rd:#ff5d5d; }
+  .uz-hero{ display:flex; align-items:center; gap:14px; margin:8px 16px 14px; padding:14px 16px; border-radius:16px;
+            background:linear-gradient(135deg, rgba(255,140,26,.16), rgba(77,163,255,.10) 60%, rgba(47,209,139,.08)); border:1px solid rgba(255,140,26,.35); }
+  .uz-hero h2{ margin:0; font-size:20px; letter-spacing:1px; font-weight:800; }
+  .uz-hero h2 span{ color:var(--uz-or); }
+  .uz-hero p{ margin:3px 0 0; font-size:12px; color:var(--chalk-dim); }
+  .uz-stat{ display:flex; gap:8px; margin:0 16px 12px; flex-wrap:wrap; }
+  .uz-stat div{ flex:1; min-width:70px; padding:8px 10px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--navy-line); }
+  .uz-stat b{ display:block; font-size:18px; } .uz-stat small{ font-size:11px; color:var(--chalk-faint); }
+  .uz-tabs{ display:flex; gap:8px; margin:0 16px 12px; }
+  .uz-tabs a{ flex:1; text-align:center; padding:10px; border-radius:12px; border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:800; font-size:14px; }
+  .uz-tabs a.on{ border-color:var(--uz-or); color:#fff; background:linear-gradient(135deg, rgba(255,140,26,.22), rgba(255,140,26,.06)); }
+  .uz-tabs a span{ margin-left:6px; padding:0 8px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
+
+  .uz-card{ margin:0 16px 14px; border-radius:16px; overflow:hidden; background:linear-gradient(170deg, #17294a, #0f1a30); border:1px solid var(--navy-line); }
+  .uz-card.sig{ border:2px solid var(--uz-or); box-shadow:0 0 18px rgba(255,140,26,.22); }
+  .uz-top{ display:flex; justify-content:space-between; gap:10px; padding:12px 14px 10px; }
+  .uz-top .l{ min-width:0; flex:1; }
+  .uz-mac{ font-weight:800; font-size:15.5px; line-height:1.25; }
+  .uz-lig{ font-size:11.5px; color:var(--uz-bl); margin-top:3px; font-weight:600; }
+  .uz-n{ font-size:11px; color:var(--chalk-faint); margin-top:3px; }
+  .uz-top .r{ text-align:right; flex:0 0 auto; }
+  .uz-dk{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:800; color:var(--uz-gr); padding:2px 8px; border-radius:8px; background:rgba(47,209,139,.12); }
+  .uz-dk i{ width:7px; height:7px; border-radius:50%; background:var(--uz-gr); box-shadow:0 0 6px var(--uz-gr); animation:uzp 1.4s infinite; }
+  @keyframes uzp{ 50%{ opacity:.35; } }
+  .uz-skor{ display:block; margin-top:6px; font-size:22px; font-weight:800; letter-spacing:1px; }
+  .uz-ban{ margin:0 14px 10px; padding:8px 12px; border-radius:10px; font-size:13px; font-weight:800; color:#1a0d00;
+           background:linear-gradient(90deg, var(--uz-or), #ffb25e); }
+  .uz-ban small{ font-weight:600; opacity:.85; }
+  .uz-ms{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:0 14px 10px; }
+  .uz-ms .c{ border-radius:12px; padding:8px 6px; text-align:center; background:rgba(255,255,255,.035); border:1px solid transparent; }
+  .uz-ms .c.hit{ border-color:var(--uz-or); background:rgba(255,140,26,.12); }
+  .uz-ms .k{ font-size:11px; color:var(--chalk-faint); letter-spacing:.6px; font-weight:700; }
+  .uz-ms .o{ font-size:19px; font-weight:800; margin-top:2px; }
+  .uz-ms .a{ font-size:11px; color:var(--chalk-dim); margin-top:1px; }
+  .pill{ display:inline-block; margin-top:4px; padding:1px 7px; border-radius:8px; font-size:12px; font-weight:800; }
+  .p-rd{ background:rgba(255,93,93,.16); color:var(--uz-rd); } .p-or{ background:rgba(255,140,26,.16); color:var(--uz-or); }
+  .p-gr{ background:rgba(47,209,139,.16); color:var(--uz-gr); } .p-nt{ background:rgba(255,255,255,.07); color:var(--chalk-dim); }
+  .uz-row{ display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 14px; border-top:1px solid rgba(255,255,255,.05); font-size:12.5px; }
+  .uz-row .t{ color:var(--chalk-faint); font-size:11px; font-weight:700; letter-spacing:.5px; flex:0 0 auto; }
+  .uz-row .v{ text-align:right; }
+  .uz-au{ display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 14px 12px; }
+  .uz-au .c{ border-radius:10px; padding:7px 10px; background:rgba(255,255,255,.035); border:1px solid transparent; font-size:12.5px; }
+  .uz-au .c.hit{ border-color:var(--uz-or); background:rgba(255,140,26,.12); }
+  .uz-au .c b{ font-size:16px; }
+  .uz-sec{ margin:20px 16px 10px; font-weight:800; font-size:14px; color:var(--chalk-dim); letter-spacing:.5px; }
+  .uz-kar{ margin:0 16px 14px; border-radius:14px; border:1px solid var(--navy-line); overflow:hidden; }
+  .uz-kar table{ width:100%; border-collapse:collapse; font-size:13px; }
+  .uz-kar th{ text-align:left; font-size:10.5px; letter-spacing:.6px; text-transform:uppercase; color:var(--chalk-faint); padding:7px 10px; background:rgba(255,255,255,.03); }
+  .uz-kar td{ padding:8px 10px; border-top:1px solid rgba(255,255,255,.05); } .uz-kar .n{ text-align:right; white-space:nowrap; }
+  .uz-b{ display:grid; grid-template-columns:1fr auto; gap:4px 10px; margin:0 16px 10px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border-left:4px solid var(--navy-line); }
+  .uz-b.ok{ border-left-color:var(--uz-gr); } .uz-b.no{ border-left-color:var(--uz-rd); }
+  .uz-b .m{ font-weight:800; font-size:14px; } .uz-b .s{ font-size:11.5px; color:var(--chalk-faint); }
+  .uz-b .x{ text-align:right; font-weight:800; } .uz-b .x .tk{ font-size:16px; }
+  .uz-bos{ margin:10px 16px; padding:22px; text-align:center; border:1px dashed var(--navy-line); border-radius:14px; color:var(--chalk-faint); font-size:13px; }
+</style>
+{% endblock %}
+{% block content %}
+{% macro sp(v) -%}
+<span class="pill {{ 'p-rd' if v <= -8 else ('p-or' if v <= -3 else ('p-gr' if v > 0 else 'p-nt')) }}">{{ '%+.1f'|format(v) }}%</span>
+{%- endmacro %}
+
+<div class="uz-hero">
+  <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+    <defs><linearGradient id="uzg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4da3ff"/><stop offset="1" stop-color="#2fd18b"/></linearGradient></defs>
+    <circle cx="28" cy="34" r="20" fill="none" stroke="url(#uzg)" stroke-width="2.5" opacity=".55"/>
+    <g fill="url(#uzg)">
+      <circle cx="28" cy="21" r="3.2"/><circle cx="35.6" cy="23.5" r="3.2"/><circle cx="40.4" cy="30" r="3.2"/><circle cx="40.4" cy="38" r="3.2"/>
+      <circle cx="35.6" cy="44.5" r="3.2"/><circle cx="28" cy="47" r="3.2"/><circle cx="20.4" cy="44.5" r="3.2"/><circle cx="15.6" cy="38" r="3.2"/>
+      <circle cx="15.6" cy="30" r="3.2"/><circle cx="20.4" cy="23.5" r="3.2"/>
+    </g>
+    <circle cx="28" cy="34" r="5" fill="#fff" opacity=".9"/>
+    <circle cx="53" cy="12" r="7" fill="#ff8c1a"/><path d="M53 8v5M53 15.5v.5" stroke="#1a0d00" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M47 17 L38 25" stroke="#ff8c1a" stroke-width="2" stroke-dasharray="3 3"/>
+  </svg>
+  <div>
+    <h2>UZLAŞI <span>× 1xBet</span></h2>
+    <p>10+ büronun ortak fiyatı · 1xBet ayrışınca 🚨</p>
+  </div>
+</div>
+
+{% set sig_n = d.M|selectattr('sinyal')|list|length %}
+<div class="uz-stat">
+  <div><b>{{ d.canli }}</b><small>7M canlı maç</small></div>
+  <div><b>{{ d.M|length }}</b><small>10+ büro + 1xBet</small></div>
+  <div><b style="color:var(--uz-or)">{{ sig_n }}</b><small>🚨 şu an ayrışan</small></div>
+  <div><b>{{ d.yas if d.yas is not none else '–' }}{% if d.yas is not none %}<small> sn</small>{% endif %}</b><small>son tarama</small></div>
+</div>
+
+<div class="uz-tabs">
+  <a href="/uzlasi" class="{{ 'on' if d.sekme == 'canli' else '' }}">⚡ Canlı<span>{{ d.M|length }}</span></a>
+  <a href="/uzlasi?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
+</div>
+
+{% if d.hata %}<div class="uz-bos">Hata: {{ d.hata }}</div>{% endif %}
+
+{% if d.sekme == 'canli' %}
+  {% if d.yas is none %}<div class="uz-bos">Tarayıcı henüz çalışmadı (xb-sapma servisi). İlk tur ~1–2 dk sürer.</div>
+  {% elif not d.M %}<div class="uz-bos">Şu an 1xBet + 10 büronun birlikte fiyatladığı canlı maç yok.</div>{% endif %}
+  {% for m in d.M %}
+  <div class="uz-card{{ ' sig' if m.sinyal else '' }}">
+    <div class="uz-top">
+      <div class="l">
+        <div class="uz-mac">{{ m.mac }}</div>
+        <div class="uz-lig">{{ m.lig }}</div>
+        <div class="uz-n">{{ m.n }} büro{{ ' · Volkano dahil' if m.vk else '' }} · ayrışma {{ m.ayrik }} puan</div>
+      </div>
+      <div class="r">
+        <span class="uz-dk"><i></i>{{ m.dk }}{{ "'" if m.dk and m.dk[:1].isdigit() else '' }}</span>
+        <span class="uz-skor">{{ m.skor[0] }} - {{ m.skor[1] }}</span>
+      </div>
+    </div>
+    {% for z in m.sinyal %}
+    <div class="uz-ban">🚨 1xBet ayrıştı → {{ 'MS ' if z.pazar == 'MS' else '' }}{{ z.sec }} @ {{ z.xb }} <small>· uzlaşı adil {{ z.adil }} · kısma {{ z.sap }}%</small></div>
+    {% endfor %}
+    <div class="uz-ms">
+      {% for k in range(3) %}
+      <div class="c{{ ' hit' if m.sig_ms == '1X2'[k] else '' }}">
+        <div class="k">{{ ['1 · EV','X','2 · DEP'][k] }}</div>
+        <div class="o">{{ m.xb[k] }}</div>
+        <div class="a">uzlaşı {{ m.adil[k] }}</div>
+        {{ sp(m.sap[k]) }}
+      </div>
+      {% endfor %}
+    </div>
+    {% if m.vk_ms %}
+    <div class="uz-row"><span class="t">VOLKANO</span><span class="v">{{ m.vk_ms[0] }} · {{ m.vk_ms[1] }} · {{ m.vk_ms[2] }}</span></div>
+    {% endif %}
+    {% if m.au %}
+    <div class="uz-row"><span class="t">ALT / ÜST {{ m.au.cz }}</span><span class="v" style="color:var(--chalk-faint);font-size:11px">kalan gol beklentisi {{ m.au.lam }}</span></div>
+    <div class="uz-au">
+      <div class="c{{ ' hit' if m.sig_au and m.sig_au.endswith('Üst') else '' }}">Üst <b>{{ m.au.xu }}</b><br><small style="color:var(--chalk-dim)">uzlaşı {{ m.au.au }}</small> {{ sp(m.au.su) }}</div>
+      <div class="c{{ ' hit' if m.sig_au and m.sig_au.endswith('Alt') else '' }}">Alt <b>{{ m.au.xa }}</b><br><small style="color:var(--chalk-dim)">uzlaşı {{ m.au.aa }}</small> {{ sp(m.au.sa) }}</div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% else %}
+  {% if d.karne %}
+  <div class="uz-sec">📊 KARNE · 1xBet oranıyla, 1 birim{% if d.bekleyen %} · {{ d.bekleyen }} sinyal sonuç bekliyor{% endif %}</div>
+  <div class="uz-kar"><table>
+    <tr><th>Grup</th><th class="n">Tuttu</th><th class="n">Uzlaşı bekl.</th><th class="n">Net</th><th class="n">ROI</th></tr>
+    {% for k in d.karne %}
+    <tr><td><b>{{ k.ad }}</b><br><small style="color:var(--chalk-faint)">{{ k.n }} sinyal</small></td>
+        <td class="n">{{ k.w }}/{{ k.n }}<br><b style="color:{{ 'var(--uz-gr)' if k.yuz > k.bek else 'var(--uz-rd)' }}">%{{ k.yuz }}</b></td>
+        <td class="n">%{{ k.bek }}</td>
+        <td class="n" style="color:{{ 'var(--uz-gr)' if k.net > 0 else 'var(--uz-rd)' }}">{{ '%+.2f'|format(k.net) }}</td>
+        <td class="n"><b style="color:{{ 'var(--uz-gr)' if k.roi > 0 else 'var(--uz-rd)' }}">{{ '%+.1f'|format(k.roi) }}%</b></td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+  {% if not d.B %}<div class="uz-bos">Henüz sonuçlanmış sinyal yok.</div>{% endif %}
+  {% for b in d.B %}
+  <div class="uz-b {{ 'ok' if b.ok else 'no' }}">
+    <div>
+      <div class="m">{{ b.mac }}</div>
+      <div class="s">{{ b.lig }} · {{ b.saat }} · sinyal {{ b.dk }}' skor {{ b.an }} · {{ b.n }} büro</div>
+      <div class="s" style="color:var(--chalk-dim);margin-top:3px">🚨 {{ 'MS ' if b.pazar == 'MS' else '' }}{{ b.sec }} @ <b style="color:#fff">{{ b.xb }}</b> · uzlaşı {{ b.adil }} · kısma {{ b.sap }}%</div>
+    </div>
+    <div class="x"><span class="uz-skor" style="font-size:18px;margin:0">{{ b.son }}</span><span class="tk {{ 'ok' if b.ok else 'no' }}" style="color:{{ 'var(--uz-gr)' if b.ok else 'var(--uz-rd)' }}">{{ '✓' if b.ok else '✗' }}</span></div>
+  </div>
+  {% endfor %}
+{% endif %}
+{% endblock %}

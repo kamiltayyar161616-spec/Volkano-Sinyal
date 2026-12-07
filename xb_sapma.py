@@ -28,6 +28,7 @@ MIN_BURO = 10            # 1xBet hariç uzlaşıdaki büro sayısı (Volkano dah
 SAP_MIN = 0.08           # 1xBet en çok kıstığı seçenekte uzlaşı adilinin en az %8 altında
 AYRIK = 0.07             # ... ve diğer seçeneklerdeki kısıntıdan en az 7 puan fazla
 TUR_SN = 90
+SON = os.path.join(KOK, "data", "xb_sapma_son.json")      # SAHA 'Uzlaşı' sekmesi: son turun bütün maçları
 
 
 def db():
@@ -75,6 +76,7 @@ def mac_incele(i, x, c7=None):
     xo = xh[1:4]
     sap = [xo[k] * p[k] - 1 for k in range(3)]          # 1xBet / adil - 1
     S = []
+    AU = None
     k = min(range(3), key=lambda j: sap[j])
     diger = max(sap[j] for j in range(3) if j != k)
     if sap[k] <= -SAP_MIN and diger - sap[k] >= AYRIK:
@@ -100,12 +102,14 @@ def mac_incele(i, x, c7=None):
             au = aa = None
         if au and aa:
             su, sa = xu / au - 1, xa / aa - 1
+            AU = {"cz": cz, "xu": xu, "xa": xa, "au": round(au, 2), "aa": round(aa, 2), "su": round(100 * su, 1), "sa": round(100 * sa, 1), "lam": round(lam, 2)}
             if min(su, sa) <= -SAP_MIN * 0.75 and abs(su - sa) >= AYRIK:
                 sec = "Üst" if su < sa else "Alt"
                 S.append(("AU", f"{cz:g} {sec}", xu if sec == "Üst" else xa, au if sec == "Üst" else aa, min(su, sa), abs(su - sa), None,
                           {"lam": round(lam, 2), "su": round(su, 3), "sa": round(sa, 3), "n": len(LM)}))
     return {"mid": i, "mac": f"{ta} - {tb}", "lig": mn, "dk": m7.dakika(x), "skor": skor, "n": len(PR), "vk": bool(vk),
-            "sap": [round(100 * v, 1) for v in sap], "S": S}
+            "sap": [round(100 * v, 1) for v in sap], "S": S, "xb": list(xo), "adil": [round(1 / v, 2) for v in p],
+            "vk_ms": list(vk) if vk else None, "au": AU, "ayrik": round(100 * (max(sap) - min(sap)), 1)}
 
 
 def tur(kaydet=None):
@@ -138,6 +142,12 @@ def tur(kaydet=None):
                                 round(sap, 4), round(ayr, 4), r["n"], vk, json.dumps(det)))
     if kaydet is not None:
         kaydet.commit()
+        try:
+            tmp = SON + ".tmp"
+            json.dump({"t": now, "canli": len(L), "M": R}, open(tmp, "w"), ensure_ascii=False)
+            os.replace(tmp, SON)
+        except Exception:
+            pass
     print(f"{datetime.now(TR):%H:%M:%S} · canlı {len(L)} · 1xBet+{MIN_BURO} büro olan {len(R)} · sinyal {sum(len(r['S']) for r in R)}", flush=True)
     return P
 
@@ -174,6 +184,45 @@ def rapor():
         print(f"  {ad:<36} {len(X):>4} · tuttu {w} (%{round(100 * w / len(X))}, uzlaşı beklentisi %{round(100 * bek / len(X))}) · 1xBet oranıyla ROI {100 * net / len(X):+.1f}")
     for r in B[-15:]:
         print(f"    {r[7][:30]:<30} {r[10]}' {r[8]}-{r[9]} {r[0]} {r[1]} @{r[2]} -> {r[5]}-{r[6]} {'✓' if kazandi(r[0], r[1], r[5], r[6]) else '✗'}")
+
+
+def sayfa():
+    """SAHA 'Uzlaşı' sekmesi verisi: son tur (canlı maç kartları, sinyalliler önce) + bitenler (✓/✗) + karne"""
+    out = {"M": [], "B": [], "karne": [], "yas": None, "canli": 0}
+    try:
+        d = json.load(open(SON))
+        out["yas"] = int(time.time() - d.get("t", 0)); out["canli"] = d.get("canli", 0)
+        M = d.get("M") or []
+        for m in M:
+            m["sinyal"] = [{"pazar": z[0], "sec": z[1], "xb": z[2], "adil": round(z[3], 2), "sap": round(100 * z[4], 1)} for z in m.get("S") or []]
+            m["sig_ms"] = next((z["sec"] for z in m["sinyal"] if z["pazar"] == "MS"), None)
+            m["sig_au"] = next((z["sec"] for z in m["sinyal"] if z["pazar"] == "AU"), None)
+        M.sort(key=lambda m: (not m["sinyal"], -m.get("ayrik", 0)))
+        out["M"] = M
+    except Exception:
+        pass
+    if os.path.exists(DB):
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+        try:
+            R = c.execute("SELECT pazar, sec, xb, adil, sap, h, a, mac, g1, g2, dk, t, lig, n FROM s ORDER BY t DESC").fetchall()
+        finally:
+            c.close()
+        B = [r for r in R if r[5] is not None]
+        for r in B[:150]:
+            out["B"].append({"pazar": r[0], "sec": r[1], "xb": r[2], "adil": r[3], "sap": round(100 * r[4], 1), "son": f"{r[5]}-{r[6]}",
+                             "mac": r[7], "an": f"{r[8]}-{r[9]}", "dk": r[10], "saat": datetime.fromtimestamp(r[11], TR).strftime("%d.%m %H:%M"),
+                             "lig": r[12], "n": r[13], "ok": kazandi(r[0], r[1], r[5], r[6])})
+        for ad, f in (("Hepsi", lambda r: True), ("Maç sonucu", lambda r: r[0] == "MS"), ("Alt / Üst", lambda r: r[0] == "AU"),
+                      ("Kısma %12+", lambda r: r[4] <= -0.12)):
+            X = [r for r in B if f(r)]
+            if not X:
+                continue
+            w = sum(1 for r in X if kazandi(r[0], r[1], r[5], r[6]))
+            net = sum((r[2] - 1) if kazandi(r[0], r[1], r[5], r[6]) else -1 for r in X)
+            out["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "bek": round(100 * sum(1 / r[3] for r in X) / len(X)),
+                                 "net": round(net, 2), "roi": round(100 * net / len(X), 1)})
+        out["bekleyen"] = len(R) - len(B)
+    return out
 
 
 def calis():

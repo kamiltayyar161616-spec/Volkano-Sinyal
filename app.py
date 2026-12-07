@@ -621,6 +621,18 @@ def acilis_page():
     return render_template("acilis.html", d=d, active_page="acilis")
 
 
+@app.route("/uzlasi")
+def uzlasi_page():
+    """07.12 kullanıcı: 1xBet canlıda 10+ büronun (7M + Volkano) uzlaşısından ayrışınca sinyal (xb_sapma.py)"""
+    try:
+        import xb_sapma
+        d = xb_sapma.sayfa()
+    except Exception as ex:
+        d = {"M": [], "B": [], "karne": [], "yas": None, "canli": 0, "hata": str(ex)[:200]}
+    d["sekme"] = "bitenler" if request.args.get("sekme") == "bitenler" else "canli"
+    return render_template("uzlasi.html", d=d, active_page="uzlasi")
+
+
 @app.route("/pin-acilis")
 def pin_acilis_page():
     """06.12 kullanıcı: Pinnacle maç öncesi son oran -> canlı ilk oran (0–3. dk, 0-0), her oran, düşen + yükselen"""
