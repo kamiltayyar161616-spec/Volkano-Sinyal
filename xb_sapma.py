@@ -60,6 +60,8 @@ def _vk_ms(ta, tb, ko):
 def mac_incele(i, x, c7=None):
     """bir canlı maç -> sinyal listesi + özet"""
     ta, tb, mn = m7.ad(i, c7)
+    if not (ta or "").strip() or not (tb or "").strip():   # adı çözülemeyen maç: kartta "-" görünüyordu
+        return None
     dks = m7.dakika(x)
     if dks.startswith("90") or (dks[:2].isdigit() and int(dks[:2]) >= SON_DK):
         return None
@@ -243,14 +245,36 @@ def sayfa():
                 continue
             mid = None
             out.setdefault("A", []).append({"pazar": r[0], "sec": r[1], "xb": r[2], "adil": r[3], "sap": round(100 * r[4], 1), "mac": r[7],
-                                             "an": f"{r[8]}-{r[9]}", "dk": r[10], "saat": datetime.fromtimestamp(r[11], TR).strftime("%H:%M"), "lig": r[12], "n": r[13]})
-        if out.get("A"):
-            ad2m = {m["mac"]: m for m in out["M"]}
-            for a_ in out["A"]:
-                m = ad2m.get(a_["mac"])
-                if m:
-                    a_["simdi"] = {"dk": m["dk"], "skor": f"{m['skor'][0]}-{m['skor'][1]}",
-                                   "xb": m["xb"]["1X2".index(a_["sec"])] if a_["pazar"] == "MS" and a_["sec"] in "1X2" else None}
+                                             "an": f"{r[8]}-{r[9]}", "dk": r[10], "saat": datetime.fromtimestamp(r[11], TR).strftime("%H:%M"), "lig": r[12], "n": r[13], "t": r[11]})
+        # 07.12 kullanıcı "çok karışık": maç başına TEK kart; her sinyal "ne oyna" diye açık satır
+        ad2m = {m["mac"]: m for m in out["M"]}
+        G = {}
+        for a_ in out.get("A") or []:
+            if not a_["mac"] or not a_["mac"].replace("-", "").strip():
+                continue
+            g = G.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "S": [], "simdi": None})
+            if a_["pazar"] == "MS":
+                ne = {"1": "Ev sahibi kazanır (1)", "X": "Beraberlik (X)", "2": "Deplasman kazanır (2)"}.get(a_["sec"], a_["sec"])
+            else:
+                L, yon = a_["sec"].split()
+                n = int(float(L) + 0.5)
+                ne = f"{L} {yon} ({n}+ gol)" if yon == "Üst" else f"{L} {yon} (en çok {n - 1} gol)"
+            key = (a_["pazar"], a_["sec"])
+            if any((x["pazar"], x["sec"]) == key for x in g["S"]):          # aynı bahis tekrar (yeni skor) -> ilki yeter
+                continue
+            g["S"].append(dict(a_, ne=ne))
+            m = ad2m.get(a_["mac"])
+            if m:
+                g["simdi"] = {"dk": m["dk"], "skor": f"{m['skor'][0]}-{m['skor'][1]}", "xb": m["xb"], "au": m.get("au")}
+        for g in G.values():
+            for x in g["S"]:
+                x["simdi_oran"] = None
+                if g["simdi"]:
+                    if x["pazar"] == "MS" and x["sec"] in "1X2":
+                        x["simdi_oran"] = g["simdi"]["xb"]["1X2".index(x["sec"])]
+                    elif g["simdi"]["au"] and x["sec"].split()[0] == f"{g['simdi']['au']['cz']:g}":
+                        x["simdi_oran"] = g["simdi"]["au"]["xu" if x["sec"].endswith("Üst") else "xa"]
+        out["G"] = sorted(G.values(), key=lambda g: -max(x["t"] for x in g["S"]))
     return out
 
 
