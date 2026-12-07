@@ -31,7 +31,9 @@ TUR_SN = 90
 ES_ZAMAN = 90            # uzlaşıya sadece 1xBet kaydıyla en fazla 90 sn farklı zamanda güncellenmiş bürolar girer
 XB_TAZE = 150            # 1xBet'in 7M kaydı en fazla 150 sn eski
 MAX_ARTI = 0.10          # 1xBet herhangi bir seçenekte adilin %10+ üstünde ise veri bayat/uyumsuz -> maç atlanır
-MAX_ORAN = 6.0           # MS sinyali sadece 1xBet oranı <= 6 olan seçenekte (uç oranlarda % farklar gürültü)
+MAX_ORAN = 6.0
+MIN_ORAN = 1.30          # çok kısa oranlarda (1.10 vs 1.20) marj farkı doğal, sinyal sayılmaz
+SON_DK = 80              # 80. dakikadan sonra sinyal yok (sonuç neredeyse belli)           # MS sinyali sadece 1xBet oranı <= 6 olan seçenekte (uç oranlarda % farklar gürültü)
 SON = os.path.join(KOK, "data", "xb_sapma_son.json")      # SAHA 'Uzlaşı' sekmesi: son turun bütün maçları
 
 
@@ -58,6 +60,9 @@ def _vk_ms(ta, tb, ko):
 def mac_incele(i, x, c7=None):
     """bir canlı maç -> sinyal listesi + özet"""
     ta, tb, mn = m7.ad(i, c7)
+    dks = m7.dakika(x)
+    if dks.startswith("90") or (dks[:2].isdigit() and int(dks[:2]) >= SON_DK):
+        return None
     skor = (x["ev"], x["dep"]); gol = sum(skor)
     H = CB.son_noktalar(CB.HDA, i, ("p1", "p2", "p3"), skor)
     xh = H.pop(XB_AD, None)
@@ -85,7 +90,7 @@ def mac_incele(i, x, c7=None):
     AU = None
     k = min(range(3), key=lambda j: sap[j])
     diger = max(sap[j] for j in range(3) if j != k)
-    if sap[k] <= -SAP_MIN and diger - sap[k] >= AYRIK and xo[k] <= MAX_ORAN:
+    if sap[k] <= -SAP_MIN and diger - sap[k] >= AYRIK and MIN_ORAN <= xo[k] <= MAX_ORAN:
         S.append(("MS", "1X2"[k], xo[k], 1 / p[k], sap[k], diger - sap[k], vk[k] if vk else None,
                   {"sap": [round(v, 3) for v in sap], "xb": xo, "adil": [round(1 / v, 2) for v in p]}))
     # Alt/Üst: uzlaşı λ (1xBet hariç) -> 1xBet'in kendi ana çizgisi için adil
@@ -111,7 +116,8 @@ def mac_incele(i, x, c7=None):
         if au and aa:
             su, sa = xu / au - 1, xa / aa - 1
             AU = {"cz": cz, "xu": xu, "xa": xa, "au": round(au, 2), "aa": round(aa, 2), "su": round(100 * su, 1), "sa": round(100 * sa, 1), "lam": round(lam, 2)}
-            if min(su, sa) <= -SAP_MIN * 0.75 and abs(su - sa) >= AYRIK and max(su, sa) <= MAX_ARTI:
+            if min(su, sa) <= -SAP_MIN * 0.75 and abs(su - sa) >= AYRIK and max(su, sa) <= MAX_ARTI \
+                    and (xu if su < sa else xa) >= MIN_ORAN:
                 sec = "Üst" if su < sa else "Alt"
                 S.append(("AU", f"{cz:g} {sec}", xu if sec == "Üst" else xa, au if sec == "Üst" else aa, min(su, sa), abs(su - sa), None,
                           {"lam": round(lam, 2), "su": round(su, 3), "sa": round(sa, 3), "n": len(LM)}))
