@@ -340,7 +340,7 @@ def sayfa():
     if os.path.exists(DB):
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
         try:
-            R = c.execute("SELECT pazar, sec, oran, ihtimal, pay, hacim, canli, h, a, ev, dep, ko, lig, t, mdk, g1, g2 FROM sinyal ORDER BY t DESC").fetchall()
+            R = c.execute("SELECT pazar, sec, oran, ihtimal, pay, hacim, canli, h, a, ev, dep, ko, lig, t, mdk, g1, g2, mid FROM sinyal ORDER BY t DESC").fetchall()
         finally:
             c.close()
         B = [r for r in R if r[7] is not None and kazandi(r[0], r[1], r[7], r[8]) is not None]
@@ -362,7 +362,7 @@ def sayfa():
         out["bekleyen"] = len(R) - len(B)
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
         try:
-            G = c.execute("SELECT pazar, sec, oran, delta, dk, canli, h, a, ev, dep, ko, lig, t, hacim, mdk, g1, g2 FROM giris ORDER BY t DESC").fetchall()
+            G = c.execute("SELECT pazar, sec, oran, delta, dk, canli, h, a, ev, dep, ko, lig, t, hacim, mdk, g1, g2, mid FROM giris ORDER BY t DESC").fetchall()
         except sqlite3.OperationalError:
             G = []
         finally:
@@ -423,7 +423,7 @@ def sayfa():
                                              "mac": f"{r[9]} - {r[10]}", "lig": r[12], "ko": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
                                              "an": datetime.fromtimestamp(r[13], TR).strftime("%d.%m %H:%M"), "mdk": r[14],
                                              "sk": f"{r[15]}-{r[16]}" if r[15] is not None else None, "t": r[13],
-                                             "pay": round(100 * r[4]), "ih": round(100 * r[3])})
+                                             "pay": round(100 * r[4]), "ih": round(100 * r[3]), "mid": r[17]})
         for g in G:
             if g[6] is not None:
                 continue
@@ -435,7 +435,7 @@ def sayfa():
                                              "mac": f"{g[8]} - {g[9]}", "lig": g[11], "ko": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
                                              "an": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"), "mdk": g[14],
                                              "sk": f"{g[15]}-{g[16]}" if g[15] is not None else None, "t": g[12],
-                                             "delta": round(g[3])})
+                                             "delta": round(g[3]), "mid": g[17]})
         out["A"] = sorted(out.get("A") or [], key=lambda a_: -a_["t"])
         for a_ in out["A"]:
             try:
@@ -464,13 +464,41 @@ def sayfa():
             b_ = g["B"].get(k)
             if not b_:
                 b_ = g["B"][k] = {"ne": ne, "oran": a_["oran"], "ilk": a_["an"][-5:], "canli": a_["canli"], "mdk": a_["mdk"], "sk": a_["sk"],
-                                  "giris": 0, "n": 0, "yig": None, "son_oran": a_["oran"]}
+                                  "giris": 0, "n": 0, "yig": None, "son_oran": a_["oran"], "mid": a_.get("mid"), "sec": a_["sec"], "t_giris": None}
             b_["son_oran"] = a_["oran"]
             if a_["tur"] == "⚡":
-                b_["giris"] += a_.get("delta") or 0; b_["n"] += 1
+                b_["n"] += 1
+                if b_["t_giris"] is None:
+                    b_["t_giris"] = a_["t"]
             else:
-                b_["yig"] = {"pay": a_.get("pay"), "ih": a_.get("ih"), "top": a_.get("top") or 0,
-                             "tutar": round((a_.get("pay") or 0) / 100 * (a_.get("top") or 0))}
+                b_["yig"] = True
+        # 08.12 düzeltme: rakamlar SON okumadan, tek kaynaktan (çakışan 10 dk pencereleri toplanınca yeni para toplamı aşıyordu)
+        #   bu tarafta = son okumada bu seçenekteki para, toplam = pazarın son toplamı,
+        #   yeni para = son okuma - ilk ⚡ alarmından ÖNCEKİ okuma (her zaman <= bu tarafta <= toplam)
+        if GA and os.path.exists(DB):
+            c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+            try:
+                for g in GA.values():
+                    for b_ in g["B"].values():
+                        son = c.execute("SELECT para, oran FROM snap WHERE mid=? ORDER BY t DESC LIMIT 1", (b_["mid"],)).fetchone()
+                        if not son:
+                            continue
+                        V, O = json.loads(son[0]), json.loads(son[1])
+                        sec = b_["sec"] if b_["sec"] in V else next((k for k in V if k.lower() == str(b_["sec"]).lower()), None)
+                        if sec is None:
+                            continue
+                        top = sum(V.values()); burada = V[sec]
+                        b_["son_oran"] = O.get(sec, b_["son_oran"])
+                        t_ = sum(1 / v for v in O.values() if v)
+                        b_["durum"] = {"burada": round(burada), "top": round(top), "pay": round(100 * burada / top) if top else 0,
+                                       "ih": round(100 * (1 / O[sec]) / t_) if O.get(sec) and t_ else 0}
+                        if b_["t_giris"]:
+                            b0 = c.execute("SELECT para FROM snap WHERE mid=? AND t>=? AND t<? ORDER BY t LIMIT 1",
+                                           (b_["mid"], b_["t_giris"] - GIRIS_PEN - 60, b_["t_giris"])).fetchone()
+                            if b0:
+                                b_["giris"] = max(0, round(burada - float(json.loads(b0[0]).get(sec, 0) or 0)))
+            finally:
+                c.close()
         out["GA"] = []
         for g in sorted(GA.values(), key=lambda g: -g["t"]):
             g["B"] = sorted(g["B"].values(), key=lambda b_: -(b_["giris"] or 0))

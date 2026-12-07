@@ -129,9 +129,9 @@
   <div class="ar-bet {{ 'or' if b.giris else 'gr' }}">
     <div class="ar-bet-h"><span>🎯 {{ b.ne }}</span><b>{{ b.son_oran }}</b></div>
     <div class="ar-bet-g">
-      {% if b.giris %}<div><small>⚡ YENİ PARA</small><b class="o">+{{ '{:,}'.format(b.giris).replace(',', '.') }} €</b>{% if b.n > 1 %}<em>{{ b.n }} giriş</em>{% endif %}</div>{% endif %}
-      {% if b.yig %}<div><small>💶 BU TARAFTA</small><b class="g">{{ '{:,}'.format(b.yig.tutar).replace(',', '.') }} €</b><em>toplam {{ '{:,}'.format(b.yig.top).replace(',', '.') }} €</em></div>
-      <div><small>PARA / İHTİMAL</small><b class="g">%{{ b.yig.pay }}</b><em>ihtimal %{{ b.yig.ih }}</em></div>{% endif %}
+      {% if b.giris %}<div><small>⚡ YENİ GİREN</small><b class="o">+{{ '{:,}'.format(b.giris).replace(',', '.') }} €</b><em>ilk alarmdan beri{{ ' · ' ~ b.n ~ ' alarm' if b.n > 1 else '' }}</em></div>{% endif %}
+      {% if b.durum %}<div><small>💶 BU TARAFTA</small><b class="g">{{ '{:,}'.format(b.durum.burada).replace(',', '.') }} €</b><em>pazar toplamı {{ '{:,}'.format(b.durum.top).replace(',', '.') }} €</em></div>
+      <div><small>PARA / İHTİMAL</small><b class="{{ 'g' if b.durum.pay > b.durum.ih else '' }}">%{{ b.durum.pay }}</b><em>oranın ihtimali %{{ b.durum.ih }}</em></div>{% endif %}
     </div>
     <div class="ar-bet-f">🕒 ilk sinyal {{ b.ilk }}{{ ' · ilk oran ' ~ b.oran if b.oran != b.son_oran else '' }}</div>
   </div>
