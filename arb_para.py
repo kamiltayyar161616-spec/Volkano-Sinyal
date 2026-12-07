@@ -265,7 +265,7 @@ def sonuclandir(c):
     now = datetime.now(timezone.utc)
     bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL UNION SELECT DISTINCT mid, ko, ev, dep FROM giris WHERE h IS NULL "
                     "UNION SELECT DISTINCT s.mid, s.ko, s.ev, s.dep FROM snap s LEFT JOIN sonuc o ON o.mid = s.mid WHERE o.mid IS NULL").fetchall()
-    bek = [b for b in bek if _ko(b[1]) and timedelta(hours=2.5) < now - _ko(b[1]) < timedelta(hours=30)]
+    bek = [b for b in bek if _ko(b[1]) and timedelta(minutes=100) < now - _ko(b[1]) < timedelta(hours=30)]   # 7M "bitti" diyorsa hemen
     if not bek:
         return
     P = {i: x for i, x in m7.program().items() if x["durum"] == 4}
@@ -446,7 +446,12 @@ def sayfa():
         # 08.12 kullanıcı "profesyonel kart": maç başına tek kart, her bahis bir kez ("ne oyna" açık), ⚡ girişler toplanır
         GA = {}
         for a_ in sorted(out["A"], key=lambda x: x["t"]):
-            g = GA.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "ko": a_["ko"], "yakin": a_["yakin"], "B": {}, "t": 0})
+            try:
+                kt_ = datetime.strptime(a_["ko"], "%d.%m %H:%M").replace(year=datetime.now(TR).year, tzinfo=TR).timestamp()
+            except Exception:
+                kt_ = 0
+            g = GA.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "ko": a_["ko"], "yakin": a_["yakin"], "B": {}, "t": 0,
+                                          "basladi": kt_ <= now, "kalan": max(0, int((kt_ - now) // 60))})
             g["t"] = max(g["t"], a_["t"])
             L = CIZGI.get(a_["pazar"])
             sl = str(a_["sec"]).lower()

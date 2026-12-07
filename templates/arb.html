@@ -62,6 +62,17 @@
   .ar-b{ display:grid; grid-template-columns:1fr auto; gap:4px 10px; margin:0 16px 10px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border-left:4px solid var(--navy-line); }
   .ar-b.ok{ border-left-color:var(--ar-gr); } .ar-b.no{ border-left-color:var(--ar-rd); }
   .ar-b .m{ font-weight:800; font-size:14px; } .ar-b .s{ font-size:11.5px; color:var(--chalk-faint); } .ar-b .x{ text-align:right; font-weight:800; }
+  .ar-bet{ margin:0 14px 10px; padding:11px 12px; border-radius:12px; }
+  .ar-bet.or{ background:rgba(255,140,26,.10); border:1px solid rgba(255,140,26,.45); }
+  .ar-bet.gr{ background:rgba(47,209,139,.08); border:1px solid rgba(47,209,139,.40); }
+  .ar-bet-h{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:15.5px; font-weight:800; line-height:1.3; }
+  .ar-bet-h b{ font-size:21px; color:#fff; white-space:nowrap; }
+  .ar-bet-g{ display:grid; grid-template-columns:repeat(auto-fit, minmax(90px, 1fr)); gap:8px; margin-top:9px; }
+  .ar-bet-g div{ padding:7px 8px; border-radius:9px; background:rgba(0,0,0,.22); }
+  .ar-bet-g small{ display:block; font-size:9.5px; letter-spacing:.6px; color:var(--chalk-faint); font-weight:800; }
+  .ar-bet-g b{ display:block; font-size:16px; margin-top:2px; } .ar-bet-g b.o{ color:#ffb25e; } .ar-bet-g b.g{ color:var(--ar-gr); }
+  .ar-bet-g em{ display:block; font-style:normal; font-size:10.5px; color:var(--chalk-dim); margin-top:1px; }
+  .ar-bet-f{ font-size:11px; color:var(--chalk-faint); margin-top:8px; }
   .pill{ display:inline-block; padding:3px 9px; border-radius:9px; font-size:12px; font-weight:800; }
   .ar-bos{ margin:10px 16px; padding:22px; text-align:center; border:1px dashed var(--navy-line); border-radius:14px; color:var(--chalk-faint); font-size:13px; }
 </style>
@@ -102,28 +113,40 @@
 </div>
 {%- endmacro %}
 
-{% macro kayit(L) -%}
+{% macro kayit(L0) -%}
+{% set L = L0|rejectattr('basladi')|list %}
+{% set Bs = L0|selectattr('basladi')|list %}
 {% if L %}
-<div class="ar-h">🎯 OYNANACAKLAR · sonuç bekleyen ({{ L|length }} maç) — para/oran değişse de burada kalır</div>
+<div class="ar-h">🎯 OYNANACAKLAR · başlamamış {{ L|length }} maç</div>
 {% for g in L %}
 <div class="ar-card" style="border:2px solid var(--ar-gr)">
   <div class="ar-top">
     <div class="l"><div class="ar-mac">{{ g.mac }}</div><div class="ar-lig">{{ g.lig }}</div></div>
-    <div class="r"><span class="ar-saat">⏱ {{ g.ko[-5:] }}</span><span style="display:block;margin-top:4px;font-size:10.5px;color:var(--chalk-faint)">başlama</span></div>
+    <div class="r"><span class="ar-saat" style="font-size:15px;color:#fff">{{ g.ko[-5:] }}</span>
+      <span style="display:block;margin-top:3px;font-size:11px;font-weight:800;color:{{ 'var(--ar-or)' if g.kalan <= 60 else 'var(--chalk-faint)' }}">{{ (g.kalan ~ ' dk kaldı') if g.kalan < 180 else g.ko[:5] }}</span></div>
   </div>
   {% for b in g.B %}
-  <div style="margin:0 14px 10px;padding:10px 12px;border-radius:12px;background:{{ 'rgba(255,140,26,.12)' if b.giris else 'rgba(47,209,139,.10)' }};border:1px solid {{ 'rgba(255,140,26,.5)' if b.giris else 'rgba(47,209,139,.45)' }}">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
-      <div style="font-size:16px;font-weight:800">🎯 {{ b.ne }}</div>
-      <div style="font-size:19px;font-weight:800;color:#fff;white-space:nowrap">@ {{ b.son_oran }}</div>
+  <div class="ar-bet {{ 'or' if b.giris else 'gr' }}">
+    <div class="ar-bet-h"><span>🎯 {{ b.ne }}</span><b>{{ b.son_oran }}</b></div>
+    <div class="ar-bet-g">
+      {% if b.giris %}<div><small>⚡ YENİ PARA</small><b class="o">+{{ '{:,}'.format(b.giris).replace(',', '.') }} €</b>{% if b.n > 1 %}<em>{{ b.n }} giriş</em>{% endif %}</div>{% endif %}
+      {% if b.yig %}<div><small>💶 BU TARAFTA</small><b class="g">{{ '{:,}'.format(b.yig.tutar).replace(',', '.') }} €</b><em>toplam {{ '{:,}'.format(b.yig.top).replace(',', '.') }} €</em></div>
+      <div><small>PARA / İHTİMAL</small><b class="g">%{{ b.yig.pay }}</b><em>ihtimal %{{ b.yig.ih }}</em></div>{% endif %}
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">
-      {% if b.giris %}<span class="pill" style="background:rgba(255,140,26,.18);color:#ffb25e">⚡ +{{ '{:,}'.format(b.giris).replace(',', '.') }} € yeni para{{ ' · ' ~ b.n ~ ' kez' if b.n > 1 else '' }}</span>{% endif %}
-      {% if b.yig %}<span class="pill" style="background:rgba(47,209,139,.16);color:var(--ar-gr)">💶 {{ '{:,}'.format(b.yig.tutar).replace(',', '.') }} € / {{ '{:,}'.format(b.yig.top).replace(',', '.') }} € · para %{{ b.yig.pay }} / ihtimal %{{ b.yig.ih }}</span>{% endif %}
-    </div>
-    <div style="font-size:11.5px;color:var(--chalk-faint);margin-top:6px">🕒 ilk sinyal {{ b.ilk }} · {{ ('canlı ' ~ (b.mdk ~ ("'" if b.mdk and b.mdk[:1].isdigit() else '') if b.mdk else '') ~ (' skor ' ~ b.sk if b.sk else '')) if b.canli else 'maç öncesi' }}{{ ' · ilk oran ' ~ b.oran if b.oran != b.son_oran else '' }}</div>
+    <div class="ar-bet-f">🕒 ilk sinyal {{ b.ilk }}{{ ' · ilk oran ' ~ b.oran if b.oran != b.son_oran else '' }}</div>
   </div>
   {% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+{% if Bs %}
+<div class="ar-h">🏟 BAŞLADI · sonuç bekleniyor ({{ Bs|length }})</div>
+{% for g in Bs %}
+<div class="ar-b" style="border-left-color:var(--chalk-faint)">
+  <div><div class="m">{{ g.mac }}</div>
+    <div class="s">{{ g.lig }} · başlama {{ g.ko[-5:] }}</div>
+    <div class="s" style="color:var(--chalk-dim);margin-top:3px">{% for b in g.B %}🎯 {{ b.ne }} @ {{ b.son_oran }}{{ ' · ⚡+' ~ '{:,}'.format(b.giris).replace(',', '.') ~ ' €' if b.giris else '' }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div></div>
+  <div class="x" style="font-size:11px;color:var(--chalk-faint)">maç bitince<br>✓ / ✗</div>
 </div>
 {% endfor %}
 {% endif %}
