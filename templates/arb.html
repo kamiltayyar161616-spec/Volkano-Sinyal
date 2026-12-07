@@ -62,6 +62,7 @@
   .ar-b{ display:grid; grid-template-columns:1fr auto; gap:4px 10px; margin:0 16px 10px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border-left:4px solid var(--navy-line); }
   .ar-b.ok{ border-left-color:var(--ar-gr); } .ar-b.no{ border-left-color:var(--ar-rd); }
   .ar-b .m{ font-weight:800; font-size:14px; } .ar-b .s{ font-size:11.5px; color:var(--chalk-faint); } .ar-b .x{ text-align:right; font-weight:800; }
+  .pill{ display:inline-block; padding:3px 9px; border-radius:9px; font-size:12px; font-weight:800; }
   .ar-bos{ margin:10px 16px; padding:22px; text-align:center; border:1px dashed var(--navy-line); border-radius:14px; color:var(--chalk-faint); font-size:13px; }
 </style>
 {% endblock %}
@@ -103,16 +104,26 @@
 
 {% macro kayit(L) -%}
 {% if L %}
-<div class="ar-h">📌 KAYITLI SİNYALLER · sonuç bekliyor ({{ L|length }}) — oran/para değişse de burada kalır</div>
-{% for b in L %}
-<div class="ar-b" style="border-left-color:{{ '#ff8c1a' if b.tur == '⚡' else 'var(--ar-gr)' }}">
-  <div>
-    <div class="m">{{ b.mac }}</div>
-    <div class="s">{{ b.lig }} · maç {{ b.ko }} · {{ b.pad }}</div>
-    <div class="s">🕒 sinyal {{ b.an }}{% if b.canli %} · {{ b.mdk ~ ("'" if b.mdk and b.mdk[:1].isdigit() else '') if b.mdk else 'canlı' }}{{ ' · skor ' ~ b.sk if b.sk else '' }}{% else %} · maç öncesi{% endif %}</div>
-    <div class="s" style="color:var(--chalk-dim);margin-top:3px">{{ b.tur }} {{ {'1':'1 (EV)','x':'X','2':'2 (DEP)'}.get(b.sec, b.sec) }} @ <b style="color:#fff">{{ b.oran }}</b> · {{ b.ne }}</div>
+<div class="ar-h">🎯 OYNANACAKLAR · sonuç bekleyen ({{ L|length }} maç) — para/oran değişse de burada kalır</div>
+{% for g in L %}
+<div class="ar-card" style="border:2px solid var(--ar-gr)">
+  <div class="ar-top">
+    <div class="l"><div class="ar-mac">{{ g.mac }}</div><div class="ar-lig">{{ g.lig }}</div></div>
+    <div class="r"><span class="ar-saat">⏱ {{ g.ko[-5:] }}</span><span style="display:block;margin-top:4px;font-size:10.5px;color:var(--chalk-faint)">başlama</span></div>
   </div>
-  <div class="x" style="font-size:11px;color:var(--chalk-faint)">sonuç<br>bekleniyor</div>
+  {% for b in g.B %}
+  <div style="margin:0 14px 10px;padding:10px 12px;border-radius:12px;background:{{ 'rgba(255,140,26,.12)' if b.giris else 'rgba(47,209,139,.10)' }};border:1px solid {{ 'rgba(255,140,26,.5)' if b.giris else 'rgba(47,209,139,.45)' }}">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+      <div style="font-size:16px;font-weight:800">🎯 {{ b.ne }}</div>
+      <div style="font-size:19px;font-weight:800;color:#fff;white-space:nowrap">@ {{ b.son_oran }}</div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">
+      {% if b.giris %}<span class="pill" style="background:rgba(255,140,26,.18);color:#ffb25e">⚡ +{{ '{:,}'.format(b.giris).replace(',', '.') }} € yeni para{{ ' · ' ~ b.n ~ ' kez' if b.n > 1 else '' }}</span>{% endif %}
+      {% if b.yig %}<span class="pill" style="background:rgba(47,209,139,.16);color:var(--ar-gr)">💶 para %{{ b.yig.pay }} / ihtimal %{{ b.yig.ih }}</span>{% endif %}
+    </div>
+    <div style="font-size:11.5px;color:var(--chalk-faint);margin-top:6px">🕒 ilk sinyal {{ b.ilk }} · {{ ('canlı ' ~ (b.mdk ~ ("'" if b.mdk and b.mdk[:1].isdigit() else '') if b.mdk else '') ~ (' skor ' ~ b.sk if b.sk else '')) if b.canli else 'maç öncesi' }}{{ ' · ilk oran ' ~ b.oran if b.oran != b.son_oran else '' }}</div>
+  </div>
+  {% endfor %}
 </div>
 {% endfor %}
 {% endif %}
@@ -144,14 +155,14 @@
 {% if d.sekme == 'canli' %}
   {% if d.yas is none %}<div class="ar-bos">Toplayıcı (arb-para servisi) henüz ilk turunu yazmadı.</div>
   {% elif not d.C %}<div class="ar-bos">Önümüzdeki 60 dakikada başlayacak, Betfair'de parası olan maç yok.</div>{% endif %}
-  {{ kayit((d.A or [])|selectattr('yakin')|list) }}
-  {% if d.A and d.C %}<div class="ar-h">⚡ ŞU AN</div>{% endif %}
+  {{ kayit((d.GA or [])|selectattr('yakin')|list) }}
+  {% if d.GA and d.C %}<div class="ar-h">⚡ ŞU AN</div>{% endif %}
   {% for m in d.C %}{{ kart(m) }}{% endfor %}
 {% elif d.sekme == 'oncesi' %}
   {% set S = d.O %}
   {% if not S %}<div class="ar-bos">Şu an para girişi sinyali olan maç öncesi pazar yok.</div>{% endif %}
-  {{ kayit((d.A or [])|rejectattr('yakin')|list) }}
-  {% if d.A and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
+  {{ kayit((d.GA or [])|rejectattr('yakin')|list) }}
+  {% if d.GA and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
 {% else %}
   {% if d.karne %}

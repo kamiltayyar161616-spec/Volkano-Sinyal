@@ -422,7 +422,8 @@ def sayfa():
                                              "ne": f"para %{round(100 * r[4])} / ihtimal %{round(100 * r[3])}", "top": round(r[5]), "canli": r[6],
                                              "mac": f"{r[9]} - {r[10]}", "lig": r[12], "ko": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
                                              "an": datetime.fromtimestamp(r[13], TR).strftime("%d.%m %H:%M"), "mdk": r[14],
-                                             "sk": f"{r[15]}-{r[16]}" if r[15] is not None else None, "t": r[13]})
+                                             "sk": f"{r[15]}-{r[16]}" if r[15] is not None else None, "t": r[13],
+                                             "pay": round(100 * r[4]), "ih": round(100 * r[3])})
         for g in G:
             if g[6] is not None:
                 continue
@@ -433,7 +434,8 @@ def sayfa():
                                              "ne": f"{g[4]} dk'da +{round(g[3]):,} €".replace(",", "."), "top": round(g[13] or 0), "canli": g[5],
                                              "mac": f"{g[8]} - {g[9]}", "lig": g[11], "ko": ko.astimezone(TR).strftime("%d.%m %H:%M") if ko else "?",
                                              "an": datetime.fromtimestamp(g[12], TR).strftime("%d.%m %H:%M"), "mdk": g[14],
-                                             "sk": f"{g[15]}-{g[16]}" if g[15] is not None else None, "t": g[12]})
+                                             "sk": f"{g[15]}-{g[16]}" if g[15] is not None else None, "t": g[12],
+                                             "delta": round(g[3])})
         out["A"] = sorted(out.get("A") or [], key=lambda a_: -a_["t"])
         for a_ in out["A"]:
             try:
@@ -441,6 +443,32 @@ def sayfa():
             except Exception:
                 kt = 0
             a_["yakin"] = kt - now <= 3600
+        # 08.12 kullanıcı "profesyonel kart": maç başına tek kart, her bahis bir kez ("ne oyna" açık), ⚡ girişler toplanır
+        GA = {}
+        for a_ in sorted(out["A"], key=lambda x: x["t"]):
+            g = GA.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "ko": a_["ko"], "yakin": a_["yakin"], "B": {}, "t": 0})
+            g["t"] = max(g["t"], a_["t"])
+            L = CIZGI.get(a_["pazar"])
+            sl = str(a_["sec"]).lower()
+            if L is None:
+                ne = {"1": "Ev sahibi kazanır (1)", "x": "Beraberlik (X)", "2": "Deplasman kazanır (2)"}.get(sl, a_["sec"])
+            else:
+                n = int(L + 0.5)
+                ne = f"{L:g} Üst ({n}+ gol)" if sl in ("üst", "over") else f"{L:g} Alt (en çok {n - 1} gol)"
+            k = (a_["pazar"], sl)
+            b_ = g["B"].get(k)
+            if not b_:
+                b_ = g["B"][k] = {"ne": ne, "oran": a_["oran"], "ilk": a_["an"][-5:], "canli": a_["canli"], "mdk": a_["mdk"], "sk": a_["sk"],
+                                  "giris": 0, "n": 0, "yig": None, "son_oran": a_["oran"]}
+            b_["son_oran"] = a_["oran"]
+            if a_["tur"] == "⚡":
+                b_["giris"] += a_.get("delta") or 0; b_["n"] += 1
+            else:
+                b_["yig"] = {"pay": a_.get("pay"), "ih": a_.get("ih")}
+        out["GA"] = []
+        for g in sorted(GA.values(), key=lambda g: -g["t"]):
+            g["B"] = sorted(g["B"].values(), key=lambda b_: -(b_["giris"] or 0))
+            out["GA"].append(g)
     return out
 
 
