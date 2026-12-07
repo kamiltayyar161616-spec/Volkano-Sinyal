@@ -33,7 +33,7 @@ XB_TAZE = 150            # 1xBet'in 7M kaydı en fazla 150 sn eski
 MAX_ARTI = 0.10          # 1xBet herhangi bir seçenekte adilin %10+ üstünde ise veri bayat/uyumsuz -> maç atlanır
 MAX_ORAN = 6.0
 MIN_ORAN = 1.30          # çok kısa oranlarda (1.10 vs 1.20) marj farkı doğal, sinyal sayılmaz
-SON_DK = 80              # 80. dakikadan sonra sinyal yok (sonuç neredeyse belli)           # MS sinyali sadece 1xBet oranı <= 6 olan seçenekte (uç oranlarda % farklar gürültü)
+SON_DK = 90              # 07.12 kullanıcı: sinyaller 90. dakikaya kadar (90+ uzatmada yok)
 SON = os.path.join(KOK, "data", "xb_sapma_son.json")      # SAHA 'Uzlaşı' sekmesi: son turun bütün maçları
 
 
