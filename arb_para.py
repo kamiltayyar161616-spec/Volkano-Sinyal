@@ -464,7 +464,8 @@ def sayfa():
             if a_["tur"] == "⚡":
                 b_["giris"] += a_.get("delta") or 0; b_["n"] += 1
             else:
-                b_["yig"] = {"pay": a_.get("pay"), "ih": a_.get("ih")}
+                b_["yig"] = {"pay": a_.get("pay"), "ih": a_.get("ih"), "top": a_.get("top") or 0,
+                             "tutar": round((a_.get("pay") or 0) / 100 * (a_.get("top") or 0))}
         out["GA"] = []
         for g in sorted(GA.values(), key=lambda g: -g["t"]):
             g["B"] = sorted(g["B"].values(), key=lambda b_: -(b_["giris"] or 0))

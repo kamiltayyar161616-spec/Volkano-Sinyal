@@ -119,7 +119,7 @@
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">
       {% if b.giris %}<span class="pill" style="background:rgba(255,140,26,.18);color:#ffb25e">⚡ +{{ '{:,}'.format(b.giris).replace(',', '.') }} € yeni para{{ ' · ' ~ b.n ~ ' kez' if b.n > 1 else '' }}</span>{% endif %}
-      {% if b.yig %}<span class="pill" style="background:rgba(47,209,139,.16);color:var(--ar-gr)">💶 para %{{ b.yig.pay }} / ihtimal %{{ b.yig.ih }}</span>{% endif %}
+      {% if b.yig %}<span class="pill" style="background:rgba(47,209,139,.16);color:var(--ar-gr)">💶 {{ '{:,}'.format(b.yig.tutar).replace(',', '.') }} € / {{ '{:,}'.format(b.yig.top).replace(',', '.') }} € · para %{{ b.yig.pay }} / ihtimal %{{ b.yig.ih }}</span>{% endif %}
     </div>
     <div style="font-size:11.5px;color:var(--chalk-faint);margin-top:6px">🕒 ilk sinyal {{ b.ilk }} · {{ ('canlı ' ~ (b.mdk ~ ("'" if b.mdk and b.mdk[:1].isdigit() else '') if b.mdk else '') ~ (' skor ' ~ b.sk if b.sk else '')) if b.canli else 'maç öncesi' }}{{ ' · ilk oran ' ~ b.oran if b.oran != b.son_oran else '' }}</div>
   </div>
