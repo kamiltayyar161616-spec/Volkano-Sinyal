@@ -28,6 +28,10 @@ MIN_BURO = 10            # 1xBet hariç uzlaşıdaki büro sayısı (Volkano dah
 SAP_MIN = 0.08           # 1xBet en çok kıstığı seçenekte uzlaşı adilinin en az %8 altında
 AYRIK = 0.07             # ... ve diğer seçeneklerdeki kısıntıdan en az 7 puan fazla
 TUR_SN = 90
+ES_ZAMAN = 90            # uzlaşıya sadece 1xBet kaydıyla en fazla 90 sn farklı zamanda güncellenmiş bürolar girer
+XB_TAZE = 150            # 1xBet'in 7M kaydı en fazla 150 sn eski
+MAX_ARTI = 0.10          # 1xBet herhangi bir seçenekte adilin %10+ üstünde ise veri bayat/uyumsuz -> maç atlanır
+MAX_ORAN = 6.0           # MS sinyali sadece 1xBet oranı <= 6 olan seçenekte (uç oranlarda % farklar gürültü)
 SON = os.path.join(KOK, "data", "xb_sapma_son.json")      # SAHA 'Uzlaşı' sekmesi: son turun bütün maçları
 
 
@@ -57,11 +61,11 @@ def mac_incele(i, x, c7=None):
     skor = (x["ev"], x["dep"]); gol = sum(skor)
     H = CB.son_noktalar(CB.HDA, i, ("p1", "p2", "p3"), skor)
     xh = H.pop(XB_AD, None)
-    if not xh:
+    if not xh or xh[0] > XB_TAZE:
         return None
     PR = {}
     for b, (yas, o1, ox, o2) in H.items():
-        if min(o1, ox, o2) > 1:
+        if min(o1, ox, o2) > 1 and abs(yas - xh[0]) <= ES_ZAMAN:
             t = 1 / o1 + 1 / ox + 1 / o2
             PR[b] = (1 / o1 / t, 1 / ox / t, 1 / o2 / t)
     if len(PR) < MIN_BURO - 1:                         # Volkano en fazla 1 ekler
@@ -75,19 +79,23 @@ def mac_incele(i, x, c7=None):
     p = [mean(z[k] for z in PR.values()) for k in range(3)]
     xo = xh[1:4]
     sap = [xo[k] * p[k] - 1 for k in range(3)]          # 1xBet / adil - 1
+    if max(sap) > MAX_ARTI:                             # 1xBet bir seçenekte uzlaşıdan çok yüksek: zaman/skor uyumsuzluğu
+        return None
     S = []
     AU = None
     k = min(range(3), key=lambda j: sap[j])
     diger = max(sap[j] for j in range(3) if j != k)
-    if sap[k] <= -SAP_MIN and diger - sap[k] >= AYRIK:
+    if sap[k] <= -SAP_MIN and diger - sap[k] >= AYRIK and xo[k] <= MAX_ORAN:
         S.append(("MS", "1X2"[k], xo[k], 1 / p[k], sap[k], diger - sap[k], vk[k] if vk else None,
                   {"sap": [round(v, 3) for v in sap], "xb": xo, "adil": [round(1 / v, 2) for v in p]}))
     # Alt/Üst: uzlaşı λ (1xBet hariç) -> 1xBet'in kendi ana çizgisi için adil
     O = CB.son_noktalar(CB.OU, i, ("p3", "p1", "p2"), skor)
     xou = O.pop(XB_AD, None)
+    if xou and xou[0] > XB_TAZE:
+        xou = None
     LM = []
     for b, (yas, cz, u, a_) in O.items():
-        if u > 1 and a_ > 1:
+        if u > 1 and a_ > 1 and xou and abs(yas - xou[0]) <= ES_ZAMAN:
             try:
                 LM.append(PC._lam(cz, gol, u, a_))
             except Exception:
@@ -103,7 +111,7 @@ def mac_incele(i, x, c7=None):
         if au and aa:
             su, sa = xu / au - 1, xa / aa - 1
             AU = {"cz": cz, "xu": xu, "xa": xa, "au": round(au, 2), "aa": round(aa, 2), "su": round(100 * su, 1), "sa": round(100 * sa, 1), "lam": round(lam, 2)}
-            if min(su, sa) <= -SAP_MIN * 0.75 and abs(su - sa) >= AYRIK:
+            if min(su, sa) <= -SAP_MIN * 0.75 and abs(su - sa) >= AYRIK and max(su, sa) <= MAX_ARTI:
                 sec = "Üst" if su < sa else "Alt"
                 S.append(("AU", f"{cz:g} {sec}", xu if sec == "Üst" else xa, au if sec == "Üst" else aa, min(su, sa), abs(su - sa), None,
                           {"lam": round(lam, 2), "su": round(su, 3), "sa": round(sa, 3), "n": len(LM)}))
