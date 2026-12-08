@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}SAHA — İddaa Sinyal{% endblock %}
+{% block page_tag %}İDDAA SİNYAL{% endblock %}
+{% block subtitle %}iddaa canlıda bir takımın golüne bakan seçenekleri (takım gol Üst, MS, KG Var) Pinnacle adil fiyatının <b>yarısından ucuz</b> verirse "iddaa o takımın golünü biliyor" sayılır. Aynı anda (2 dk içinde) kaç farklı seçenek ucuzladıysa sinyalin <b>gücü</b> o kadar (1 / 2 / 3+). Geçmiş veride güç × dakika × takımın durumu (geride / berabere / önde) taranır; sadece <b>öğrenme ve sınama dönemlerinin ikisinde de kârlı</b> çıkan parametreler sinyal verir, riskli olanlar hiç gösterilmez. Sinyalden sonraki ilk 90 sn'de gelen goller "oynanamaz" sayılıp testten çıkarılır. Oyun: <b>1xBet'te o takım gol atar</b> (Takım Toplam Gol Üst), manuel. Işık: 🟢 OYNA (ilk 4 dk) · 🟡 GEÇ, oranı kontrol et (4–10 dk) · 🔴 kapandı (gol geldi / süre doldu). Bahis yok, sadece sinyal + kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block extra_style %}
+<script>
+(function(){ if (window.__sessiz) return; window.__sessiz = 1;
+  setInterval(function(){
+    if (document.hidden) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      eski.innerHTML = yeni.innerHTML; window.scrollTo(0, y);
+    }).catch(function(){});
+  }, 20000);
+})();
+</script>
+<style>
+  :root{ --is-gr:#2fd18b; --is-yl:#ffc83d; --is-rd:#ff5d5d; --is-bl:#4da3ff; --is-or:#ff8c1a; }
+  .is-hero{ display:flex; align-items:center; gap:14px; margin:8px 16px 14px; padding:14px 16px; border-radius:16px;
+            background:linear-gradient(135deg, rgba(47,209,139,.14), rgba(255,200,61,.10) 50%, rgba(255,93,93,.10)); border:1px solid rgba(255,200,61,.35); }
+  .is-hero h2{ margin:0; font-size:20px; letter-spacing:1px; font-weight:800; }
+  .is-hero h2 span{ color:var(--is-yl); }
+  .is-hero p{ margin:3px 0 0; font-size:12px; color:var(--chalk-dim); }
+  .is-tl{ display:inline-flex; flex-direction:column; gap:5px; padding:7px 6px; border-radius:12px; background:#0b1220; border:1px solid rgba(255,255,255,.12); flex:0 0 auto; }
+  .is-tl i{ width:16px; height:16px; border-radius:50%; background:rgba(255,255,255,.08); display:block; }
+  .is-tl i.g.on{ background:var(--is-gr); box-shadow:0 0 10px var(--is-gr); animation:isp 1.2s infinite; }
+  .is-tl i.y.on{ background:var(--is-yl); box-shadow:0 0 10px var(--is-yl); }
+  .is-tl i.r.on{ background:var(--is-rd); box-shadow:0 0 10px var(--is-rd); }
+  .is-tl.big i{ width:22px; height:22px; }
+  @keyframes isp{ 50%{ opacity:.45; } }
+  .is-stat{ display:flex; gap:8px; margin:0 16px 12px; flex-wrap:wrap; }
+  .is-stat div{ flex:1; min-width:70px; padding:8px 10px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--navy-line); }
+  .is-stat b{ display:block; font-size:18px; } .is-stat small{ font-size:11px; color:var(--chalk-faint); }
+  .is-tabs{ display:flex; gap:8px; margin:0 16px 12px; }
+  .is-tabs a{ flex:1; text-align:center; padding:10px 4px; border-radius:12px; border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:800; font-size:13.5px; }
+  .is-tabs a.on{ border-color:var(--is-yl); color:#fff; background:linear-gradient(135deg, rgba(255,200,61,.20), rgba(255,200,61,.05)); }
+  .is-tabs a span{ margin-left:5px; padding:0 7px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
+  .is-h{ margin:6px 16px 10px; font-size:14px; font-weight:800; letter-spacing:.8px; color:var(--chalk-dim); }
+
+  .is-card{ margin:0 16px 14px; border-radius:16px; overflow:hidden; background:linear-gradient(170deg, #17294a, #0f1a30); border:1px solid var(--navy-line); }
+  .is-card.yesil{ border:2px solid var(--is-gr); box-shadow:0 0 20px rgba(47,209,139,.25); }
+  .is-card.sari{ border:2px solid var(--is-yl); }
+  .is-card.kirmizi{ border:1px solid rgba(255,93,93,.5); opacity:.85; }
+  .is-card.bitti{ border:1px solid rgba(255,255,255,.12); }
+  .is-top{ display:flex; gap:12px; padding:12px 14px 10px; align-items:flex-start; }
+  .is-top .l{ min-width:0; flex:1; }
+  .is-mac{ font-weight:800; font-size:15.5px; line-height:1.25; }
+  .is-lig{ font-size:11.5px; color:var(--is-bl); margin-top:3px; font-weight:600; }
+  .is-zm{ font-size:11.5px; color:var(--chalk-faint); margin-top:4px; }
+  .is-top .r{ text-align:right; flex:0 0 auto; }
+  .is-skor{ display:block; font-size:22px; font-weight:800; letter-spacing:1px; }
+  .is-dk{ display:inline-block; font-size:12px; font-weight:800; color:var(--is-gr); padding:2px 8px; border-radius:8px; background:rgba(47,209,139,.12); }
+  .is-durum{ margin:0 14px 10px; padding:8px 12px; border-radius:10px; font-size:13.5px; font-weight:800; text-align:center; letter-spacing:.6px; }
+  .is-durum.yesil{ background:linear-gradient(90deg, #1fae6f, var(--is-gr)); color:#04170d; }
+  .is-durum.sari{ background:linear-gradient(90deg, #e0a91d, var(--is-yl)); color:#1d1400; }
+  .is-durum.kirmizi{ background:rgba(255,93,93,.16); color:var(--is-rd); }
+  .is-durum.bitti{ background:rgba(255,255,255,.06); color:var(--chalk-dim); }
+  .is-bet{ margin:0 14px 10px; padding:12px; border-radius:14px; background:rgba(0,0,0,.22); border:1px solid rgba(255,200,61,.35); }
+  .is-bet .ne{ display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .is-bet .ne b{ font-size:17px; } .is-bet .ne .o{ font-size:12px; color:var(--chalk-dim); text-align:right; }
+  .is-bet .ne .o b{ display:block; font-size:20px; color:var(--is-yl); }
+  .is-bet .xb{ margin-top:6px; font-size:13px; color:#ffd98a; font-weight:700; }
+  .is-g{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .is-g div{ border-radius:10px; padding:8px; background:rgba(255,255,255,.04); }
+  .is-g small{ display:block; font-size:9.5px; letter-spacing:.6px; color:var(--chalk-faint); font-weight:800; }
+  .is-g b{ display:block; font-size:16px; margin-top:2px; } .is-g em{ display:block; font-style:normal; font-size:10.5px; color:var(--chalk-dim); margin-top:1px; }
+  .is-neden{ padding:0 14px 12px; font-size:11.5px; color:var(--chalk-dim); }
+  .is-neden span{ display:inline-block; margin:3px 4px 0 0; padding:2px 8px; border-radius:8px; background:rgba(255,140,26,.12); color:#ffb25e; font-weight:700; }
+  .is-row{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0 16px 8px; padding:10px 12px; border-radius:12px;
+           background:rgba(255,255,255,.03); border:1px solid var(--navy-line); font-size:12.5px; }
+  .is-row .m{ min-width:0; flex:1; } .is-row .m b{ display:block; font-size:13.5px; }
+  .is-row .m small{ color:var(--chalk-faint); }
+  .is-row .s{ text-align:right; font-weight:800; flex:0 0 auto; }
+  .ok{ color:var(--is-gr); } .no{ color:var(--is-rd); }
+  .is-tab{ margin:0 16px 14px; border-radius:12px; overflow:hidden; border:1px solid var(--navy-line); }
+  .is-tab table{ width:100%; border-collapse:collapse; font-size:12px; }
+  .is-tab th{ text-align:left; padding:7px 8px; background:rgba(255,255,255,.05); color:var(--chalk-faint); font-size:10.5px; letter-spacing:.5px; }
+  .is-tab td{ padding:7px 8px; border-top:1px solid rgba(255,255,255,.05); }
+  .is-bos{ margin:10px 16px 16px; padding:18px; border-radius:14px; text-align:center; color:var(--chalk-dim); border:1px dashed var(--navy-line); font-size:13px; }
+</style>
+{% endblock %}
+{% block content %}
+{% set sekme = d.sekme %}
+{% macro isik(s, big=False) %}<span class="is-tl{{ ' big' if big }}"><i class="r{{ ' on' if s in ('kirmizi',) }}"></i><i class="y{{ ' on' if s == 'sari' }}"></i><i class="g{{ ' on' if s == 'yesil' }}"></i></span>{% endmacro %}
+<div class="is-hero">
+  {{ isik('yesil', True) }}
+  <div>
+    <h2>İDDAA <span>SİNYAL</span></h2>
+    <p>iddaa'nın bildiği golü 1xBet'te oyna · {{ d.calisan|length }} çalışan parametre · canlı maç {{ d.canli or 0 }}{% if d.veri_yas is not none %} · veri {{ d.veri_yas }} sn önce{% endif %}</p>
+  </div>
+</div>
+{% if d.hata %}<div class="is-bos">⚠️ {{ d.hata }}</div>{% endif %}
+{% set kr = d.karne or {} %}
+<div class="is-stat">
+  <div><b>{{ d.aktif|length }}</b><small>aktif sinyal</small></div>
+  <div><b>{% if kr.n %}%{{ (100 * kr.w / kr.n)|round|int }}{% else %}–{% endif %}</b><small>tuttu ({{ kr.w or 0 }}/{{ kr.n or 0 }})</small></div>
+  <div><b>{% if kr.roi is not none %}{{ '%+d'|format(kr.roi) }}%{% else %}–{% endif %}</b><small>ROI (1xBet ≈)</small></div>
+  <div><b>{% if kr.gol10 is not none %}%{{ kr.gol10 }}{% else %}–{% endif %}</b><small>golü 10 dk içinde</small></div>
+</div>
+<div class="is-tabs">
+  <a href="?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🚦 Canlı<span>{{ d.aktif|length }}</span></a>
+  <a href="?sekme=bitenler" class="{{ 'on' if sekme == 'bitenler' }}">🏁 Bitenler<span>{{ d.biten|length }}</span></a>
+  <a href="?sekme=parametre" class="{{ 'on' if sekme == 'parametre' }}">🧪 Parametre<span>{{ d.calisan|length }}</span></a>
+</div>
+
+{% if sekme == 'canli' %}
+  {% if not d.aktif %}
+  <div class="is-bos">Şu an sinyal yok. Sadece geçmişte kârlı çıkan parametreler sinyal verir — gelince burada 🟢 yanar.</div>
+  {% endif %}
+  {% for x in d.aktif %}
+  <div class="is-card {{ x.isik }}">
+    <div class="is-top">
+      {{ isik(x.isik) }}
+      <div class="l">
+        <div class="is-mac">{{ x.mac }}</div>
+        <div class="is-lig">{{ x.lig }}</div>
+        <div class="is-zm">🕒 sinyal {{ x.saat }} · {{ x.dk|int }}' · skor {{ x.g1 }}-{{ x.g2 }} · güç {{ x.n }}</div>
+      </div>
+      <div class="r">
+        <span class="is-skor">{{ x.simdi or (x.g1|string + '-' + x.g2|string) }}</span>
+        {% if x.simdi_dk %}<span class="is-dk">{{ x.simdi_dk }}'</span>{% endif %}
+      </div>
+    </div>
+    <div class="is-durum {{ x.isik }}">
+      {% if x.isik == 'yesil' %}🟢 OYNA · {{ (x.yas // 60)|int }} dk önce
+      {% elif x.isik == 'sari' %}🟡 GEÇ · oran düşmüş olabilir, en az {{ x.min_oran }} ise oyna
+      {% elif x.gol_yon == x.yon %}✅ GOL GELDİ · {{ x.gol_dk }} dk sonra
+      {% elif x.gol_yon %}🔴 KAPANDI · rakip gol attı ({{ x.gol_dk }} dk sonra) · oynadıysan bahis hâlâ açık
+      {% elif x.simdi and x.simdi != (x.g1|string + '-' + x.g2|string) %}🔴 KAPANDI · skor değişti
+      {% else %}🔴 KAPANDI · 10 dk doldu, yeni oynama{% endif %}
+    </div>
+    <div class="is-bet">
+      <div class="ne">
+        <div><b>⚽ {{ x.takim }} gol atar</b></div>
+        <div class="o">en az oran<b>{{ x.min_oran }}</b></div>
+      </div>
+      <div class="xb">1xBet: Takım {{ x.tno }} Toplam Gol Üst {{ x.cizgi }}{% if x.pin_oran %} · Pinnacle adil {{ x.pin_oran }}{% endif %}</div>
+      <div class="is-g">
+        <div><small>GEÇMİŞTE TUTTU</small><b class="ok">%{{ x.tut }}</b><em>bu parametrede</em></div>
+        <div><small>GOL NE ZAMAN</small><b>{% if x.zaman %}~{{ x.zaman.medyan_dk }} dk{% else %}–{% endif %}</b><em>{% if x.zaman %}10 dk içinde %{{ x.zaman['10dk'] }}{% else %}veri az{% endif %}</em></div>
+        <div><small>PARAMETRE</small><b style="font-size:12.5px">{{ x.kural }}</b><em>güç · dk · durum</em></div>
+      </div>
+    </div>
+    <div class="is-neden">iddaa'nın ucuz verdiği: {% for s in x.sec %}<span>{{ s }}</span>{% endfor %} · <a href="{{ x.link }}" target="_blank">iddaa ↗</a></div>
+  </div>
+  {% endfor %}
+
+{% elif sekme == 'bitenler' %}
+  {% if not d.biten %}<div class="is-bos">Henüz biten sinyal yok.</div>{% endif %}
+  {% for x in d.biten %}
+  <div class="is-row">
+    <div class="m"><b>{{ x.mac }}</b>
+      <small>{{ x.gun }} {{ x.saat }} · {{ x.dk|int }}' {{ x.g1 }}-{{ x.g2 }} · {{ x.takim }} gol · {{ x.kural }}{% if x.gol_yon == x.yon and x.gol_dk is defined %} · gol {{ x.gol_dk }} dk sonra{% endif %}</small></div>
+    <div class="s">{% if x.kaz is none %}…{% elif x.kaz %}<span class="ok">✅ {{ x.h }}-{{ x.a }}</span>{% else %}<span class="no">❌ {{ x.h }}-{{ x.a }}</span>{% endif %}</div>
+  </div>
+  {% endfor %}
+
+{% else %}
+  <div class="is-h">🟢 ÇALIŞAN PARAMETRELER · öğrenme | sınama</div>
+  {% if not d.calisan %}<div class="is-bos">İki dönemde de kârlı parametre yok — sistem sinyal vermez (riskli oynatmaz).</div>{% else %}
+  <div class="is-tab"><table>
+    <tr><th>Parametre</th><th>Öğrenme</th><th>Sınama</th><th>Gol</th></tr>
+    {% for k in d.calisan %}
+    <tr><td><b>{{ k.k|join(' · ') }}</b><br><small>tuttu %{{ k.tut }} · en az oran {{ k.min_oran }}</small></td>
+      <td>n {{ k.ogr.n }} · %{{ k.ogr.tut }}<br><small class="ok">ROI {{ '%+d'|format(k.ogr.roi) }}%</small></td>
+      <td>n {{ k.sin.n }} · %{{ k.sin.tut }}<br><small class="ok">ROI {{ '%+d'|format(k.sin.roi) }}%</small></td>
+      <td>{% if k.zaman %}~{{ k.zaman.medyan_dk }} dk<br><small>10dk %{{ k.zaman['10dk'] }}</small>{% else %}–{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>{% endif %}
+  <div class="is-bos" style="text-align:left">Taranan: {{ d.n_aday or 0 }} aday sinyal · {{ d.n_mac or 0 }} maç. Güç = aynı anda ucuzlayan farklı seçenek sayısı. ROI, 1xBet fiyatı ≈ 0.94 / Pinnacle ihtimali varsayımıyla. Parametreler 12 saatte bir yeniden hesaplanır.</div>
+{% endif %}
+{% endblock %}

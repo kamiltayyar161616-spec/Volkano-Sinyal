@@ -646,6 +646,19 @@ def uzlasi_page():
     return render_template("uzlasi.html", d=d, active_page="uzlasi")
 
 
+@app.route("/iddaa-sinyal")
+def iddaa_sinyal_page():
+    """08.12 kullanıcı: iddaa bir takımın golünü ucuz verirse (Pinnacle'ın yarısı) 1xBet'te o takımın golü — sadece çalışan parametreler"""
+    try:
+        import iddaa_sinyal
+        d = iddaa_sinyal.sayfa()
+    except Exception as ex:
+        d = {"aktif": [], "biten": [], "karne": {}, "calisan": [], "hata": str(ex)[:200]}
+    s = request.args.get("sekme")
+    d["sekme"] = s if s in ("bitenler", "parametre") else "canli"
+    return render_template("iddaa_sinyal.html", d=d, active_page="iddaasinyal")
+
+
 @app.route("/pin-acilis")
 def pin_acilis_page():
     """06.12 kullanıcı: Pinnacle maç öncesi son oran -> canlı ilk oran (0–3. dk, 0-0), her oran, düşen + yükselen"""
