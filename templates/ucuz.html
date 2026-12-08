@@ -90,8 +90,11 @@
 {% block content %}
 <div class="uc-m" style="margin:0 16px 8px">Son güncelleme {{ d.yas }} sn önce{% if d.yas > 120 %} · <span class="neg">bot çalışmıyor olabilir</span>{% endif %}{% if d.ozet %} · {{ d.ozet.sinyal }} sinyal (maç+skor) · {{ d.ozet.biten }} sonuçlandı{% endif %}</div>
 
-{% if d.coklu %}<div class="uc-h">🔥 AYNI ANDA 3+ SİNYAL ({{ d.coklu|length }})</div>
-{% for x in d.coklu %}
+{% set IYI = [] %}{% for x in (d.coklu or []) %}{% if not (x.grup and x.grup[1] in ('risk', 'gec')) %}{% set IYI = IYI.append(x) or IYI %}{% endif %}{% endfor %}
+{# 09.12 kullanıcı: riskli / geç 3+ sinyaller hiç gösterilmez — sadece yüksek başarılı olanlar #}
+<div class="uc-h">🔥 3+ SİNYAL — OYNANACAKLAR ({{ IYI|length }})</div>
+{% if not IYI %}<div class="uc-card uc-m">Şu an oynanacak 3+ sinyal yok. Riskli olanlar gösterilmez.</div>{% endif %}
+{% for x in IYI %}
 <div class="uc-card fire {{ 'g-' ~ x.grup[1] if x.grup else '' }}">{% if x.grup %}<div class="g3 {{ x.grup[1] }}">{{ x.grup[0] }}<small>{{ x.grup[2] }}</small></div>{% endif %}<div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
 <div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.dmin is defined %} · en düşük değer {{ x.dmin }}{% endif %}{% if x.songol is defined and x.songol is not none %} · son gol {{ (x.songol // 60)|int }} dk {{ (x.songol % 60)|int }} sn önce{% endif %}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 {% set p2 = x.p2 if x.p2 is defined else x.p1 + 1 %}{% set p2o = x.p2_oran if x.p2_oran is defined else none %}
@@ -105,7 +108,7 @@
 <div class="uc-m" style="margin-top:6px">Daha yüksek oran istersen: <b>Üst {{ p2 }}</b>{% if p2o %} @{{ p2o }}{% endif %} · 2 gol daha (%79) · 1.30 altında oynama</div>
 {% endif %}
 </div>
-{% endfor %}{% endif %}
+{% endfor %}
 
 <div class="uc-h">CANLI SİNYALLER ({{ d.liste|length }})</div>
 {% for x in d.liste %}
