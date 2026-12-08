@@ -170,15 +170,27 @@ def zaman_cizelgesi(iidler):
     return Z
 
 
-def sonraki_gol(L, t, g1, g2):
-    """t'den sonraki ilk skor değişimi -> (sn, 'EV'/'DEP') ya da None"""
-    for tt, a1, a2 in L:
-        if tt > t and (a1, a2) != (g1, g2):
-            if a1 > g1:
-                return tt - t, "EV"
-            if a2 > g2:
-                return tt - t, "DEP"
-            return None
+KALICI = 120         # 08.12 kullanıcı (Viking-Feyenoord 3-2 bitti, sistem "gol geldi" dedi): canlı skordaki gol en az 2 dk geri alınmazsa gol
+
+
+def sonraki_gol(L, t, g1, g2, simdi=None):
+    """t'den sonraki ilk GERÇEK gol -> (sn, 'EV'/'DEP') ya da None.
+    Hayalet gol (iddaa canlı skoru yazıp KALICI sn içinde geri aldıysa — VAR iptali vb.) sayılmaz.
+    simdi verilirse (canlı): KALICI sn dolmamış gol henüz kesin değil -> None"""
+    L = sorted(L)
+    for i, (tt, a1, a2) in enumerate(L):
+        if tt <= t or (a1, a2) == (g1, g2) or a1 + a2 <= g1 + g2:
+            continue
+        sonra = L[i + 1:]
+        if any(x[1] + x[2] < a1 + a2 for x in sonra if x[0] - tt <= KALICI):
+            continue                                         # geri alındı: hayalet gol
+        if simdi is not None and simdi - tt < KALICI:
+            return None                                      # henüz kesinleşmedi
+        if a1 > g1:
+            return tt - t, "EV"
+        if a2 > g2:
+            return tt - t, "DEP"
+        return None
     return None
 
 
@@ -447,10 +459,19 @@ def xb_takip(c):
     c.commit()
 
 
+_gol_ilk = [0]
+
+
 def gol_izle(c):
     """sinyalden sonraki ilk gol (zaman + kim) ve maç sonucu"""
     import iddaa_skor
-    for key, iid, t, g1, g2 in c.execute("SELECT key, iid, t, g1, g2 FROM s WHERE gol_sn IS NULL AND t > ?", (int(time.time()) - 4 * 3600,)).fetchall():
+    now = int(time.time())
+    if not _gol_ilk[0]:                                      # açılışta son 7 gün yeniden (hayalet gol düzeltmesi)
+        _gol_ilk[0] = 1
+        sor = c.execute("SELECT key, iid, t, g1, g2 FROM s WHERE t > ?", (now - 7 * 86400,)).fetchall()
+    else:
+        sor = c.execute("SELECT key, iid, t, g1, g2 FROM s WHERE kaz IS NULL AND t > ?", (now - 4 * 3600,)).fetchall()
+    for key, iid, t, g1, g2 in sor:
         L = []
         try:
             u = sqlite3.connect(f"file:{UCUZ_DB}?mode=ro", uri=True, timeout=10)
@@ -458,10 +479,10 @@ def gol_izle(c):
             u.close()
         except Exception:
             pass
-        L += [(x["t"], x["g1"], x["g2"]) for x in BUF.get(iid, [])]
-        sg = sonraki_gol(sorted(L), t, g1, g2)
-        if sg:
-            c.execute("UPDATE s SET gol_sn=?, gol_yon=? WHERE key=?", (int(sg[0]), sg[1], key))
+        if not L:                                            # tek kaynak: ucuz_bot skor tablosu; yoksa test_tum tamponu
+            L = [(x["t"], x["g1"], x["g2"]) for x in BUF.get(iid, [])]
+        sg = sonraki_gol(L, t, g1, g2, simdi=now)
+        c.execute("UPDATE s SET gol_sn=?, gol_yon=? WHERE key=?", (int(sg[0]) if sg else None, sg[1] if sg else None, key))
     for key, iid, yon_, g1, g2 in c.execute("SELECT key, iid, yon, g1, g2 FROM s WHERE kaz IS NULL AND t < ?", (int(time.time()) - 5400,)).fetchall():
         try:
             r = iddaa_skor.sonuc(iid)

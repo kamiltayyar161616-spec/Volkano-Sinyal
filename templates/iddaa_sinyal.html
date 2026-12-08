@@ -79,18 +79,25 @@
   .is-tab table{ width:100%; border-collapse:collapse; font-size:12px; }
   .is-tab th{ text-align:left; padding:7px 8px; background:rgba(255,255,255,.05); color:var(--chalk-faint); font-size:10.5px; letter-spacing:.5px; }
   .is-tab td{ padding:7px 8px; border-top:1px solid rgba(255,255,255,.05); }
-  .is-card.dn{ background:linear-gradient(170deg, #241d3d, #141228); }
-  .is-dn{ display:inline-block; margin-bottom:4px; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:800; background:rgba(180,140,255,.16); color:#c9b2ff; }
+  .is-card.dn{ background:linear-gradient(170deg, #1c2230, #12161f); }
+  .is-dn{ display:inline-block; margin-bottom:4px; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:800; background:rgba(255,255,255,.08); color:#b8bfcc; }
   .is-xb{ margin-top:10px; padding:8px; border-radius:10px; background:rgba(255,255,255,.03); font-size:11.5px; }
   .is-xb small{ display:block; font-size:9.5px; letter-spacing:.6px; color:var(--chalk-faint); font-weight:800; margin-bottom:4px; }
   .is-xb .r{ display:grid; grid-template-columns:42px 1.3fr 1fr 1fr 40px; gap:4px; padding:3px 0; border-top:1px solid rgba(255,255,255,.05); }
   .is-xb .r .y{ color:var(--chalk-faint); text-align:right; }
+  .is-gc{ display:inline-block; margin-bottom:4px; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:800; background:rgba(47,209,139,.18); color:var(--is-gr); }
+  .is-gc.sm, .is-dn.sm{ margin:0 4px 0 0; font-size:10px; padding:1px 6px; }
+  .is-card.dn{ border:1px dashed rgba(255,255,255,.18) !important; box-shadow:none !important; opacity:.82; }
+  .is-card.dn .is-bet{ border-color:rgba(255,255,255,.12); }
+  .is-tabs a.gc.on{ border-color:var(--is-gr); background:linear-gradient(135deg, rgba(47,209,139,.22), rgba(47,209,139,.05)); }
+  .is-tabs a.zy.on{ border-color:#9aa3b5; background:rgba(255,255,255,.06); }
+  .is-uy{ margin:0 16px 12px; padding:10px 12px; border-radius:12px; font-size:12.5px; background:rgba(255,255,255,.05); border:1px dashed rgba(255,255,255,.2); color:var(--chalk-dim); }
   .is-bos{ margin:10px 16px 16px; padding:18px; border-radius:14px; text-align:center; color:var(--chalk-dim); border:1px dashed var(--navy-line); font-size:13px; }
 </style>
 {% endblock %}
 {% block content %}
 {% set sekme = d.sekme %}
-{% macro isik(s, big=False) %}<span class="is-tl{{ ' big' if big }}"><i class="r{{ ' on' if s in ('kirmizi',) }}"></i><i class="y{{ ' on' if s == 'sari' }}"></i><i class="g{{ ' on' if s == 'yesil' }}"></i></span>{% endmacro %}
+{% macro isik(s, big=False, zayif=False) %}{% if zayif %}{% set s = 'yok' %}{% endif %}<span class="is-tl{{ ' big' if big }}"><i class="r{{ ' on' if s in ('kirmizi',) }}"></i><i class="y{{ ' on' if s == 'sari' }}"></i><i class="g{{ ' on' if s == 'yesil' }}"></i></span>{% endmacro %}
 <div class="is-hero">
   {{ isik('yesil', True) }}
   <div>
@@ -104,20 +111,21 @@
   <div><b>{{ d.aktif|length }}</b><small>aktif sinyal</small></div>
   <div><b>{% if kr.n %}%{{ (100 * kr.w / kr.n)|round|int }}{% else %}–{% endif %}</b><small>tuttu ({{ kr.w or 0 }}/{{ kr.n or 0 }})</small></div>
   <div><b>{% if kr.roi is not none %}{{ '%+d'|format(kr.roi) }}%{% else %}–{% endif %}</b><small>ROI (1xBet ≈)</small></div>
-  <div><b>{% if kr.gol10 is not none %}%{{ kr.gol10 }}{% else %}–{% endif %}</b><small>golü 10 dk içinde</small></div>
+  <div><b>{% if kr.gol10 is defined and kr.gol10 is not none %}%{{ kr.gol10 }}{% else %}–{% endif %}</b><small>golü 10 dk içinde</small></div>
 </div>
 <div class="is-tabs">
-  <a href="?sekme=canli" class="{{ 'on' if sekme == 'canli' }}">🚦 Canlı<span>{{ d.aktif|length }}</span></a>
-  <a href="?sekme=bitenler" class="{{ 'on' if sekme == 'bitenler' }}">🏁 Bitenler<span>{{ d.biten|length }}</span></a>
-  <a href="?sekme=parametre" class="{{ 'on' if sekme == 'parametre' }}">🧪 Parametre<span>{{ d.calisan|length }}</span></a>
+  <a href="?sekme=canli" class="gc {{ 'on' if sekme == 'canli' }}">💪 GÜÇLÜ<span>{{ d.aktif|length }}</span></a>
+  <a href="?sekme=zayif" class="zy {{ 'on' if sekme == 'zayif' }}">⚪ Zayıf<span>{{ (d.deneme or [])|length }}</span></a>
+  <a href="?sekme=bitenler" class="{{ 'on' if sekme == 'bitenler' }}">🏁 Biten<span>{{ d.biten|length }}</span></a>
+  <a href="?sekme=parametre" class="{{ 'on' if sekme == 'parametre' }}">🧪 Kural<span>{{ d.calisan|length }}</span></a>
 </div>
 
 {% macro kart(x) %}
   <div class="is-card {{ x.isik }}{{ ' dn' if x.tip == 'deneme' }}">
     <div class="is-top">
-      {{ isik(x.isik) }}
+      {{ isik(x.isik, zayif=(x.tip == 'deneme')) }}
       <div class="l">
-        {% if x.tip == 'deneme' %}<span class="is-dn">🧪 DENEME · güç {{ x.n }} · kanıtlanmamış</span>{% endif %}
+        {% if x.tip == 'deneme' %}<span class="is-dn">⚪ ZAYIF SİNYAL · güç {{ x.n }} · OYNAMA, sadece izle</span>{% else %}<span class="is-gc">💪 GÜÇLÜ SİNYAL · kanıtlanmış kural</span>{% endif %}
         <div class="is-mac">{{ x.mac }}</div>
         <div class="is-lig">{{ x.lig }}</div>
         <div class="is-zm">🕒 sinyal {{ x.saat }} · {{ x.dk|int }}' · skor {{ x.g1 }}-{{ x.g2 }} · güç {{ x.n }}</div>
@@ -127,8 +135,10 @@
         {% if x.simdi_dk %}<span class="is-dk">{{ x.simdi_dk }}'</span>{% endif %}
       </div>
     </div>
-    <div class="is-durum {{ x.isik }}">
-      {% if x.isik == 'yesil' %}🟢 {{ 'OYNA' if x.tip == 'ana' else 'TAZE' }} · {{ (x.yas // 60)|int }} dk önce
+    <div class="is-durum {{ 'bitti' if x.tip == 'deneme' and x.kaz is none and not x.gol_yon else x.isik }}">
+      {% if x.kaz is not none %}{{ '✅ TUTTU' if x.kaz else '❌ YATTI' }} · maç {{ x.h }}-{{ x.a }} bitti
+      {% elif x.tip == 'deneme' and not x.gol_yon and x.isik in ('yesil', 'sari') %}⚪ ZAYIF · izle, oynama · {{ (x.yas // 60)|int }} dk önce
+      {% elif x.isik == 'yesil' %}🟢 OYNA · {{ (x.yas // 60)|int }} dk önce
       {% elif x.isik == 'sari' %}🟡 GEÇ{% if x.min_oran %} · oran düşmüş olabilir, en az {{ x.min_oran }} ise oyna{% else %} · {{ (x.yas // 60)|int }} dk önce{% endif %}
       {% elif x.gol_yon == x.yon %}✅ GOL GELDİ · {{ x.gol_dk }} dk sonra
       {% elif x.gol_yon %}🔴 KAPANDI · rakip gol attı ({{ x.gol_dk }} dk sonra) · oynadıysan bahis hâlâ açık
@@ -165,10 +175,13 @@
 {% endmacro %}
 {% if sekme == 'canli' %}
   {% if not d.aktif %}
-  <div class="is-bos">Şu an ana sinyal yok. Sadece geçmişte kârlı çıkan parametreler 🟢 OYNA verir.</div>
+  <div class="is-bos">Şu an GÜÇLÜ sinyal yok. Sadece kanıtlanmış kural 🟢 OYNA verir — gelince burada yanar.</div>
   {% endif %}
   {% for x in d.aktif %}{{ kart(x) }}{% endfor %}
-  <div class="is-h">🧪 DENEME · güç 2 / 3+ · kanıtlanmamış{% if d.karne_d and d.karne_d.n %} · karne %{{ (100 * d.karne_d.w / d.karne_d.n)|round|int }} ({{ d.karne_d.w }}/{{ d.karne_d.n }}){% if d.karne_d.roi is not none %} ROI {{ '%+d'|format(d.karne_d.roi) }}%{% endif %}{% endif %}</div>
+
+{% elif sekme == 'zayif' %}
+  <div class="is-uy">⚪ ZAYIF SİNYALLER kanıtlanmamış: geçmiş testte zarar etti. <b>Oynama</b>, sadece izle — 1xBet takibiyle iddaa'nın önde olup olmadığı ölçülüyor.</div>
+  <div class="is-h">⚪ ZAYIF · güç 2 / 3+{% if d.karne_d and d.karne_d.n %} · karne %{{ (100 * d.karne_d.w / d.karne_d.n)|round|int }} ({{ d.karne_d.w }}/{{ d.karne_d.n }}){% if d.karne_d.roi is not none %} ROI {{ '%+d'|format(d.karne_d.roi) }}%{% endif %}{% endif %}</div>
   {% if not d.deneme %}<div class="is-bos">Şu an deneme sinyali yok. Geçmiş testte bunlar zarar etti; 1xBet takibiyle iddaa'nın önde olup olmadığı ölçülüyor.</div>{% endif %}
   {% for x in d.deneme %}{{ kart(x) }}{% endfor %}
 
@@ -177,7 +190,7 @@
   {% for x in d.biten %}
   <div class="is-row">
     <div class="m"><b>{{ x.mac }}</b>
-      <small>{{ x.gun }} {{ x.saat }} · {{ x.dk|int }}' {{ x.g1 }}-{{ x.g2 }} · {{ x.takim }} gol · {% if x.tip == 'deneme' %}🧪 {% endif %}{{ x.kural }}{% if x.gol_yon == x.yon and x.gol_dk is defined %} · gol {{ x.gol_dk }} dk sonra{% endif %}</small></div>
+      <small>{% if x.tip == 'deneme' %}<span class="is-dn sm">⚪ ZAYIF</span>{% else %}<span class="is-gc sm">💪 GÜÇLÜ</span>{% endif %} {{ x.gun }} {{ x.saat }} · {{ x.dk|int }}' {{ x.g1 }}-{{ x.g2 }} · {{ x.takim }} gol · {{ x.kural }}{% if x.gol_yon == x.yon and x.gol_dk is defined %} · gol {{ x.gol_dk }} dk sonra{% endif %}</small></div>
     <div class="s">{% if x.kaz is none %}…{% elif x.kaz %}<span class="ok">✅ {{ x.h }}-{{ x.a }}</span>{% else %}<span class="no">❌ {{ x.h }}-{{ x.a }}</span>{% endif %}</div>
   </div>
   {% endfor %}
