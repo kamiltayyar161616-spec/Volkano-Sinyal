@@ -1,8 +1,8 @@
-"""Ucuz A/Ü sonuç kontrolü — SADECE OKUR (veritabanı salt-okuma açılır, hiçbir şey yazmaz).
-Kayıtlı maç sonu skoru (iz / kupon tablosu) şu kontrollerle karşılaştırılır:
-  1) iddaa'nın resmi sonuç kaydı (iddaa_skor, bitmiş maç) şimdi farklı mı?
-  2) imkânsız skor: kayıtlı sonuç, maç içinde görülen skordan (sinyal anı + canlı skor tablosu) daha az gollü mü?
-Kullanım: python3 ucuz_skor_kontrol.py [gün=14]"""
+"""Ucuz A/Ü sonuç kontrolü.
+  python3 ucuz_skor_kontrol.py [gün=14]          # SADECE OKUR: iddaa'nın resmi sonucuyla uyuşmayan kayıtları listeler
+  python3 ucuz_skor_kontrol.py duzelt [gün=14]   # uyuşmayanları iddaa resmi sonucuna çevirir (iz, kupon, bkupon: skor + tuttu/yattı)
+Kaynak: iddaa resmi sonuç kaydı (iddaa_skor, bitmiş maç). Resmi sonucu olmayan maçlara dokunulmaz.
+'Maç içinde görülen skordan az' kayıtlar sadece sayılır: iddaa canlı skorunun yazıp geri aldığı (VAR iptali) goller — hata değil."""
 import os
 import sqlite3
 import sys
@@ -10,42 +10,49 @@ import time
 
 import iddaa_skor
 
-GUN = int(sys.argv[1]) if len(sys.argv) > 1 else 14
+A = [a for a in sys.argv[1:] if a != "duzelt"]
+DUZELT = "duzelt" in sys.argv[1:]
+GUN = int(A[0]) if A else 14
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ucuz_bot.db")
-c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=30)
+c = sqlite3.connect(DB if DUZELT else f"file:{DB}?mode=ro", uri=not DUZELT, timeout=30)
 sinir = int(time.time()) - GUN * 86400
 
-M = {}                                   # iid -> {mac, kayıtlı skorlar, en yüksek canlı ev/dep golü}
-for tablo in ("iz", "kupon"):
+TABLO = {"iz": "SELECT key, iid, mac, g1, g2, h, a, NULL, NULL FROM iz WHERE t > ? AND h IS NOT NULL",
+         "kupon": "SELECT key, iid, mac, g1, g2, h, a, bahis, cizgi FROM kupon WHERE t > ? AND h IS NOT NULL",
+         "bkupon": "SELECT key, iid, mac, g1, g2, h, a, 'Üst', cizgi FROM bkupon WHERE t > ? AND h IS NOT NULL"}
+R = []
+for tb, q in TABLO.items():
     try:
-        R = c.execute(f"SELECT iid, mac, g1, g2, h, a FROM {tablo} WHERE t > ? AND h IS NOT NULL", (sinir,)).fetchall()
+        R += [(tb, *r) for r in c.execute(q, (sinir,)).fetchall()]
     except sqlite3.OperationalError:
-        continue
-    for iid, mac, g1, g2, h, a in R:
-        x = M.setdefault(iid, {"mac": mac, "kay": set(), "tablo": set(), "m1": 0, "m2": 0})
-        x["kay"].add((h, a)); x["tablo"].add(tablo)
-        x["m1"] = max(x["m1"], g1 or 0); x["m2"] = max(x["m2"], g2 or 0)
-for iid, x in M.items():
-    r = c.execute("SELECT MAX(g1), MAX(g2) FROM skor WHERE iid=?", (iid,)).fetchone()
-    if r and r[0] is not None:
-        x["m1"] = max(x["m1"], r[0]); x["m2"] = max(x["m2"], r[1])
-c.close()
+        pass
+RES = {}
+yanlis, hayalet, mac_say = [], 0, set()
+for tb, key, iid, mac, g1, g2, h, a, bahis, cz in R:
+    mac_say.add(iid)
+    if iid not in RES:
+        try:
+            RES[iid] = iddaa_skor.sonuc(iid)
+        except Exception:
+            RES[iid] = None
+    r = RES[iid]
+    if r and r[0] is not None and (h, a) != (r[0], r[1]):
+        yanlis.append((tb, key, iid, mac, h, a, r[0], r[1], bahis, cz))
+    elif h + a < (g1 or 0) + (g2 or 0):
+        hayalet += 1
 
-n_idd = n_imk = n_cok = 0
-print(f"=== Ucuz A/Ü sonuç kontrolü · son {GUN} gün · sonuçlanmış maç {len(M)} ===")
-for iid, x in sorted(M.items()):
-    sor = []
-    if len(x["kay"]) > 1:
-        n_cok += 1; sor.append(f"aynı maça farklı skorlar kayıtlı {sorted(x['kay'])}")
-    try:
-        r = iddaa_skor.sonuc(iid)
-    except Exception:
-        r = None
-    for h, a in x["kay"]:
-        if r and r[0] is not None and (h, a) != (r[0], r[1]):
-            n_idd += 1; sor.append(f"iddaa resmi sonuç {r[0]}-{r[1]}")
-        if h < x["m1"] or a < x["m2"]:
-            n_imk += 1; sor.append(f"İMKÂNSIZ: maç içinde {x['m1']}-{x['m2']} görülmüş")
-    if sor:
-        print(f"❌ {iid} {str(x['mac'])[:40]:40} kayıt {', '.join(f'{h}-{a}' for h, a in x['kay'])} · {' · '.join(sor)} · ({'/'.join(sorted(x['tablo']))})")
-print(f"\nözet: iddaa resmi sonuçla uyuşmayan {n_idd} · imkânsız (maç içi skordan az) {n_imk} · çift kayıt {n_cok} · toplam maç {len(M)}")
+print(f"=== Ucuz A/Ü sonuç kontrolü · son {GUN} gün · {len(mac_say)} maç · {len(R)} kayıt ===")
+for tb, key, iid, mac, h, a, rh, ra, bahis, cz in yanlis:
+    print(f"❌ {tb:6} {str(mac)[:40]:40} kayıt {h}-{a} → iddaa resmi {rh}-{ra}" + (f" · {bahis} {cz or ''}" if bahis else ""))
+    if DUZELT:
+        if tb == "iz":
+            c.execute("UPDATE iz SET h=?, a=? WHERE key=?", (rh, ra, key))
+        else:
+            w = (rh > ra) if bahis == "MS 1" else (ra > rh) if bahis == "MS 2" else (rh + ra > cz)
+            c.execute(f"UPDATE {tb} SET h=?, a=?, kaz=? WHERE key=?", (rh, ra, int(w), key))
+if DUZELT:
+    c.commit()
+print(f"\nözet: iddaa resmi sonuçla uyuşmayan {len(yanlis)} kayıt ({len({y[2] for y in yanlis})} maç)"
+      + (" · DÜZELTİLDİ" if DUZELT else " · düzeltmek için: duzelt")
+      + f" · iptal edilen gol (hata değil) {hayalet}")
+c.close()
