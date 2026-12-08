@@ -183,6 +183,8 @@ bol("son golden bu yana", lambda s: None if s["songol"] is None else "<2 dk (gol
 bol("skor", lambda s: "0-0" if s["g"] == 0 else "1 gol" if s["g"] == 1 else "2 gol" if s["g"] == 2 else "3+ gol")
 bol("genç/kadın/rezerv", lambda s: "evet" if s["genc"] else "hayır")
 bol("kırmızı kart", lambda s: "var" if s["kirm"] else "yok")
+bol("SON GOL × EN DÜŞÜK DEĞER", lambda s: None if s["songol"] is None else
+    ("gol yeni <2dk" if s["songol"] < 120 else "gol eski ≥2dk") + " · " + ("dmin 0.15-0.20" if 0.15 <= s["dmin"] < 0.20 else "dmin diğer"))
 
 print(f"\n=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · sonuç: Goaloo › iddaa resmi › bot kaydı ===")
 print(f"\n--- {'BÜTÜN SİNYALLER' if HEPSI else 'KAYBEDENLER (+2 gol gelmedi)'} ---")
