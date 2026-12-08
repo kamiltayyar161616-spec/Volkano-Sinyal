@@ -49,6 +49,22 @@ def curl_oku():
     if not os.path.exists(CURL):
         raise SystemExit(f"❌ {CURL} yok — 1xBet bahis isteğini 'Copy as cURL (bash)' ile bu dosyaya kaydet")
     t = open(CURL).read().replace("\\\n", " ").replace("^\n", " ")
+    if not t.lstrip().startswith("curl"):                   # telefondan (Eruda): 1. satır adres, kalanı JSON gövde; çerez ~/bet.cookie
+        sat = t.strip().split("\n", 1)
+        if len(sat) < 2:
+            raise SystemExit("❌ bet.curl biçimi: 1. satır bahis adresi, sonraki satır(lar) istek gövdesi (JSON)")
+        H = {"Content-Type": "application/json", "Accept": "application/json, text/plain, */*", "X-Requested-With": "XMLHttpRequest",
+             "User-Agent": S.headers["User-Agent"]}
+        ck = os.path.join(EV, "bet.cookie")
+        if os.path.exists(ck):
+            H["Cookie"] = open(ck).read().strip().strip('"')
+        try:
+            g = json.loads(sat[1].strip())
+        except ValueError:
+            raise SystemExit("❌ gövde JSON değil — Eruda'da isteğin 'Request Payload / Body' kısmını kopyala")
+        u = sat[0].strip()
+        H["Origin"] = "/".join(u.split("/")[:3]); H["Referer"] = H["Origin"] + "/tr/live"
+        return u, H, g
     p = shlex.split(t)
     url, H, veri = None, {}, None
     i = 0
