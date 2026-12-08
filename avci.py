@@ -501,8 +501,9 @@ def _sonuc_7m(mid, ev, dep, ko):
         i = _m7id[mid] = b[1]
     st, body = A.get(f"https://data.7mdt.com/goaldata/en/{i}.js")
     gl = A.goller_oku(body) if st == 200 else None
-    gs = [g for _, g in (gl or []) if g and g[0].isdigit()]
-    skor = A.skor_al(gs[-1] if gs else None, json.dumps(gl) if gl is not None else None, str(ko)[:16])
+    gs = [g for _, g in (gl or []) if g and g[0].isdigit() and "-" in g]
+    son = max(gs, key=lambda s: sum(int(x) for x in s.split("-"))) if gs else None   # sıra garantisi yok: en çok gollü skor
+    skor = A.skor_al(son, json.dumps(gl) if gl is not None else None, str(ko)[:16])
     return tuple(int(v) for v in skor.split("-")) if skor else None
 
 
@@ -547,14 +548,16 @@ def sonuclandir(sure=60):
             if not (r and r[0] in ("finished", "void")) and mid in bulunan:
                 r = bulunan[mid]
             elif not (r and r[0] in ("finished", "void")) and _dt(ko) < now - timedelta(minutes=130) and time.time() - t0 < sure:
-                try:                         # NowGoal engelli/eksik: önce 7M, olmazsa iddaa
-                    s7 = _sonuc_7m(mid, ev, dep, ko)
-                    time.sleep(0.5)
+                # 08.12 kullanıcı (Bayern U19 2-2 -> 0-1 TUTTU): 7M gol listesi maç bitince eksik kalabiliyor (son goller yok).
+                # Sıra: NowGoal (yukarıda) -> iddaa sonuç kaydı -> 7M sadece maçtan 6 saat sonra hâlâ hiçbir kaynak yoksa.
+                try:
+                    s7 = _sonuc_iddaa(ev, dep, ko)
                 except Exception:
                     s7 = None
-                if not s7:                   # 7M'de yoksa iddaa sonuç sayfası
+                if not s7 and _dt(ko) < now - timedelta(hours=6):
                     try:
-                        s7 = _sonuc_iddaa(ev, dep, ko)
+                        s7 = _sonuc_7m(mid, ev, dep, ko)
+                        time.sleep(0.5)
                     except Exception:
                         s7 = None
                 if s7:
