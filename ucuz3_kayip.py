@@ -21,9 +21,12 @@ SK = defaultdict(list)
 for iid, t, g1, g2 in u.execute("SELECT iid, t, g1, g2 FROM skor ORDER BY t"):
     SK[iid].append((t, g1, g2))
 G = defaultdict(lambda: defaultdict(list))
-for t, iid, mac, lig, dk, g1, g2, cz, o, adil, r, kirm, dus in u.execute(
-        "SELECT t, iid, mac, lig, dk, g1, g2, cz, oran, adil, r, kirmizi, idd_dus FROM iz WHERE t > ? AND sinyal LIKE 'Üst%' ORDER BY t", (sinir,)):
+KAY = {}                                                  # iz'e kaydedilmiş sonuç (iddaa / Goaloo / 7M) — resmi sonuç yoksa
+for t, iid, mac, lig, dk, g1, g2, cz, o, adil, r, kirm, dus, h, a in u.execute(
+        "SELECT t, iid, mac, lig, dk, g1, g2, cz, oran, adil, r, kirmizi, idd_dus, h, a FROM iz WHERE t > ? AND sinyal LIKE 'Üst%' ORDER BY t", (sinir,)):
     G[(iid, g1, g2)][t // 60].append(dict(t=t, mac=mac, lig=lig or "", dk=dk, cz=cz, o=o, adil=adil, r=r, kirm=kirm, dus=dus))
+    if h is not None:
+        KAY[iid] = (h, a)
 
 
 def ilk_gol(iid, t, g):
@@ -48,7 +51,15 @@ def son_gol(iid, t, g):
 
 S = []
 for (iid, g1, g2), D in G.items():
-    m, an = max(D.items(), key=lambda z: (len({x["cz"] for x in z[1]}), -z[0]))
+    # 09.12: canlı kart aynı taramada ucuz olan çizgileri sayar; iz'e her çizgi ilk ucuzladığında yazılır -> 5 dk penceresinde say
+    R_ = sorted((x for v in D.values() for x in v), key=lambda x: x["t"])
+    en = None
+    for i, x in enumerate(R_):
+        pen = [y for y in R_[i:] if y["t"] - x["t"] <= 300]
+        k = len({y["cz"] for y in pen})
+        if en is None or k > en[0]:
+            en = (k, pen)
+    an = en[1]
     czs = sorted({x["cz"] for x in an})
     if len(czs) < EN_AZ:
         continue
@@ -59,31 +70,38 @@ for (iid, g1, g2), D in G.items():
         r = iddaa_skor.sonuc(iid)
     except Exception:
         r = None
+    kaynak = "iddaa"
     if not r or r[0] is None:
-        continue
+        r, kaynak = KAY.get(iid), "kayıt"
     g = g1 + g2
+    if not r:                                            # sonuç yok: maç sürüyor / sonuç gelmedi -> canlı skorla göster
+        L = SK.get(iid) or []
+        r, kaynak = ((L[-1][1], L[-1][2]) if L else (g1, g2)), "CANLI"
     ek = r[0] + r[1] - g
     rs = [x["r"] for x in an]
     lig = x0["lig"].lower() + " " + x0["mac"].lower()
-    S.append(dict(n=len(czs), t=an[0]["t"], mac=x0["mac"], lig=x0["lig"], dk=x0["dk"], skor=f"{g1}-{g2}", g=g, son=f"{r[0]}-{r[1]}", ek=ek,
+    S.append(dict(kaynak=kaynak, n=len(czs), t=an[0]["t"], mac=x0["mac"], lig=x0["lig"], dk=x0["dk"], skor=f"{g1}-{g2}", g=g, son=f"{r[0]}-{r[1]}", ek=ek,
                   dmin=min(rs), dmax=max(rs), alt=czs[0], alt_fark=czs[0] - g, p_alt=round(1 / x0["adil"], 2) if x0["adil"] else None,
                   dus=max((x["dus"] or 0) for x in an), kirm=any(x["kirm"] for x in an), ilk=ilk_gol(iid, an[0]["t"], g),
                   songol=son_gol(iid, an[0]["t"], g),
                   genc=bool(re.search(r"u1\d|u2\d|youth|reserve|\(k\)|women|kadın|\(w\)", lig))))
 S.sort(key=lambda s: s["t"])
 
-print(f"=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · iddaa resmi sonuç ===")
+print(f"=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · sonuç: iddaa resmi, yoksa bot kaydı, yoksa canlı skor ===")
 print("tarih saat  dk skor  n dmin dmax altÇz p_alt düşüş songol  genç kırm | son   ek  +1 +2 ilkgol | maç")
 for s in S:
     print(f"{datetime.fromtimestamp(s['t'], TR):%d.%m %H:%M} {s['dk']:3.0f} {s['skor']:4} {s['n']} {s['dmin']:.2f} {s['dmax']:.2f} "
           f"{s['alt']:4g} {s['p_alt'] or 0:5.2f} {s['dus'] or 0:5.2f} {(str(s['songol'] // 60) + 'dk') if s['songol'] is not None else '-':>6} "
           f"{'E' if s['genc'] else '-':>4} {'🟥' if s['kirm'] else '-':>4} | {s['son']:5} {s['ek']:2d} {'✓' if s['ek'] >= 1 else '✗':>3} {'✓' if s['ek'] >= 2 else '✗':>2} "
-          f"{(str(round(s['ilk'] / 60, 1)) + 'dk') if s['ilk'] is not None else 'yok':>6} | {s['mac'][:34]}")
+          f"{(str(round(s['ilk'] / 60, 1)) + 'dk') if s['ilk'] is not None else 'yok':>6} | {s['mac'][:34]}"
+          + ("  ⏳ SÜRÜYOR/sonuç yok (canlı skor)" if s["kaynak"] == "CANLI" else ""))
 
 
 def bol(ad, f):
     D = defaultdict(list)
     for s in S:
+        if s["kaynak"] == "CANLI":
+            continue
         k = f(s)
         if k is not None:
             D[k].append(s)
