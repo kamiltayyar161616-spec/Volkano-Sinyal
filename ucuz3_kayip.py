@@ -24,6 +24,18 @@ GENEL = {"real", "sporting", "atletico", "athletic", "inter", "dinamo", "dynamo"
 _GLH = {"L": None}
 
 
+def EK(ad):
+    """09.12 kullanıcı: U21 / U19 / kadın / rezerv A takımıyla ve birbiriyle KARIŞMASIN — iddaa ve Goaloo yazımları tek biçime"""
+    x = str(ad)
+    x = re.sub(r"(?i)\bu[\s\-_]?(\d{2})\b", r" u\1 ", x)                    # U-19, U 19, U_19 -> u19
+    x = re.sub(r"(?i)\((k|w|f|bayan|kad[ıi]n)\)|\b(kad[ıi]n|bayan|ladies|femin\w*|women|frauen|dames)\b", " women ", x)
+    x = re.sub(r"(?i)\b(yth|youth|gen[çc]ler|gen[çc]|jun\w*|juvenil\w*|primavera)\b", " youth ", x)
+    x = re.sub(r"(?i)\b(res|reserves?|rezerv|amat\w*|am)\b\.?|^\s*jong\b", " res ", x)   # Jong Ajax = Ajax rezerv
+    x = re.sub(r"(?i)\b(ii|b)\s*$", " res ", x.strip())                       # sondaki II / B = ikinci takım
+    k = IA._ek(x)
+    return {"res" if z in ("ii", "b") else z for z in k}
+
+
 def goaloo_ham():
     if _GLH["L"] is None:
         _GLH["L"] = []
@@ -38,7 +50,7 @@ def goaloo_ham():
                 except Exception:
                     continue
                 _GLH["L"].append(dict(ev=ev, dep=dep, e=IA._norm(ev), d=IA._norm(dep), bt=bt, du=int(durum), h=int(h), a=int(a),
-                                      ek=IA._ek(ev) | IA._ek(dep)))
+                                      ek=EK(ev) | EK(dep)))
             if len(_GLH["L"]) > 20:
                 break
     return _GLH["L"]
@@ -50,7 +62,7 @@ def U_goaloo(mac, t, dk):
         ev, dep = mac.split(" - ", 1)
     except ValueError:
         return None, "ad bölünemedi"
-    e, d, ek = IA._norm(ev), IA._norm(dep), IA._ek(ev) | IA._ek(dep)
+    e, d, ek = IA._norm(ev), IA._norm(dep), EK(ev) | EK(dep)
     bas = t - 60 * ((dk or 0) + (15 if (dk or 0) > 45 else 0))
     aday = [g for g in goaloo_ham() if g["ek"] == ek and abs(g["bt"] - bas) <= 90 * 60
             and (e & g["e"]) - GENEL and (d & g["d"]) - GENEL]
