@@ -452,6 +452,7 @@ def tur(c):
             _coklu[e["i"]] = {"t": now, "mac": mac, "dk": int(dk), "skor": f"{g1}-{g2}", "n": len(ust_bu), "kirmizi": kirmizi,
                               "cizgiler": [{"c": L, "o": o_, "r": rr} for L, o_, rr in ust_bu],
                               "orta": oc[0], "orta_oran": oc[1], "p1": g + 0.5, "p1_oran": p1,
+                              "p2": g + 1.5, "p2_oran": (CZ.get(g + 1.5) or (None, None))[0],   # 09.12 kullanıcı: OYNA = +2 gol
                               "barem": [{"c": L, "ust": u, "alt": a_} for L, (u, a_) in sorted(CZ.items()) if L > g],
                               "iid": e["i"], "link": IDLINK.format(e["i"]), "mid": mid, "g1": g1, "g2": g2, "lig": lig,
                               "ilk": ilk, "ilk_dk": ilk_dk, "ilk_saat": datetime.fromtimestamp(ilk, TR).strftime("%H:%M"),
@@ -779,7 +780,11 @@ def ates_ozet(TUM):
         z = GR.setdefault(g["ates"]["grup"][0], {"ad": g["ates"]["grup"][0], "css": g["ates"]["grup"][1], "n": 0, "g0": 0, "g1": 0, "g2": 0, "g3": 0})
         z["n"] += 1; z["g0"] += ek <= 0; z["g1"] += ek >= 1; z["g2"] += ek >= 2; z["g3"] += ek >= 3
     sira = {"risk": 0, "gol": 1, "hiz": 2, "gec": 3}
-    return {"n": len(L), "biten": len(B), "tutan": w, "roi": round(100 * net / len(B)) if B else None,
+    B2 = [g for g in L if g["ates"].get("tut2") is not None and (g["ates"].get("grup") or ("", ""))[1] != "gec"]
+    B2o = [g for g in B2 if g["ates"].get("p2_oran")]
+    p2 = {"biten": len(B2), "tutan": sum(1 for g in B2 if g["ates"]["tut2"]), "n_oran": len(B2o),
+          "roi": round(100 * sum((g["ates"]["p2_oran"] - 1) if g["ates"]["tut2"] else -1 for g in B2o) / len(B2o)) if B2o else None}
+    return {"n": len(L), "biten": len(B), "tutan": w, "roi": round(100 * net / len(B)) if B else None, "p2": p2,
             "gruplar": sorted(GR.values(), key=lambda z: (sira.get(z["css"], 9), z["ad"])),
             "L": [{"mac": g["mac"], "lig": g.get("lig"), "skor": g["skor"], "son": g["son"], "link": g.get("link"),
                    "tarih": g["s"][0]["t"][:5], **g["ates"]} for g in L]}
@@ -789,11 +794,11 @@ def tum(c):
     """Bütün sinyaller: maç+skor grupları; her grupta kaçıncı dakikada hangi çizgiler ucuz göründü, aynı anda kaç sinyal, sonuç"""
     G = {}
     LIG = {i: l for i, l in c.execute("SELECT iid, MAX(lig) FROM iz GROUP BY iid")}
-    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn, idus in c.execute(
-            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn, idd_dus FROM iz ORDER BY t"):
+    for t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gsn, idus, czj in c.execute(
+            "SELECT t, iid, mac, dk, g1, g2, sinyal, cz, oran, adil, r, h, a, gol_sn, idd_dus, cizgiler FROM iz ORDER BY t"):
         G.setdefault((iid, g1, g2), {"mac": mac, "lig": LIG.get(iid) or "", "iid": iid, "link": IDLINK.format(iid), "skor": f"{g1}-{g2}", "son": f"{h}-{a}" if h is not None else None, "s": []})["s"].append(
             {"t": datetime.fromtimestamp(t, TR).strftime("%d.%m %H:%M:%S"), "ts": t, "dk": int(dk), "sinyal": sinyal, "cz": cz, "oran": oran, "adil": adil, "r": r, "dus": idus,
-             "gol": (None if gsn is None else "gol yok" if gsn < 0 else f"gol +{gsn} sn"),
+             "gol": (None if gsn is None else "gol yok" if gsn < 0 else f"gol +{gsn} sn"), "czj": czj,
              "tut": (h + a > cz) if h is not None and cz is not None and sinyal.startswith("Üst") else
                     (h + a < cz) if h is not None and cz is not None and sinyal.startswith("Alt") else None})
     out = []
@@ -806,10 +811,24 @@ def tum(c):
         us = sorted((x for x in en if x["sinyal"].startswith("Üst")), key=lambda x: x["cz"])
         if len(us) >= 3:
             oc = us[(len(us) - 1) // 2]
+            gg = sum(map(int, g["skor"].split("-")))
+            try:
+                p2o = json.loads(oc.get("czj") or "{}").get(str(gg + 1.5))       # 09.12: +2 gol (skor+1.5 Üst) sinyal anındaki iddaa oranı
+            except (ValueError, TypeError):
+                p2o = None
+            son_t = sum(map(int, g["son"].split("-"))) if g["son"] else None
             g["ates"] = {"orta": oc["cz"], "oran": oc["oran"], "dk": oc["dk"], "saat": oc["t"][6:11], "n": len(us),
+                         "p2": gg + 1.5, "p2_oran": p2o, "tut2": None if son_t is None else son_t - gg >= 2,
                          "tut": oc["tut"], "dmin": round(min(x["r"] for x in us), 3),
                          "grup": grup3(us[0]["dk"], [x["r"] for x in us], max((x["dus"] or 0) for x in us))}
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
+        if g.get("ates") and not g["son"]:                    # 09.12: sürüyor -> canlı skor (çizgi geçildiyse kartta "tuttu (canlı)")
+            r_ = c.execute("SELECT g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (g["iid"],)).fetchone()
+            if r_:
+                g["ates"]["simdi"] = f"{r_[0]}-{r_[1]}"
+                g["ates"]["canli2"] = r_[0] + r_[1] > g["ates"]["p2"]
+        for x in g["s"]:
+            x.pop("czj", None)
         out.append(g)
     out.sort(key=lambda g: (g["son"] is not None, -g["s"][0]["ts"]))     # 30.11: bekleyenler üstte, sonuçlananlar altta
     return out

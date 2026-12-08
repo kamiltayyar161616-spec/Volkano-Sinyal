@@ -31,6 +31,8 @@
   .uc-play .pk b{ display:block; font-size:18px; color:#ffb347; } .uc-play .pk i{ font-style:normal; font-size:15px; font-weight:700; color:#fff; }
   .fire .uc-cz span{ font-size:12px; padding:5px 8px; }
   .uc-cz .sg{ border-color:#ff8c1a !important; color:#ffb347; }
+  .uc-play .pk2{ border:2px solid #3ccf7a; background:rgba(60,207,122,.12); }
+  .uc-btn.off{ background:rgba(255,90,79,.15); color:#ff8a80 !important; cursor:default; }
   .uc-btn{ display:block; margin-top:10px; padding:10px; border-radius:10px; background:#ff8c1a; color:#111 !important; font-weight:800; text-align:center; text-decoration:none; font-size:15px; }
   .uc-btn.sm{ display:inline-block; padding:6px 14px; font-size:13px; background:var(--amber,#f0b429); }
   .uc-lig{ font-size:11px; color:var(--amber,#f0b429); margin-top:2px; letter-spacing:.02em; }
@@ -87,14 +89,17 @@
 {% for x in d.coklu %}
 <div class="uc-card fire {{ 'g-' ~ x.grup[1] if x.grup else '' }}">{% if x.grup %}<div class="g3 {{ x.grup[1] }}">{{ x.grup[0] }}<small>{{ x.grup[2] }}</small></div>{% endif %}<div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
 <div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.dmin is defined %} · en düşük değer {{ x.dmin }}{% endif %}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
+{% set ns = namespace(mo=1.45) %}{% if d.ozet and d.ozet.ates and x.grup %}{% for z in d.ozet.ates.gruplar %}{% if z.css == x.grup[1] and z.g2 and z.n >= 10 %}{% set ns.mo = ((z.n / z.g2) * 1.03)|round(2) %}{% endif %}{% endfor %}{% endif %}
+{% set p2 = x.p2 if x.p2 is defined else x.p1 + 1 %}{% set p2o = x.p2_oran if x.p2_oran is defined else none %}
 <div class="uc-play">
-  <div class="pk"><span>ORTA ÇİZGİ</span><b>Üst {{ x.orta }}</b><i>@{{ x.orta_oran }}</i></div>
-  <div class="pk"><span>SKOR +1 GOL</span><b>Üst {{ x.p1 }}</b><i>@{{ x.p1_oran or '–' }}</i></div>
+  <div class="pk pk2"><span>+2 GOL · OYNA</span><b>Üst {{ p2 }}</b><i>@{{ p2o or '–' }}</i></div>
+  <div class="pk"><span>+1 GOL</span><b>Üst {{ x.p1 }}</b><i>@{{ x.p1_oran or '–' }}</i></div>
 </div>
 <div class="uc-cz">{% for z in x.barem %}<span{% for k in x.cizgiler %}{% if k.c == z.c %} class="sg"{% endif %}{% endfor %}>{{ z.c }} · Ü {{ z.ust or '–' }} / A {{ z.alt or '–' }}</span>{% endfor %}</div>
-<a class="uc-btn" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA: MS Üst {{ x.orta }} @{{ x.orta_oran }}</a>
-<div class="uc-m" style="margin-top:4px">iddaa'da "Alt/Üst {{ x.orta }}" satırında <b>Üst</b>'e bas · alternatif: Üst {{ x.p1 }} @{{ x.p1_oran or '–' }}</div>
-<div class="uc-m" style="margin-top:6px">Orta çizgiyi sinyal anındaki oranla oynamak geçmişte zarar etti (aşağıdaki 3+ geçmişi ROI). Grup etiketi kaç gol beklendiğini gösterir.</div>
+{% if x.grup and x.grup[1] in ('risk', 'gec') %}<div class="uc-btn off">{{ '🔴 RİSKLİ · OYNAMA' if x.grup[1] == 'risk' else '⚪ GEÇ · OYNAMA' }}</div>
+{% else %}<a class="uc-btn" href="{{ x.link }}" target="_blank" rel="noopener">▶ OYNA: MS Üst {{ p2 }} (+2 gol) · en az {{ ns.mo }}</a>
+{% if p2o and p2o < ns.mo %}<div class="uc-m neg" style="margin-top:4px">⚠ iddaa oranı {{ p2o }} düşük — {{ ns.mo }} altında oynama, 1xBet'te Üst {{ p2 }} oranına bak</div>{% endif %}{% endif %}
+<div class="uc-m" style="margin-top:6px">Orta çizgi (Üst {{ x.orta }} @{{ x.orta_oran }}) geçmişte zarar etti, artık önerilmiyor. En az oran = bu grubun +2 gol tutma oranından başa baş (+%3).</div>
 </div>
 {% endfor %}{% endif %}
 
@@ -110,7 +115,7 @@
 {% else %}<div class="uc-card uc-m">Şu an değeri 0.50 altında Alt/Üst yok.</div>{% endfor %}
 
 {% if d.ozet and d.ozet.ates %}{% set A = d.ozet.ates %}
-<div class="uc-h">🔥 3+ SİNYAL GEÇMİŞİ — {{ A.n }} maç · orta çizgi {{ A.tutan }}/{{ A.biten }}{% if A.roi is not none %} · ROI <span class="{{ 'ok' if A.roi >= 0 else 'no' }}">{{ '%+d'|format(A.roi) }}%</span>{% endif %}</div>
+<div class="uc-h">🔥 3+ SİNYAL GEÇMİŞİ — {{ A.n }} maç{% if A.p2 and A.p2.biten %} · <b>+2 gol {{ A.p2.tutan }}/{{ A.p2.biten }}</b>{% if A.p2.roi is not none %} ROI <span class="{{ 'ok' if A.p2.roi >= 0 else 'no' }}">{{ '%+d'|format(A.p2.roi) }}%</span>{% endif %}{% endif %} · orta çizgi {{ A.tutan }}/{{ A.biten }}{% if A.roi is not none %} ROI <span class="{{ 'ok' if A.roi >= 0 else 'no' }}">{{ '%+d'|format(A.roi) }}%</span>{% endif %}</div>
 {% if A.gruplar %}<div class="kzw"><table class="tt"><tr><th>grup</th><th>biten</th><th>golsüz</th><th>+1</th><th>+2</th><th>+3</th></tr>
 {% for z in A.gruplar %}<tr><td><span class="g3 {{ z.css }} sm">{{ z.ad }}</span></td><td>{{ z.n }}</td><td>{{ z.g0 }} (%{{ (100 * z.g0 / z.n)|round|int }})</td>{% for k in (z.g1, z.g2, z.g3) %}<td>%{{ (100 * k / z.n)|round|int }}<small class="bb">{{ '%.2f'|format(z.n / k) if k else '–' }}</small></td>{% endfor %}</tr>{% endfor %}</table>
 <div class="kz-not" style="margin-top:4px">Küçük rakam = <b>başa baş oran</b> (bu yüzdeyle kâr için gereken en düşük oran). Canlıda o grubun sinyali gelince skor+1 / +2 / +3 Üst oranı bunun üstündeyse değer var.</div></div>{% endif %}
@@ -118,8 +123,12 @@
 {% if g.grup %}<div class="g3 {{ g.grup[1] }} sm">{{ g.grup[0] }}</div>{% endif %}
 <div class="t">{{ g.mac|replace("\\'", "'") }}</div>{% if g.lig %}<div class="uc-lig">{{ g.lig }}</div>{% endif %}
 <div class="ates-r"><span class="skr2">sinyal anı {{ g.skor }} · {{ g.dk }}'</span><span class="m">{{ g.tarih }} {{ g.saat }} · {{ g.n }} sinyal</span></div>
-<div class="ates-r"><b>orta çizgi MS Üst {{ g.orta }} @{{ g.oran }}</b>
-{% if g.son %}<span class="ates-s {{ 'ok' if g.tut else 'no' }}">{{ '✓ tuttu' if g.tut else '✗ yattı' }} · {{ g.son }}</span>{% else %}<span class="ates-s bk">⏳ sürüyor</span><a class="uc-btn sm" href="{{ g.link }}" target="_blank" rel="noopener">▶ OYNA</a>{% endif %}</div>
+{% if g.p2 is defined %}<div class="ates-r"><b>+2 gol · MS Üst {{ g.p2 }}{% if g.p2_oran %} @{{ g.p2_oran }}{% endif %}</b>
+{% if g.son %}<span class="ates-s {{ 'ok' if g.tut2 else 'no' }}">{{ '✓ tuttu' if g.tut2 else '✗ yattı' }} · {{ g.son }}</span>
+{% elif g.canli2 %}<span class="ates-s ok">✓ tuttu (canlı) · {{ g.simdi }}</span>
+{% else %}<span class="ates-s bk">⏳ sürüyor{% if g.simdi %} · {{ g.simdi }}{% endif %}</span>{% endif %}</div>{% endif %}
+<div class="ates-r" style="opacity:.6"><span>orta çizgi Üst {{ g.orta }} @{{ g.oran }}</span>
+{% if g.son %}<span class="ates-s {{ 'ok' if g.tut else 'no' }}">{{ '✓' if g.tut else '✗' }} {{ g.son }}</span>{% endif %}</div>
 </div>{% endfor %}
 {% endif %}
 
