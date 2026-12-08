@@ -784,11 +784,36 @@ def ates_ozet(TUM):
         z = GR.setdefault(g["ates"]["grup"][0], {"ad": g["ates"]["grup"][0], "css": g["ates"]["grup"][1], "n": 0, "g0": 0, "g1": 0, "g2": 0, "g3": 0})
         z["n"] += 1; z["g0"] += ek <= 0; z["g1"] += ek >= 1; z["g2"] += ek >= 2; z["g3"] += ek >= 3
     sira = {"risk": 0, "gol": 1, "hiz": 2, "gec": 3}
+    # 09.12 kullanıcı: kartta +1 / +2 / +3 ihtimali ve golün kaç dk içinde geleceği — oynanabilir gruplar (riskli/geç hariç), grup bazında + genel
+    ZM = {}
+    for g in B:
+        css = (g["ates"].get("grup") or ("", ""))[1]
+        if css in ("risk", "gec") or not g["son"]:
+            continue
+        try:
+            ek = sum(map(int, g["son"].split("-"))) - sum(map(int, g["skor"].split("-")))
+        except ValueError:
+            continue
+        for k in (css, "hepsi"):
+            z = ZM.setdefault(k, {"n": 0, "k": [0, 0, 0], "t": [[], [], []]})
+            z["n"] += 1
+            gz = g["ates"].get("gz") or []
+            for j in range(3):
+                if ek >= j + 1:
+                    z["k"][j] += 1
+                    if len(gz) > j:
+                        z["t"][j].append(gz[j])
+    zaman = {}
+    for k, z in ZM.items():
+        if z["n"] < 8:
+            continue
+        zaman[k] = {"n": z["n"], "p": [round(100 * x / z["n"]) for x in z["k"]],
+                    "dk": [round(sorted(T)[len(T) // 2] / 60) if len(T) >= 3 else None for T in z["t"]]}
     B2 = [g for g in L if g["ates"].get("tut2") is not None and (g["ates"].get("grup") or ("", ""))[1] != "gec"]
     B2o = [g for g in B2 if g["ates"].get("p2_oran")]
     p2 = {"biten": len(B2), "tutan": sum(1 for g in B2 if g["ates"]["tut2"]), "n_oran": len(B2o),
           "roi": round(100 * sum((g["ates"]["p2_oran"] - 1) if g["ates"]["tut2"] else -1 for g in B2o) / len(B2o)) if B2o else None}
-    return {"n": len(L), "biten": len(B), "tutan": w, "roi": round(100 * net / len(B)) if B else None, "p2": p2,
+    return {"n": len(L), "biten": len(B), "tutan": w, "roi": round(100 * net / len(B)) if B else None, "p2": p2, "zaman": zaman,
             "gruplar": sorted(GR.values(), key=lambda z: (sira.get(z["css"], 9), z["ad"])),
             "L": [{"mac": g["mac"], "lig": g.get("lig"), "skor": g["skor"], "son": g["son"], "link": g.get("link"),
                    "tarih": g["s"][0]["t"][:5], **g["ates"]} for g in L]}
@@ -798,6 +823,23 @@ def _songol(c, iid, t, g1, g2):
     """t anında skor (g1, g2) kaç sn'dir böyle (skor tablosu sadece değişimleri tutar); bilinmiyorsa None"""
     r = c.execute("SELECT t, g1, g2 FROM skor WHERE iid=? AND t<=? ORDER BY t DESC LIMIT 1", (iid, t)).fetchone()
     return (t - r[0]) if r and (r[1], r[2]) == (g1, g2) else None
+
+
+def _gol_zamanlari(c, iid, t, g):
+    """sinyalden sonra 1., 2., 3. gerçek golün sn cinsinden zamanı (2 dk içinde geri alınan gol sayılmaz)"""
+    L = c.execute("SELECT t, g1, g2 FROM skor WHERE iid=? AND t>? ORDER BY t", (iid, t)).fetchall()
+    out, en = [], g
+    for i, (tt, a1, a2) in enumerate(L):
+        top = a1 + a2
+        if top <= en:
+            continue
+        if any(x[1] + x[2] < top for x in L[i + 1:] if x[0] - tt <= 120):
+            continue
+        out += [tt - t] * (top - en)
+        en = top
+        if len(out) >= 3:
+            break
+    return out[:3]
 
 
 def tum(c):
@@ -832,6 +874,8 @@ def tum(c):
                          "tut": oc["tut"], "dmin": round(min(x["r"] for x in us), 3),
                          "grup": grup3(us[0]["dk"], [x["r"] for x in us], max((x["dus"] or 0) for x in us), _songol(c, k[0], us[0]["ts"], k[1], k[2]))}
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
+        if g.get("ates"):                                     # 09.12 kullanıcı: 1. / 2. / 3. gol sinyalden kaç sn sonra (iptal goller hariç)
+            g["ates"]["gz"] = _gol_zamanlari(c, k[0], us[0]["ts"], k[1] + k[2])
         if g.get("ates") and not g["son"]:                    # 09.12: sürüyor -> canlı skor (çizgi geçildiyse kartta "tuttu (canlı)")
             r_ = c.execute("SELECT g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (g["iid"],)).fetchone()
             if r_:
