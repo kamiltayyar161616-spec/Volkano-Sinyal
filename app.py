@@ -659,6 +659,32 @@ def iddaa_sinyal_page():
     return render_template("iddaa_sinyal.html", d=d, active_page="iddaasinyal")
 
 
+@app.route("/iddaa-sinyal/bot.json")
+def iddaa_sinyal_bot_json():
+    """08.12: telefondaki 1xBet botu (xb_bot.py) için — sadece ANA, taze, gol gelmemiş sinyaller"""
+    import time as _t
+    try:
+        import iddaa_sinyal
+        d = iddaa_sinyal.sayfa()
+    except Exception:
+        d = {}
+    now = int(_t.time())
+    out = []
+    for x in d.get("aktif") or []:
+        if (x.get("tip") or "ana") != "ana" or x.get("gol_yon") or x.get("kaz") is not None or not x.get("min_oran"):
+            continue
+        if x.get("simdi") and x["simdi"] != f"{x['g1']}-{x['g2']}":
+            continue
+        out.append({k: x.get(k) for k in ("key", "mac", "takim", "tno", "cizgi", "g1", "g2", "min_oran", "dk")} | {"yas": now - int(x["t"])})
+    return jsonify({"t": now, "sinyal": out})
+
+
+@app.route("/iddaa-sinyal/bot.py")
+def iddaa_sinyal_bot_py():
+    from flask import send_file
+    return send_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "xb_bot.py"), mimetype="text/plain", as_attachment=True, download_name="xb_bot.py")
+
+
 @app.route("/pin-acilis")
 def pin_acilis_page():
     """06.12 kullanıcı: Pinnacle maç öncesi son oran -> canlı ilk oran (0–3. dk, 0-0), her oran, düşen + yükselen"""
