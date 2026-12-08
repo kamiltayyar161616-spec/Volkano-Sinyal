@@ -39,6 +39,7 @@ PENCERE = 120        # aynı yöndeki ucuz seçenekler bu kadar sn içinde
 OYNANAMAZ = 90       # sinyalden sonra bu kadar sn içinde gelen gol oynanamaz -> örnekten çıkar
 MARJ = 0.94          # 1xBet takım gol fiyatı yaklaşık = MARJ / Pinnacle ihtimali
 N_OGR, N_SIN = 20, 10
+MIN_ROI = 0.15      # 08.12 kullanıcı: iki dönemde de en az +%15, sıfıra yakın (riskli) parametre sinyal vermez
 DK_SON = 87
 YESIL_SN, SARI_SN = 240, 600   # ışık: 4 dk'ya kadar OYNA, 10 dk'ya kadar GEÇ, sonra kapandı
 
@@ -121,7 +122,11 @@ def takim_p(R, yon_, g1, g2, t):
     return best["p"] if best else None
 
 
-def sinyaller(R):
+def sinyaller_ham(R):
+    return sinyaller(R, celiski=False)
+
+
+def sinyaller(R, celiski=True):
     """kayıtlar (aynı maç, zamana göre) -> sinyal anları [{yon, g1, g2, t, dk, n, secenekler, p}]"""
     G = {}
     for x in R:
@@ -139,6 +144,9 @@ def sinyaller(R):
             g["S"][sk] = x
     out = []
     for (y, g1, g2), g in G.items():
+        o = G.get(("DEP" if y == "EV" else "EV", g1, g2))
+        if celiski and o and abs(o["t0"] - g["t0"]) <= PENCERE:       # 08.12: aynı skorda iki takıma birden ucuz -> gürültü, sinyal yok
+            continue
         S = sorted(g["S"].values(), key=lambda z: z["t"])
         for i, x in enumerate(S, 1):              # her güç seviyesine ulaşılan an ayrı bir aday (canlıda ilk eşleşen verilir)
             out.append({"yon": y, "g1": g1, "g2": g2, "t": x["t"], "dk": x["dk"], "n": i,
@@ -194,6 +202,8 @@ def analiz():
             continue
         h, a = r[0], r[1]
         L = Z.get(i) or []
+        if not L:                                         # 08.12: sadece gol saati kesin bilinen maçlar (iddaa gecikmesi testi şişirmesin)
+            continue
         for s in sinyaller(R):
             if s["dk"] > DK_SON:
                 continue
@@ -245,7 +255,7 @@ def analiz():
         n_all = za[0] + zb[0]
         sat["tut"] = round(100 * (za[1] + zb[1]) / n_all)
         sat["min_oran"] = round(1 / max(0.01, (za[1] + zb[1]) / n_all), 2)
-        ok = za[0] >= N_OGR and zb[0] >= N_SIN and (za[2] or -1) > 0 and (zb[2] or -1) > 0
+        ok = za[0] >= N_OGR and zb[0] >= N_SIN and (za[2] or -1) >= MIN_ROI and (zb[2] or -1) >= MIN_ROI
         sat["ok"] = ok
         sat["guc_puan"] = min(sat["ogr"]["roi"] or 0, sat["sin"]["roi"] or 0)
         hepsi.append(sat)
@@ -328,7 +338,11 @@ def tur(c, K):
     oku()
     now = int(time.time())
     for iid, R in BUF.items():
-        for s in sinyaller(sorted(R, key=lambda z: z["t"])):
+        S_ = sinyaller(sorted(R, key=lambda z: z["t"]))
+        for y_, g1_, g2_ in {(x["yon"], x["g1"], x["g2"]) for x in sinyaller_ham(sorted(R, key=lambda z: z["t"]))} - \
+                {(x["yon"], x["g1"], x["g2"]) for x in S_}:      # 08.12: çelişki sonradan çıktıysa verilen sinyali geri al
+            c.execute("DELETE FROM s WHERE key=? AND kaz IS NULL AND gol_yon IS NULL AND t > ?", (f"{iid}|{y_}|{g1_}-{g2_}", now - 600))
+        for s in S_:
             if now - s["t"] > 300 or s["dk"] > DK_SON:
                 continue
             kr = kural_bul(K, s)
