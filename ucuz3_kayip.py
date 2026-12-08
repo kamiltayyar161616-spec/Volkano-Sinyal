@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import iddaa_skor
+from ucuz_bot import _goaloo as U_goaloo
 
 GUN = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 EN_AZ = int(sys.argv[2]) if len(sys.argv) > 2 else 3
@@ -66,13 +67,14 @@ for (iid, g1, g2), D in G.items():
     x0 = min(an, key=lambda x: x["cz"])
     if x0["dk"] >= 75:
         continue
-    try:
-        r = iddaa_skor.sonuc(iid)
-    except Exception:
-        r = None
-    kaynak = "iddaa"
-    if not r or r[0] is None:
-        r, kaynak = KAY.get(iid), "kayıt"
+    # 09.12 kullanıcı: sonuç Goaloo'dan (NowGoal ile aynı, alt ligler dahil, sadece BİTMİŞ maç); yoksa iddaa resmi
+    r, kaynak = U_goaloo(x0["mac"], an[0]["t"], x0["dk"]), "Goaloo"
+    if not r:
+        try:
+            r = iddaa_skor.sonuc(iid)
+        except Exception:
+            r = None
+        r, kaynak = ((r[0], r[1]) if r and r[0] is not None else None), "iddaa"
     g = g1 + g2
     if not r:                                            # sonuç yok: maç sürüyor / sonuç gelmedi -> canlı skorla göster
         L = SK.get(iid) or []
@@ -87,14 +89,14 @@ for (iid, g1, g2), D in G.items():
                   genc=bool(re.search(r"u1\d|u2\d|youth|reserve|\(k\)|women|kadın|\(w\)", lig))))
 S.sort(key=lambda s: s["t"])
 
-print(f"=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · sonuç: iddaa resmi, yoksa bot kaydı, yoksa canlı skor ===")
+print(f"=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · sonuç: Goaloo (bitmiş maç), yoksa iddaa resmi ===")
 print("tarih saat  dk skor  n dmin dmax altÇz p_alt düşüş songol  genç kırm | son   ek  +1 +2 ilkgol | maç")
 for s in S:
     print(f"{datetime.fromtimestamp(s['t'], TR):%d.%m %H:%M} {s['dk']:3.0f} {s['skor']:4} {s['n']} {s['dmin']:.2f} {s['dmax']:.2f} "
           f"{s['alt']:4g} {s['p_alt'] or 0:5.2f} {s['dus'] or 0:5.2f} {(str(s['songol'] // 60) + 'dk') if s['songol'] is not None else '-':>6} "
           f"{'E' if s['genc'] else '-':>4} {'🟥' if s['kirm'] else '-':>4} | {s['son']:5} {s['ek']:2d} {'✓' if s['ek'] >= 1 else '✗':>3} {'✓' if s['ek'] >= 2 else '✗':>2} "
           f"{(str(round(s['ilk'] / 60, 1)) + 'dk') if s['ilk'] is not None else 'yok':>6} | {s['mac'][:34]}"
-          + ("  ⏳ SÜRÜYOR/sonuç yok (canlı skor)" if s["kaynak"] == "CANLI" else ""))
+          + ("  ⏳ bitmedi / sonuç yok · canlı skor" if s["kaynak"] == "CANLI" else ""))
 
 
 def bol(ad, f):
