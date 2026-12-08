@@ -76,8 +76,9 @@ def U_goaloo(mac, t, dk):
         return None, ac + " · BİTMEDİ"
     return (g["h"], g["a"]), ac
 
-GUN = int(sys.argv[1]) if len(sys.argv) > 1 else 30
-EN_AZ = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+GUN = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 30
+EN_AZ = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 3
+HEPSI = "hepsi" in sys.argv[1:]
 TR = timezone(timedelta(hours=3))
 u = sqlite3.connect(f"file:{os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'ucuz_bot.db')}?mode=ro", uri=True, timeout=30)
 sinir = int(time.time()) - GUN * 86400
@@ -113,7 +114,7 @@ def son_gol(iid, t, g):
     return None
 
 
-S = []
+S, ATLA = [], []
 for (iid, g1, g2), D in G.items():
     # 09.12: canlı kart aynı taramada ucuz olan çizgileri sayar; iz'e her çizgi ilk ucuzladığında yazılır -> 5 dk penceresinde say
     R_ = sorted((x for v in D.values() for x in v), key=lambda x: x["t"])
@@ -130,7 +131,8 @@ for (iid, g1, g2), D in G.items():
     x0 = min(an, key=lambda x: x["cz"])
     if x0["dk"] >= 75:
         continue
-    # 09.12 kullanıcı: sonuç Goaloo'dan (NowGoal ile aynı, alt ligler dahil, sadece BİTMİŞ maç); yoksa iddaa resmi
+    # 09.12 kullanıcı: sonuç Goaloo'dan (bitmiş maç; Goaloo listesi sadece son 1-2 günü tutar) -> iddaa resmi -> botun o gün
+    # kaydettiği sonuç (iddaa / Goaloo / 7M). Hiçbiri yoksa sinyal ATLANIR (canlı skor tablosu maç bitince sıfırlanabiliyor, kullanılmaz)
     r, esl = U_goaloo(x0["mac"], an[0]["t"], x0["dk"])
     kaynak = "Goaloo"
     if not r:
@@ -139,10 +141,13 @@ for (iid, g1, g2), D in G.items():
         except Exception:
             r = None
         r, kaynak = ((r[0], r[1]) if r and r[0] is not None else None), "iddaa"
+    if not r and KAY.get(iid):
+        r, kaynak = KAY[iid], "bot kaydı"
     g = g1 + g2
-    if not r:                                            # sonuç yok: maç sürüyor / sonuç gelmedi -> canlı skorla göster
-        L = SK.get(iid) or []
-        r, kaynak = ((L[-1][1], L[-1][2]) if L else (g1, g2)), "CANLI"
+    if r and (r[0] < g1 or r[1] < g2):                  # sonuç sinyal anındaki skordan az olamaz -> kaynak hatalı, kullanma
+        ATLA.append((x0["mac"], f"{kaynak} sonucu {r[0]}-{r[1]} < sinyal skoru {g1}-{g2}")); r = None
+    if not r:
+        ATLA.append((x0["mac"], esl)); continue
     ek = r[0] + r[1] - g
     rs = [x["r"] for x in an]
     lig = x0["lig"].lower() + " " + x0["mac"].lower()
@@ -153,22 +158,9 @@ for (iid, g1, g2), D in G.items():
                   genc=bool(re.search(r"u1\d|u2\d|youth|reserve|\(k\)|women|kadın|\(w\)", lig))))
 S.sort(key=lambda s: s["t"])
 
-print(f"=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · sonuç: Goaloo (bitmiş maç), yoksa iddaa resmi ===")
-print("tarih saat  dk skor  n dmin dmax altÇz p_alt düşüş songol  genç kırm | son   ek  +1 +2 ilkgol | maç")
-for s in S:
-    print(f"{datetime.fromtimestamp(s['t'], TR):%d.%m %H:%M} {s['dk']:3.0f} {s['skor']:4} {s['n']} {s['dmin']:.2f} {s['dmax']:.2f} "
-          f"{s['alt']:4g} {s['p_alt'] or 0:5.2f} {s['dus'] or 0:5.2f} {(str(s['songol'] // 60) + 'dk') if s['songol'] is not None else '-':>6} "
-          f"{'E' if s['genc'] else '-':>4} {'🟥' if s['kirm'] else '-':>4} | {s['son']:5} {s['ek']:2d} {'✓' if s['ek'] >= 1 else '✗':>3} {'✓' if s['ek'] >= 2 else '✗':>2} "
-          f"{(str(round(s['ilk'] / 60, 1)) + 'dk') if s['ilk'] is not None else 'yok':>6} | {s['mac'][:34]}"
-          + ("  ⏳ bitmedi / sonuç yok · canlı skor" if s["kaynak"] == "CANLI" else f"  [{s['kaynak']}]"))
-    print(f"{'':16}↳ {s['esl']}")
-
-
 def bol(ad, f):
     D = defaultdict(list)
     for s in S:
-        if s["kaynak"] == "CANLI":
-            continue
         k = f(s)
         if k is not None:
             D[k].append(s)
@@ -179,6 +171,7 @@ def bol(ad, f):
               f" · +2 %{100 * sum(s['ek'] >= 2 for s in L) / n:3.0f} · +3 %{100 * sum(s['ek'] >= 3 for s in L) / n:3.0f}")
 
 
+print(f"=== {GUN} gün · 3+ Üst sinyali · {len(S)} sinyal (sonuçlu) · tutma oranları ===")
 bol("aynı anda kaç sinyal", lambda s: s["n"])
 bol("dakika", lambda s: "0-20'" if s["dk"] < 20 else "20-35'" if s["dk"] < 35 else "35-50'" if s["dk"] < 50 else "50-74'")
 bol("en düşük değer (dmin)", lambda s: "<0.15" if s["dmin"] < 0.15 else "0.15-0.20" if s["dmin"] < 0.20 else "0.20-0.25" if s["dmin"] < 0.25 else "≥0.25")
@@ -190,3 +183,19 @@ bol("son golden bu yana", lambda s: None if s["songol"] is None else "<2 dk (gol
 bol("skor", lambda s: "0-0" if s["g"] == 0 else "1 gol" if s["g"] == 1 else "2 gol" if s["g"] == 2 else "3+ gol")
 bol("genç/kadın/rezerv", lambda s: "evet" if s["genc"] else "hayır")
 bol("kırmızı kart", lambda s: "var" if s["kirm"] else "yok")
+
+print(f"\n=== {GUN} gün · {'3+' if EN_AZ >= 3 else '2+'} Üst sinyali (75'+ hariç) · {len(S)} maç · sonuç: Goaloo › iddaa resmi › bot kaydı ===")
+print(f"\n--- {'BÜTÜN SİNYALLER' if HEPSI else 'KAYBEDENLER (+2 gol gelmedi)'} ---")
+print("tarih saat  dk skor  n dmin dmax altÇz p_alt düşüş songol  genç kırm | son   ek  +1 +2 ilkgol | maç")
+for s in (S if HEPSI else [x for x in S if x['ek'] < 2]):
+    print(f"{datetime.fromtimestamp(s['t'], TR):%d.%m %H:%M} {s['dk']:3.0f} {s['skor']:4} {s['n']} {s['dmin']:.2f} {s['dmax']:.2f} "
+          f"{s['alt']:4g} {s['p_alt'] or 0:5.2f} {s['dus'] or 0:5.2f} {(str(s['songol'] // 60) + 'dk') if s['songol'] is not None else '-':>6} "
+          f"{'E' if s['genc'] else '-':>4} {'🟥' if s['kirm'] else '-':>4} | {s['son']:5} {s['ek']:2d} {'✓' if s['ek'] >= 1 else '✗':>3} {'✓' if s['ek'] >= 2 else '✗':>2} "
+          f"{(str(round(s['ilk'] / 60, 1)) + 'dk') if s['ilk'] is not None else 'yok':>6} | {s['mac'][:34]}"
+          + f"  [{s['kaynak']}]")
+    print(f"{'':16}↳ {s['esl']}")
+
+
+print(f"\nsonucu bulunamayan / hatalı (listeye alınmadı): {len(ATLA)}")
+for m, n in ATLA[-15:]:
+    print(f"  {m[:40]:40} {n}")
