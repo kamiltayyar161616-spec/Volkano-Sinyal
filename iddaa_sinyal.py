@@ -16,6 +16,7 @@ calis  : servis döngüsü (20 sn) — test_tum'u canlı okur, sadece ÇALIŞAN 
 Çalıştır: cd /root/Volkano-Sinyal && python3 iddaa_sinyal.py analiz"""
 import json
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -41,7 +42,9 @@ MARJ = 0.94          # 1xBet takım gol fiyatı yaklaşık = MARJ / Pinnacle iht
 N_OGR, N_SIN = 20, 10
 MIN_ROI = 0.15      # 08.12 kullanıcı: iki dönemde de en az +%15, sıfıra yakın (riskli) parametre sinyal vermez
 DK_SON = 87
-YESIL_SN, SARI_SN = 240, 600   # ışık: 4 dk'ya kadar OYNA, 10 dk'ya kadar GEÇ, sonra kapandı
+YESIL_SN, SARI_SN = 240, 600
+DENEME_GUC = 2       # 08.12 kullanıcı: kanıtlanmamış güç 2 / 3+ sinyaller DENEME olarak görünsün (manuel bakacak)
+XB_ANLAR = (0, 30, 60, 120)   # 1xBet oranı sinyalden bu kadar sn sonra kaydedilir (iddaa 1xBet'ten önde mi?)   # ışık: 4 dk'ya kadar OYNA, 10 dk'ya kadar GEÇ, sonra kapandı
 
 DKB = [(0, 30, "0-30'"), (30, 46, "30-45'"), (46, 61, "46-60'"), (61, 76, "61-75'"), (76, 200, "76'+")]
 
@@ -284,6 +287,12 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS s (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mid INTEGER, mac TEXT, lig TEXT, dk REAL,
                  g1 INTEGER, g2 INTEGER, yon TEXT, n INTEGER, sec TEXT, kural TEXT, tut INTEGER, min_oran REAL, pin REAL,
                  zaman TEXT, gol_sn INTEGER, gol_yon TEXT, h INTEGER, a INTEGER, kaz INTEGER)""")
+    for k in ("tip TEXT DEFAULT 'ana'", "t_ek INTEGER"):
+        try:
+            c.execute(f"ALTER TABLE s ADD COLUMN {k}")
+        except sqlite3.OperationalError:
+            pass
+    c.execute("CREATE TABLE IF NOT EXISTS xb (key TEXT, ofs INTEGER, t INTEGER, js TEXT, PRIMARY KEY (key, ofs))")
     return c
 
 
@@ -346,12 +355,16 @@ def tur(c, K):
             if now - s["t"] > 300 or s["dk"] > DK_SON:
                 continue
             kr = kural_bul(K, s)
+            tip = "ana"
             if not kr:
-                continue
+                if s["n"] < DENEME_GUC:
+                    continue
+                tip = "deneme"                                   # kanıtlanmamış: sadece kayıt + 1xBet takibi
+                kr = {"k": ["DENEME", f"güç {guc(s['n'])}", dk_bant(s["dk"]), durum(s["yon"], s["g1"], s["g2"])], "tut": None, "min_oran": None}
             key = f"{iid}|{s['yon']}|{s['g1']}-{s['g2']}"
-            var = c.execute("SELECT n FROM s WHERE key=?", (key,)).fetchone()
+            var = c.execute("SELECT n, tip FROM s WHERE key=?", (key,)).fetchone()
             if var:
-                if s["n"] > var[0] and now - s["t"] <= 120:          # aynı sinyal güçlendi (yeni seçenek de ucuzladı)
+                if s["n"] > var[0] and now - s["t"] <= 120 and not (var[1] == "ana" and tip == "deneme"):          # aynı sinyal güçlendi (yeni seçenek de ucuzladı)
                     c.execute("UPDATE s SET n=?, sec=?, kural=?, tut=?, min_oran=?, zaman=? WHERE key=? AND kaz IS NULL AND gol_yon IS NULL",
                               (s["n"], json.dumps(s["sec"], ensure_ascii=False), " · ".join(kr["k"]), kr["tut"], kr["min_oran"],
                                json.dumps(kr.get("zaman")), key))
@@ -359,11 +372,11 @@ def tur(c, K):
             mid = next((x["mid"] for x in R if x["mid"]), None)
             mac, lig = isim(mid)
             p = takim_p(R, s["yon"], s["g1"], s["g2"], s["t"])
-            c.execute("INSERT INTO s (key, t, iid, mid, mac, lig, dk, g1, g2, yon, n, sec, kural, tut, min_oran, pin, zaman) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO s (key, t, iid, mid, mac, lig, dk, g1, g2, yon, n, sec, kural, tut, min_oran, pin, zaman, tip, t_ek) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (key, s["t"], iid, mid, mac, lig, s["dk"], s["g1"], s["g2"], s["yon"], s["n"], json.dumps(s["sec"], ensure_ascii=False),
-                       " · ".join(kr["k"]), kr["tut"], kr["min_oran"], p, json.dumps(kr.get("zaman"))))
-            log(f"🚦 SİNYAL {mac} {s['dk']:.0f}' {s['g1']}-{s['g2']} · {s['yon']} gol · güç {s['n']} · {' · '.join(kr['k'])} · tut %{kr['tut']}")
+                       " · ".join(kr["k"]), kr["tut"], kr["min_oran"], p, json.dumps(kr.get("zaman")), tip, now))
+            log(f"{'🧪 DENEME' if tip == 'deneme' else '🚦 SİNYAL'} {mac} {s['dk']:.0f}' {s['g1']}-{s['g2']} · {s['yon']} gol · güç {s['n']} · {' · '.join(kr['k'])} · tut %{kr['tut']}")
     c.commit()
 
 
@@ -381,6 +394,57 @@ def skor_son(iid):
     except Exception:
         pass
     return out
+
+
+def xb_an(mid):
+    """7M'deki 1xBet bloğunun EN SON canlı kaydı (skor filtresiz): {'hda': {yas, skor, o:[1,X,2]}, 'ou': {yas, skor, o:[çizgi, üst, alt]}}"""
+    import pin7m_canli as P7
+    import cok_buro as CB
+    import m7
+    out = {}
+    simdi = datetime.now(timezone.utc)
+    for ad_, url, al in (("hda", CB.HDA, ("p1", "p2", "p3")), ("ou", CB.OU, ("p3", "p1", "p2"))):
+        try:
+            b = P7._get(url.format(mid, int(time.time() * 1000)))
+        except Exception:
+            continue
+        for blk in re.split(r"p\['\d+'\]\s*=\s*", b)[1:]:
+            nm = re.search(r"'name':'([^']*)'", blk)
+            if not nm or nm.group(1).lower() != "1xbet":
+                continue
+            en = None
+            for e in re.findall(r"\{([^{}]*'dt':[^{}]*)\}", blk):
+                g = dict(re.findall(r"'(\w+)':'([^']*)'", e))
+                t = m7.t8(g.get("dt"))
+                sk = re.findall(r"\d+", g.get("score", ""))
+                try:
+                    v = [float(g[k]) for k in al]
+                except (KeyError, ValueError):
+                    continue
+                if t and (en is None or t > en[0]):
+                    en = (t, f"{sk[0]}-{sk[1]}" if len(sk) >= 2 else "?", v)
+            if en:
+                out[ad_] = {"yas": int((simdi - en[0]).total_seconds()), "skor": en[1], "o": en[2]}
+    return out
+
+
+def xb_takip(c):
+    """yeni sinyallerde 1xBet oranını 0 / 30 / 60 / 120. sn'de kaydet"""
+    now = int(time.time())
+    for key, mid, t_ek in c.execute("SELECT key, mid, t_ek FROM s WHERE t_ek > ? AND mid IS NOT NULL", (now - max(XB_ANLAR) - 60,)).fetchall():
+        var = {r[0] for r in c.execute("SELECT ofs FROM xb WHERE key=?", (key,))}
+        gerek = [o for o in XB_ANLAR if o not in var and now - t_ek >= o]
+        if not gerek:
+            continue
+        d = xb_an(mid)
+        if not d:
+            continue
+        o = max(gerek)                                         # geciktiyse en yakın ana yaz, öncekileri atla
+        c.execute("INSERT OR IGNORE INTO xb VALUES (?,?,?,?)", (key, o, now, json.dumps(d)))
+        for g in gerek:
+            if g != o:
+                c.execute("INSERT OR IGNORE INTO xb VALUES (?,?,?,?)", (key, g, now, json.dumps({"atla": 1})))
+    c.commit()
 
 
 def gol_izle(c):
@@ -412,7 +476,7 @@ def gol_izle(c):
 def sayfa_yaz(c, K):
     now = int(time.time())
     kolon = [d[0] for d in c.execute("SELECT * FROM s LIMIT 0").description]
-    A, B = [], []
+    A, B, D = [], [], []
     for r in c.execute("SELECT * FROM s WHERE t > ? ORDER BY t DESC", (now - 7 * 86400,)).fetchall():
         x = dict(zip(kolon, r))
         x["sec"] = json.loads(x["sec"] or "[]")
@@ -439,8 +503,35 @@ def sayfa_yaz(c, K):
             x["isik"] = "sari"
         else:
             x["isik"] = "yesil"
-        (A if x["kaz"] is None and x["yas"] < 3 * 3600 else B).append(x)
-    biten = [x for x in B if x["kaz"] is not None]
+        x["tip"] = x.get("tip") or "ana"
+        x["xb"] = []
+        o0 = None
+        for ofs, js in c.execute("SELECT ofs, js FROM xb WHERE key=? ORDER BY ofs", (x["key"],)):
+            d = json.loads(js)
+            if d.get("atla"):
+                continue
+            h_, u_ = d.get("hda"), d.get("ou")
+            sat = {"ofs": ofs, "skor": (h_ or u_ or {}).get("skor"), "yas": (h_ or u_ or {}).get("yas"),
+                   "ms": h_["o"][0 if x["yon"] == "EV" else 2] if h_ else None, "cz": u_["o"][0] if u_ else None, "ust": u_["o"][1] if u_ else None}
+            if o0 is None:
+                o0 = sat
+            else:
+                sat["ms_d"] = None if not (sat["ms"] and o0["ms"]) else round(sat["ms"] - o0["ms"], 2)
+                sat["ust_d"] = None if not (sat["ust"] and o0["ust"]) or sat["cz"] != o0["cz"] else round(sat["ust"] - o0["ust"], 2)
+            x["xb"].append(sat)
+        if x["kaz"] is None and x["yas"] < 3 * 3600:
+            (A if x["tip"] == "ana" else D).append(x)
+        else:
+            B.append(x)
+    def krn(L):
+        L = [x for x in L if x["kaz"] is not None]
+        k = {"n": len(L), "w": sum(x["kaz"] for x in L)}
+        pr = [x for x in L if x["pin"]]
+        k["roi"] = round(100 * sum((MARJ / x["pin"] - 1) if x["kaz"] else -1 for x in pr) / len(pr)) if pr else None
+        return k
+    kd = krn([x for x in B if x["tip"] == "deneme"])
+    B_ana = [x for x in B if x["tip"] == "ana"]
+    biten = [x for x in B_ana if x["kaz"] is not None]
     kr = {"n": len(biten), "w": sum(x["kaz"] for x in biten)}
     pr = [x for x in biten if x["pin"]]
     kr["roi"] = round(100 * sum((MARJ / x["pin"] - 1) if x["kaz"] else -1 for x in pr) / len(pr)) if pr else None
@@ -451,7 +542,7 @@ def sayfa_yaz(c, K):
         yas = int(time.time() - os.path.getmtime(TT))
     except OSError:
         pass
-    out = {"t": now, "aktif": A, "biten": B[:80], "karne": kr, "calisan": K.get("calisan", []), "kural_t": K.get("t"),
+    out = {"t": now, "aktif": A, "deneme": D, "biten": B[:80], "karne": kr, "karne_d": kd, "calisan": K.get("calisan", []), "kural_t": K.get("t"),
            "n_aday": K.get("n_sinyal"), "n_mac": K.get("n_mac"), "veri_yas": yas, "canli": len(BUF)}
     tmp = SON + ".tmp"
     json.dump(out, open(tmp, "w"), ensure_ascii=False)
@@ -481,11 +572,12 @@ def calis():
                 son_an = time.time()
                 threading.Thread(target=yenile, daemon=True).start()
             tur(c, durum_["K"])
+            xb_takip(c)
             gol_izle(c)
             sayfa_yaz(c, durum_["K"])
         except Exception:
             log("tur hata", traceback.format_exc()[-600:])
-        time.sleep(20)
+        time.sleep(10)
 
 
 def sayfa():
