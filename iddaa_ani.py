@@ -489,6 +489,25 @@ def _ek(x):
     return {es.get(w, w) for i, w in enumerate(W) if w in _EK and (w not in ("b", "w", "ii") or i == len(W) - 1)}
 
 
+def _ek2(x):
+    """09.12 kullanıcı: U21 / U19 / kadın / rezerv A takımıyla ve birbiriyle KARIŞMASIN — yazımlar tek biçim
+    (U-19 = U19, (K) / Kadın / Bayan = women, Gençler / Youth = youth, II / B / Res / Jong = rezerv)"""
+    x = re.sub(r"<[^>]+>|\\", "", str(x))
+    x = re.sub(r"(?i)\bu[\s\-_]?(\d{2})\b", r" u\1 ", x)
+    x = re.sub(r"(?i)\((k|w|f|bayan|kad[ıi]n)\)|\b(kad[ıi]n|bayan|ladies|femin\w*|women|frauen|dames)\b", " women ", x)
+    x = re.sub(r"(?i)\b(yth|youth|gen[çc]ler|gen[çc]|jun\w*|juvenil\w*|primavera)\b", " youth ", x)
+    x = re.sub(r"(?i)\b(res|reserves?|rezerv|amat\w*|am)\b\.?|^\s*jong\b", " res ", x)
+    x = re.sub(r"(?i)\b(ii|b)\s*$", " res ", x.strip())
+    return {"res" if z in ("ii", "b") else z for z in _ek(x)}
+
+
+# 09.12 kullanıcı: tek başına eşleşme için yetmeyen genel kelimeler ('Bristol Rovers' 'Blackburn Rovers' ile eşleşmesin)
+GENEL = {"real", "sporting", "atletico", "athletic", "athletico", "inter", "dinamo", "dynamo", "racing", "union", "deportivo", "olympic",
+         "olimpia", "rovers", "town", "wanderers", "county", "albion", "rangers", "sport", "clube", "saint", "st", "san", "santa", "sv", "tsv",
+         "vfb", "vfl", "spvgg", "us", "as", "ss", "ca", "cs", "csd", "ad", "hapoel", "maccabi", "beitar", "fortuna", "borussia", "eintracht",
+         "stade", "olympique", "estudiantes", "independiente", "universidad", "nacional", "central", "juventud", "academia", "akademi", "spor"}
+
+
 def goaloo_liste():
     """Goaloo canlı skor listesi (bugün + biten): [(ev_tok, dep_tok, bas_utc_ts, durum, h, a, ih, ia)] — 60 sn önbellek"""
     if time.time() - _GL["t"] < 60 and _GL["L"]:
@@ -503,7 +522,7 @@ def goaloo_liste():
                 except Exception:
                     continue
                 L.append((_norm(ev), _norm(dep), bt, int(durum), int(h), int(a), int(ih) if ih not in ("",) else None, int(ia) if ia not in ("",) else None,
-                          _ek(ev) | _ek(dep)))
+                          _ek2(ev) | _ek2(dep)))
             if len(L) > 20:
                 _GL.update(t=time.time(), L=L)
                 return L
@@ -521,10 +540,10 @@ def goaloo_sonuc(mac, bas):
     e, d = _norm(ev), _norm(dep)
     if not e or not d:
         return None
-    ek = _ek(ev) | _ek(dep)
+    ek = _ek2(ev) | _ek2(dep)
     aday = []
     for ge, gd, bt, du, h, a, ih, ia, gek in goaloo_liste():
-        if not (e & ge) or not (d & gd) or gek != ek:          # 05.12: U19 / kadın / B takımı A takımıyla karışmasın
+        if not ((e & ge) - GENEL) or not ((d & gd) - GENEL) or gek != ek:   # 09.12: genel kelime yetmez · U19/U21/kadın/rezerv ayrı
             continue
         if bas and abs(bt - bas) > 90 * 60:                     # 05.12: ±3 sa yerine ±90 dk (aynı gün altyapı maçı)
             continue
