@@ -11,7 +11,58 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import iddaa_skor
-from ucuz_bot import _goaloo as U_goaloo
+import iddaa_ani as IA
+
+# 09.12 kullanıcı: "takım eşleştirmeleri doğru olsun" — analiz için SIKI Goaloo eşleştirme (bot'un kendi eşleştirmesine dokunulmaz):
+#  - iki takımda da GENEL OLMAYAN en az bir ortak kelime (Rovers / Town / Real / Sporting gibi kelimeler tek başına yetmez)
+#  - altyapı/kadın/rezerv işareti aynı, başlama ±90 dk, tek aday (iki aday çıkarsa sonuç YOK — yanlış eşleşmektense boş)
+GENEL = {"real", "sporting", "atletico", "athletic", "inter", "dinamo", "dynamo", "racing", "union", "deportivo", "olympic", "olimpia",
+         "rovers", "town", "wanderers", "county", "albion", "rangers", "athletico", "sport", "clube", "saint", "st", "san", "santa",
+         "sv", "fk", "tsv", "vfb", "vfl", "spvgg", "us", "as", "ss", "ca", "cs", "csd", "ad", "sd", "ud", "cd", "fc", "sc", "ac", "nk",
+         "hapoel", "maccabi", "beitar", "fortuna", "borussia", "eintracht", "hertha", "stade", "olympique", "estudiantes", "independiente",
+         "universidad", "nacional", "central", "juventud", "academia", "akademi", "spor", "club", "city", "united", "fc", "1", "2"}
+_GLH = {"L": None}
+
+
+def goaloo_ham():
+    if _GLH["L"] is None:
+        _GLH["L"] = []
+        for url in IA._GURL:
+            try:
+                t = IA.SI.get(url, headers={"Referer": url.rsplit("/gf/", 1)[0] + "/"}, timeout=20).text
+            except Exception:
+                continue
+            for no, ev, dep, bas, yari, durum, h, a, ih, ia in IA.GL_RE.findall(t):
+                try:
+                    bt = datetime.strptime(bas, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+                except Exception:
+                    continue
+                _GLH["L"].append(dict(ev=ev, dep=dep, e=IA._norm(ev), d=IA._norm(dep), bt=bt, du=int(durum), h=int(h), a=int(a),
+                                      ek=IA._ek(ev) | IA._ek(dep)))
+            if len(_GLH["L"]) > 20:
+                break
+    return _GLH["L"]
+
+
+def U_goaloo(mac, t, dk):
+    """-> ((h, a) ya da None, açıklama)"""
+    try:
+        ev, dep = mac.split(" - ", 1)
+    except ValueError:
+        return None, "ad bölünemedi"
+    e, d, ek = IA._norm(ev), IA._norm(dep), IA._ek(ev) | IA._ek(dep)
+    bas = t - 60 * ((dk or 0) + (15 if (dk or 0) > 45 else 0))
+    aday = [g for g in goaloo_ham() if g["ek"] == ek and abs(g["bt"] - bas) <= 90 * 60
+            and (e & g["e"]) - GENEL and (d & g["d"]) - GENEL]
+    if not aday:
+        return None, "Goaloo'da bulunamadı"
+    if len(aday) > 1:
+        return None, "BELİRSİZ: " + " | ".join(f"{g['ev']} - {g['dep']}" for g in aday[:3])
+    g = aday[0]
+    ac = f"Goaloo: {g['ev']} - {g['dep']} (başlama farkı {abs(g['bt'] - bas) / 60:.0f} dk)"
+    if g["du"] != -1:
+        return None, ac + " · BİTMEDİ"
+    return (g["h"], g["a"]), ac
 
 GUN = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 EN_AZ = int(sys.argv[2]) if len(sys.argv) > 2 else 3
@@ -68,7 +119,8 @@ for (iid, g1, g2), D in G.items():
     if x0["dk"] >= 75:
         continue
     # 09.12 kullanıcı: sonuç Goaloo'dan (NowGoal ile aynı, alt ligler dahil, sadece BİTMİŞ maç); yoksa iddaa resmi
-    r, kaynak = U_goaloo(x0["mac"], an[0]["t"], x0["dk"]), "Goaloo"
+    r, esl = U_goaloo(x0["mac"], an[0]["t"], x0["dk"])
+    kaynak = "Goaloo"
     if not r:
         try:
             r = iddaa_skor.sonuc(iid)
@@ -82,7 +134,7 @@ for (iid, g1, g2), D in G.items():
     ek = r[0] + r[1] - g
     rs = [x["r"] for x in an]
     lig = x0["lig"].lower() + " " + x0["mac"].lower()
-    S.append(dict(kaynak=kaynak, n=len(czs), t=an[0]["t"], mac=x0["mac"], lig=x0["lig"], dk=x0["dk"], skor=f"{g1}-{g2}", g=g, son=f"{r[0]}-{r[1]}", ek=ek,
+    S.append(dict(esl=esl, kaynak=kaynak, n=len(czs), t=an[0]["t"], mac=x0["mac"], lig=x0["lig"], dk=x0["dk"], skor=f"{g1}-{g2}", g=g, son=f"{r[0]}-{r[1]}", ek=ek,
                   dmin=min(rs), dmax=max(rs), alt=czs[0], alt_fark=czs[0] - g, p_alt=round(1 / x0["adil"], 2) if x0["adil"] else None,
                   dus=max((x["dus"] or 0) for x in an), kirm=any(x["kirm"] for x in an), ilk=ilk_gol(iid, an[0]["t"], g),
                   songol=son_gol(iid, an[0]["t"], g),
@@ -96,7 +148,8 @@ for s in S:
           f"{s['alt']:4g} {s['p_alt'] or 0:5.2f} {s['dus'] or 0:5.2f} {(str(s['songol'] // 60) + 'dk') if s['songol'] is not None else '-':>6} "
           f"{'E' if s['genc'] else '-':>4} {'🟥' if s['kirm'] else '-':>4} | {s['son']:5} {s['ek']:2d} {'✓' if s['ek'] >= 1 else '✗':>3} {'✓' if s['ek'] >= 2 else '✗':>2} "
           f"{(str(round(s['ilk'] / 60, 1)) + 'dk') if s['ilk'] is not None else 'yok':>6} | {s['mac'][:34]}"
-          + ("  ⏳ bitmedi / sonuç yok · canlı skor" if s["kaynak"] == "CANLI" else ""))
+          + ("  ⏳ bitmedi / sonuç yok · canlı skor" if s["kaynak"] == "CANLI" else f"  [{s['kaynak']}]"))
+    print(f"{'':16}↳ {s['esl']}")
 
 
 def bol(ad, f):
