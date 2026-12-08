@@ -88,7 +88,7 @@
 {% if d.coklu %}<div class="uc-h">🔥 AYNI ANDA 3+ SİNYAL ({{ d.coklu|length }})</div>
 {% for x in d.coklu %}
 <div class="uc-card fire {{ 'g-' ~ x.grup[1] if x.grup else '' }}">{% if x.grup %}<div class="g3 {{ x.grup[1] }}">{{ x.grup[0] }}<small>{{ x.grup[2] }}</small></div>{% endif %}<div class="uc-t">{{ x.mac|replace("\\'", "'") }}</div>{% if x.lig %}<div class="uc-lig">{{ x.lig }}</div>{% endif %}
-<div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.dmin is defined %} · en düşük değer {{ x.dmin }}{% endif %}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
+<div class="uc-m">ilk görüldü {{ x.ilk_saat }} ({{ x.ilk_dk }}') · şimdi {{ x.dk }}' · skor {{ x.skor }} · aynı anda {{ x.n }} Üst sinyali{% if x.dmin is defined %} · en düşük değer {{ x.dmin }}{% endif %}{% if x.songol is defined and x.songol is not none %} · son gol {{ (x.songol // 60)|int }} dk {{ (x.songol % 60)|int }} sn önce{% endif %}{% if x.kirmizi %} · 🟥 kırmızı kart{% endif %}</div>
 {% set ns = namespace(mo=1.45) %}{% if d.ozet and d.ozet.ates and x.grup %}{% for z in d.ozet.ates.gruplar %}{% if z.css == x.grup[1] and z.g2 and z.n >= 10 %}{% set ns.mo = ((z.n / z.g2) * 1.03)|round(2) %}{% endif %}{% endfor %}{% endif %}
 {% set p2 = x.p2 if x.p2 is defined else x.p1 + 1 %}{% set p2o = x.p2_oran if x.p2_oran is defined else none %}
 <div class="uc-play">

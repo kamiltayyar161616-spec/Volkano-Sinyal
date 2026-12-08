@@ -459,7 +459,10 @@ def tur(c):
                               "dmin": round(min(rr for _, _, rr in ust_bu), 3)}
             try:                                             # 06.12 kullanıcı: grup etiketi (ilk görüldüğü dakikaya göre)
                 du3 = c.execute("SELECT MAX(idd_dus) FROM iz WHERE iid=? AND g1=? AND g2=? AND sinyal LIKE 'Üst%'", (e["i"], g1, g2)).fetchone()[0]
-                _coklu[e["i"]]["grup"] = grup3(ilk_dk, [rr for _, _, rr in ust_bu], du3)
+                tg = c.execute("SELECT t, g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (e["i"],)).fetchone()
+                sg_ = (ilk - tg[0]) if tg and (tg[1], tg[2]) == (g1, g2) else None   # 09.12: 3+ ilk görüldüğünde son golden bu yana sn
+                _coklu[e["i"]]["songol"] = sg_
+                _coklu[e["i"]]["grup"] = grup3(ilk_dk, [rr for _, _, rr in ust_bu], du3, sg_)
             except Exception:
                 _coklu[e["i"]]["grup"] = None
             if yeni_mi and e["i"] not in _DP and not c.execute("SELECT 1 FROM dakpazar WHERE iid=? AND g1=? AND g2=?", (e["i"], g1, g2)).fetchone():
@@ -746,16 +749,17 @@ def kz_tablo(c):
     return {"n": len(S), "dag": dag, "kol": [k for k, _ in kol], "satir": satir}
 
 
-def grup3(dk, rs, dus):
-    """06.12 kullanıcı: 3+ Üst sinyal grubu (05–06.12 analizleri) -> (etiket, css, not)
-    RİSKLİ = <50' + düşüş yok + en düşük değer 0.15–0.20 (golsüz ~%30) · GOLLÜ = normal erken / düşüş var · HIZLI GOL = ≥50' ya da değer ≥0.25 · GEÇ = 75'+"""
+def grup3(dk, rs, dus, songol=None):
+    """06.12 kullanıcı: 3+ Üst sinyal grubu -> (etiket, css, not)
+    09.12 (30 gün, 116 sinyal): golsüz biten 7 sinyalin 7'si de golden ≤1 dk sonra geldi. RİSKLİ = gol yeni (<2 dk) + en düşük değer
+    0.15–0.20 (n=21: golsüz %29, +1 %71, +2 %38). Geri kalan 86: golsüz 1, +1 %99, +2 ~%79. Son gol bilinmiyorsa eski kural (<50' + 0.15–0.20)."""
     dmin = min(rs) if rs else 1
     if dk >= 75:
         return ("⚪ GEÇ · dikkate alma", "gec", "75. dk sonrası sinyaller anlamsız (oranlar çok yüksek)")
     if dus is not None and dus >= 0.05:
-        return ("🟢 GOLLÜ · düşüş var", "gol", "iddaa son 2 dk'da düşürdü · +1 ~%100 · +2 ~%83 · gol çabuk")
-    if dk < 50 and 0.15 <= dmin < 0.20:
-        return ("🔴 RİSKLİ · oynama", "risk", "golsüz ~%30 · +1 ~%70 · +2 ~%30 · gol gelirse çabuk gelir")
+        return ("🟢 GOLLÜ · düşüş var", "gol", "iddaa son 2 dk'da düşürdü · +1 ~%100 · +2 ~%75 · gol çabuk")
+    if 0.15 <= dmin < 0.20 and (songol < 120 if songol is not None else dk < 50):
+        return ("🔴 RİSKLİ · oynama", "risk", "gol yeni atıldı + değer 0.15–0.20: golsüz ~%29 · +1 ~%71 · +2 ~%38 (iddaa golden sonra oranı güncelliyor)")
     if dk >= 50:
         return ("⚡ HIZLI GOL", "hiz", "+1 ~%100 · gol çoğunlukla 1–3 dk içinde")
     if dmin >= 0.25:
@@ -790,6 +794,12 @@ def ates_ozet(TUM):
                    "tarih": g["s"][0]["t"][:5], **g["ates"]} for g in L]}
 
 
+def _songol(c, iid, t, g1, g2):
+    """t anında skor (g1, g2) kaç sn'dir böyle (skor tablosu sadece değişimleri tutar); bilinmiyorsa None"""
+    r = c.execute("SELECT t, g1, g2 FROM skor WHERE iid=? AND t<=? ORDER BY t DESC LIMIT 1", (iid, t)).fetchone()
+    return (t - r[0]) if r and (r[1], r[2]) == (g1, g2) else None
+
+
 def tum(c):
     """Bütün sinyaller: maç+skor grupları; her grupta kaçıncı dakikada hangi çizgiler ucuz göründü, aynı anda kaç sinyal, sonuç"""
     G = {}
@@ -820,7 +830,7 @@ def tum(c):
             g["ates"] = {"orta": oc["cz"], "oran": oc["oran"], "dk": oc["dk"], "saat": oc["t"][6:11], "n": len(us),
                          "p2": gg + 1.5, "p2_oran": p2o, "tut2": None if son_t is None else son_t - gg >= 2,
                          "tut": oc["tut"], "dmin": round(min(x["r"] for x in us), 3),
-                         "grup": grup3(us[0]["dk"], [x["r"] for x in us], max((x["dus"] or 0) for x in us))}
+                         "grup": grup3(us[0]["dk"], [x["r"] for x in us], max((x["dus"] or 0) for x in us), _songol(c, k[0], us[0]["ts"], k[1], k[2]))}
         g["ilk_dk"] = g["s"][0]["dk"]; g["t"] = g["s"][0]["t"]
         if g.get("ates") and not g["son"]:                    # 09.12: sürüyor -> canlı skor (çizgi geçildiyse kartta "tuttu (canlı)")
             r_ = c.execute("SELECT g1, g2 FROM skor WHERE iid=? ORDER BY t DESC LIMIT 1", (g["iid"],)).fetchone()
