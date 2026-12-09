@@ -145,9 +145,20 @@
       {% elif x.simdi and x.simdi != (x.g1|string + '-' + x.g2|string) %}🔴 KAPANDI · skor değişti
       {% else %}🔴 KAPANDI · 10 dk doldu, yeni oynama{% endif %}
     </div>
-    <div class="is-bet">
+    {% if x.tip == 'ana' and x.dk < 31 %}
+    {# 09.12 kullanıcı "gollü maç işareti": 0-30' sinyallerde maç toplamı +2 gol — doğrulama: öğrenme %81 (Pinnacle %64), sınama %78 (Pinnacle %54), iki dönem de ROI + #}
+    <div class="is-bet" style="border:2px solid var(--is-gr);background:rgba(47,209,139,.08)">
       <div class="ne">
-        <div><b>⚽ {{ x.takim }} gol atar</b></div>
+        <div><b>⚽ MAÇTA 2 GOL DAHA</b></div>
+        <div class="o">en az oran<b>1.35</b></div>
+      </div>
+      <div class="xb" style="color:var(--is-gr)">▶ OYNA · 1xBet: Maç Toplam Gol Üst {{ x.g1 + x.g2 + 1.5 }}</div>
+      <div style="font-size:12px;color:var(--chalk-dim);margin-top:4px">geçmişte ~%80 tuttu (Pinnacle'a göre ~%55–65) · gollü maç işareti</div>
+    </div>
+    {% endif %}
+    <div class="is-bet"{% if x.tip == 'ana' and x.dk < 31 %} style="opacity:.75"{% endif %}>
+      <div class="ne">
+        <div><b>{% if x.tip == 'ana' and x.dk < 31 %}Alternatif: {% endif %}⚽ {{ x.takim }} gol atar</b></div>
         <div class="o">{% if x.min_oran %}en az oran<b>{{ x.min_oran }}</b>{% else %}Pinnacle adil<b>{{ x.pin_oran or '–' }}</b>{% endif %}</div>
       </div>
       <div class="xb">1xBet: Takım {{ x.tno }} Toplam Gol Üst {{ x.cizgi }}{% if x.pin_oran and x.min_oran %} · Pinnacle adil {{ x.pin_oran }}{% endif %}</div>
