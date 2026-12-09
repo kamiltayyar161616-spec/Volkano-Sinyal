@@ -649,7 +649,7 @@ def para_skor_page():
     try:
         import arb_ek
         d = {"EK": arb_ek.sayfa("cs" if request.args.get("alt") == "cs" else "htft"),
-             "g": "bitti" if request.args.get("g") == "bitti" else "aktif"}
+             "g": request.args.get("g") if request.args.get("g") in ("bitti", "canli") else "aktif"}
     except Exception as ex:
         d = {"EK": {"hata": str(ex)[:200]}}
     return render_template("para_skor.html", d=d, active_page="paraskor")

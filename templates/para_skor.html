@@ -40,8 +40,9 @@
     <a href="/para-skor?alt=cs" class="t6 {{ 'on' if E.alt == 'cs' else '' }}"><i>🎯</i><em>Doğru Skor</em></a>
   </div>
   {% set G_ = d.g or 'aktif' %}
-  <div class="ar-tabs" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:-6px">
-    <a href="/para-skor?alt={{ E.alt }}" class="t1 {{ 'on' if G_ == 'aktif' else '' }}"><i>⏳</i><em>Canlı · Öncesi</em><span>{{ (E.cn or [])|length + (E.on or [])|length }}</span></a>
+  <div class="ar-tabs" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:-6px">
+    <a href="/para-skor?alt={{ E.alt }}&g=canli" class="t6 {{ 'on' if G_ == 'canli' else '' }}"><i>🔴</i><em>Canlı</em><span>{{ (E.cn or [])|length }}</span></a>
+    <a href="/para-skor?alt={{ E.alt }}" class="t2 {{ 'on' if G_ == 'aktif' else '' }}"><i>⏳</i><em>Maç öncesi</em><span>{{ (E.on or [])|length }}</span></a>
     <a href="/para-skor?alt={{ E.alt }}&g=bitti" class="t3 {{ 'on' if G_ == 'bitti' else '' }}"><i>🏁</i><em>Bitenler</em><span>{{ (E.bt or [])|length }}</span></a>
   </div>
   <div class="ar-bos" style="text-align:left">🎯 <b>{{ E.ad }} PARA AKIŞI</b> · Betfair'de her seçeneğe giren para (Arbworld, maç öncesi + canlı). Sadece <b>kayıt</b>: veri birikince en çok para giren seçenek ne yapıyor bakacağız. Kayıt: {{ E.n_mac or 0 }} maç · {{ E.n_kayit or 0 }} okuma{% if E.bekleyen %} · {{ E.bekleyen }} maç sonuç bekliyor{% endif %}.</div>
@@ -74,8 +75,11 @@
   <div class="ar-h">🏁 BİTENLER ({{ (E.bt or [])|length }}) · ✅/❌ en çok para giren seçenekler</div>
   {% if not E.bt %}<div class="ar-bos">Henüz sonuçlanan maç yok — maç bittikten ~2.5 saat sonra NowGoal'dan sonuç gelir.</div>{% endif %}
   {% for x in E.bt or [] %}{{ ekkart(x, 'bt') }}{% endfor %}
+  {% elif G_ == 'canli' %}
+  <div class="ar-h">🔴 CANLI ({{ (E.cn or [])|length }}) · maç sırasında para nereye giriyor</div>
+  {% if not E.cn %}<div class="ar-bos">Şu an canlı maç yok.</div>{% endif %}
+  {% for x in E.cn or [] %}{{ ekkart(x, 'canli') }}{% endfor %}
   {% else %}
-  {% if E.cn %}<div class="ar-h">🔴 CANLI ({{ E.cn|length }})</div>{% for x in E.cn %}{{ ekkart(x, 'canli') }}{% endfor %}{% endif %}
   <div class="ar-h">⏳ MAÇ ÖNCESİ ({{ (E.on or [])|length }}) · en çok para giren 4 seçenek</div>
   {% if not E.on %}<div class="ar-bos">Kayıt başladı — Arbworld'de {{ E.ad }} pazarı olan maçlar geldikçe dolar.</div>{% endif %}
   {% for x in E.on or [] %}{{ ekkart(x, 'on') }}{% endfor %}
