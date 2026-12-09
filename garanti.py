@@ -1,0 +1,195 @@
+"""09.12 kullanıcı: 🛡 GARANTİ KOMBİNE — ARB para sinyallerinden güvenli seçimlerle sanal kombine kuponlar (Volkano oranı).
+Kaynaklar (kârlı olan iki ARB sinyali):
+  💰 10.000 €+  : maça ≤ 60 dk kala, para yığılan (para payı − ihtimal ≥ 25 puan) tarafta 10.000 €+ -> o taraf
+  🔄 GEL GEL    : Alt/Üst'te küçük para aşırı yığıldı -> karşı taraf
+Güvenli çeviri: MS 1 / 2 -> Beraberlikte İade (DNB) 1 / 2 (X oynanmaz) · Üst L -> Üst L−1 · Alt L -> Alt L+1
+Kupon: havuzdaki (başlamamış) seçimler; en erken maça 10 dk kala havuzda 5+ maç varsa HEPSİYLE kombine kurulur (en az 5 maç),
+       yoksa o maç kuponsuz kalır (karnede yine sayılır). Maç başına tek seçim. Kasa 250 €, her kupon sabit 5 €, Volkano vergisi
+       (%12) yalnız toplam kârdan. Sanal — gerçek bahis yok."""
+import json
+import re
+import sqlite3
+import time
+from datetime import datetime, timezone
+
+import arb_para as A
+
+KASA0, TUTAR, MIN_MAC, KAPAT_DK, VERGI = 250.0, 5.0, 5, 10, 0.12
+DNB_AD = re.compile(r"(?i)draw\s*no\s*bet|\bdnb\b|beraberlik(te)?\s*iade|remi.*(povrat|vra[cć]|nema)|bez\s*remi|ulog\s*se\s*vra|uloga")
+
+
+def db(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS gl (key TEXT PRIMARY KEY, mac TEXT, lig TEXT, ko TEXT, kaynak TEXT, pazar TEXT, sec TEXT,
+                 cz REAL, kaynak_sec TEXT, vk REAL, t INTEGER, mid INTEGER, kupon INTEGER, durum TEXT, sonuc TEXT, h INTEGER, a INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS gk (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, n INTEGER, oran REAL, tutar REAL,
+                 durum TEXT, getiri REAL)""")
+
+
+def cevir(pazar, sec):
+    """ARB seçimi -> (pazar, seçim, çizgi) güvenli hali ya da None"""
+    s_ = str(sec).lower()
+    if pazar == "1x2":
+        return ("DNB", s_, None) if s_ in ("1", "2") else None
+    L = A.CIZGI.get(pazar)
+    if L is None:
+        return None
+    if s_ in ("üst", "over"):
+        return ("AU", "Üst", L - 1) if L - 1 >= 0.5 else None
+    return ("AU", "Alt", L + 1)
+
+
+def vk_oran(ev, dep, ko, pazar, sec, cz):
+    try:
+        import joe
+        P, _, _ = joe._vk_pazarlar(A._arb_ad(ev), A._arb_ad(dep), ko.timestamp(), ham=True)
+        if not P:
+            return None, "Volkano'da maç yok"
+        if pazar == "AU":
+            x = ((P.get("18") or {}).get(str(float(cz))) or {}).get("OVER" if sec == "Üst" else "UNDER")
+            return (float(x["od"]), None) if x else (None, f"Volkano'da {sec} {cz:g} yok")
+        for pid, cz_ in P.items():
+            S = cz_.get("")
+            if not S or set(S) != {"1", "2"}:
+                continue
+            ad = str((next(iter(S.values())).get("m") or {}).get("n") or "")
+            if DNB_AD.search(ad):
+                return float(S[sec]["od"]), None
+        return None, "Volkano'da beraberlikte iade yok"
+    except Exception as e:
+        return None, f"hata {type(e).__name__}"
+
+
+def ekle(c, mid, pazar, sec, ko, lig, ev, dep, kaynak):
+    k = A._ko(ko)
+    if not k or k.timestamp() <= time.time():
+        return
+    key = f"{ev}|{dep}|{ko}"
+    if c.execute("SELECT 1 FROM gl WHERE key=?", (key,)).fetchone():
+        return                                                  # maç başına tek seçim (ilk gelen)
+    cv = cevir(pazar, sec)
+    if not cv:
+        return
+    pz, s, cz = cv
+    o, neden = vk_oran(ev, dep, k, pz, s, cz)
+    durum = "havuz" if o and o > 1.01 else "oran yok"
+    c.execute("INSERT INTO gl (key, mac, lig, ko, kaynak, pazar, sec, cz, kaynak_sec, vk, t, mid, durum) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (key, f"{ev} - {dep}", lig, ko, kaynak, pz, s, cz, f"{A.PAZAR_AD.get(pazar, pazar)} {sec}", o, int(time.time()), mid,
+               durum if o else f"oran yok: {neden}"))
+    print(f"🛡 GARANTİ seçim {ev} - {dep} · {kaynak} {sec} -> {ad(pz, s, cz)} @{o or '-'} · {durum if o else neden}", flush=True)
+
+
+def ad(pz, s, cz):
+    return f"DNB {s}" if pz == "DNB" else f"{s} {cz:g}"
+
+
+def kasa(c):
+    net = c.execute("SELECT COALESCE(SUM(getiri - tutar), 0) FROM gk WHERE durum IN ('kazandı', 'kaybetti')").fetchone()[0]
+    acik = c.execute("SELECT COALESCE(SUM(tutar), 0) FROM gk WHERE durum='açık'").fetchone()[0]
+    return round(KASA0 + net, 2), round(acik, 2)
+
+
+def tur(c):
+    db(c)
+    now = time.time()
+    # 💰 10.000 €+ : maça ≤ 60 dk, yığılan tarafta 10.000 €+
+    for mid, pz, sec, ko, lig, ev, dep in c.execute(
+            "SELECT DISTINCT mid, pazar, sec, ko, lig, ev, dep FROM sinyal WHERE canli=0 AND h IS NULL").fetchall():
+        k = A._ko(ko)
+        if not k or not (0 < k.timestamp() - now <= 3600):
+            continue
+        sn = c.execute("SELECT oran, para FROM snap WHERE mid=? ORDER BY t DESC LIMIT 1", (mid,)).fetchone()
+        if not sn:
+            continue
+        O, V = json.loads(sn[0]), json.loads(sn[1])
+        top, R = A.analiz({"oran": O, "para": V})
+        z = next((z for z in R if str(z["sec"]).lower() == str(sec).lower()), None)
+        if z and z["fark"] >= A.MIN_FARK and top * z["pay"] >= 10000:
+            ekle(c, mid, pz, z["sec"], ko, lig, ev, dep, "💰")
+    # 🔄 GEL GEL : karşı taraf
+    for mid, pz, ters, ko, lig, ev, dep in c.execute(
+            "SELECT mid, pazar, ters, ko, lig, ev, dep FROM gelgel WHERE h IS NULL AND durum NOT IN ('geçmiş')").fetchall():
+        ekle(c, mid, pz, ters, ko, lig, ev, dep, "🔄")
+    # kupon: en erken havuz maçına KAPAT_DK kala
+    H = c.execute("SELECT key, ko, vk FROM gl WHERE durum='havuz'").fetchall()
+    H = [(key, A._ko(ko), vk) for key, ko, vk in H if A._ko(ko)]
+    for key, k, vk in H:
+        if k.timestamp() <= now:
+            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (key,))
+    H = [h for h in H if h[1].timestamp() > now]
+    if H and min(h[1].timestamp() for h in H) - now <= KAPAT_DK * 60:
+        ilk = min(H, key=lambda h: h[1])
+        if len(H) >= MIN_MAC and kasa(c)[0] - kasa(c)[1] >= TUTAR:
+            oran = 1.0
+            for h in H:
+                oran *= h[2]
+            cur = c.execute("INSERT INTO gk (t, n, oran, tutar, durum, getiri) VALUES (?,?,?,?, 'açık', 0)", (int(now), len(H), round(oran, 2), TUTAR))
+            kid = cur.lastrowid
+            for h in H:
+                c.execute("UPDATE gl SET durum='kuponda', kupon=? WHERE key=?", (kid, h[0]))
+            print(f"🛡 GARANTİ KUPON #{kid} · {len(H)} maç · oran {oran:.2f} · {TUTAR} € · kasa {kasa(c)[0]} €", flush=True)
+        else:
+            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (ilk[0],))   # 5 maç dolmadı -> bu maç kuponsuz (karnede sayılır)
+    # seçim sonuçları
+    for key, mid, pz, s, cz in c.execute("SELECT g.key, g.mid, g.pazar, g.sec, g.cz FROM gl g WHERE g.sonuc IS NULL AND g.vk IS NOT NULL").fetchall():
+        r = c.execute("SELECT h, a FROM sonuc WHERE mid=?", (mid,)).fetchone()
+        if not r:
+            continue
+        h, a = r
+        if pz == "DNB":
+            sn = "iade" if h == a else ("kazandı" if (h > a) == (s == "1") else "kaybetti")
+        else:
+            sn = "kazandı" if ((h + a > cz) if s == "Üst" else (h + a < cz)) else "kaybetti"
+        c.execute("UPDATE gl SET sonuc=?, h=?, a=? WHERE key=?", (sn, h, a, key))
+    # kupon sonuçları
+    for kid, tutar in c.execute("SELECT id, tutar FROM gk WHERE durum='açık'").fetchall():
+        S = c.execute("SELECT sonuc, vk FROM gl WHERE kupon=?", (kid,)).fetchall()
+        if any(s == "kaybetti" for s, _ in S):
+            c.execute("UPDATE gk SET durum='kaybetti', getiri=0 WHERE id=?", (kid,))
+        elif S and all(s is not None for s, _ in S):
+            oran = 1.0
+            for s, o in S:
+                oran *= (1.0 if s == "iade" else o)
+            c.execute("UPDATE gk SET durum='kazandı', getiri=?, oran=? WHERE id=?", (round(tutar * oran, 2), round(oran, 2), kid))
+            print(f"🛡 GARANTİ KUPON #{kid} TUTTU · oran {oran:.2f} · +{tutar * oran - tutar:.2f} €", flush=True)
+    c.commit()
+
+
+def sayfa():
+    if not A.os.path.exists(A.DB):
+        return {}
+    c = sqlite3.connect(f"file:{A.DB}?mode=ro", uri=True, timeout=10)
+    try:
+        kol = ("key", "mac", "lig", "ko", "kaynak", "pazar", "sec", "cz", "kaynak_sec", "vk", "t", "kupon", "durum", "sonuc", "h", "a")
+        L = [dict(zip(kol, r)) for r in c.execute(f"SELECT {', '.join(kol)} FROM gl ORDER BY ko")]
+        K = [dict(zip(("id", "t", "n", "oran", "tutar", "durum", "getiri"), r)) for r in c.execute("SELECT id, t, n, oran, tutar, durum, getiri FROM gk ORDER BY id DESC LIMIT 40")]
+        ks, acik = kasa(c)
+    except sqlite3.OperationalError:
+        return {}
+    finally:
+        c.close()
+    for x in L:
+        k = A._ko(x["ko"])
+        x["saat"] = k.astimezone(A.TR).strftime("%d.%m %H:%M") if k else "?"
+        x["ad"] = ad(x["pazar"], x["sec"], x["cz"]) if x["pazar"] else "?"
+    for k_ in K:
+        k_["saat"] = datetime.fromtimestamp(k_["t"], A.TR).strftime("%d.%m %H:%M")
+        k_["L"] = [x for x in L if x["kupon"] == k_["id"]]
+    havuz = [x for x in L if x["durum"] == "havuz"]
+    # seçim karnesi (oranı olan bütün seçimler, kupona girsin girmesin)
+    kr = {}
+    for x in L:
+        if not x["sonuc"]:
+            continue
+        g = "DNB" if x["pazar"] == "DNB" else f"{x['sec']} {x['cz']:g}"
+        for gg in (g, "HEPSİ", "💰 10.000 €+" if x["kaynak"] == "💰" else "🔄 Gel Gel"):
+            r = kr.setdefault(gg, {"ad": gg, "n": 0, "w": 0, "i": 0, "o": 0.0})
+            r["n"] += 1; r["w"] += x["sonuc"] == "kazandı"; r["i"] += x["sonuc"] == "iade"; r["o"] += x["vk"]
+    for r in kr.values():
+        r["yuz"] = round(100 * (r["w"] + r["i"]) / r["n"]); r["o"] = round(r["o"] / r["n"], 2)
+    B = [k_ for k_ in K if k_["durum"] in ("kazandı", "kaybetti")]
+    net = round(ks - KASA0, 2)
+    return {"kasa": ks, "acik": acik, "net": net, "net_v": round(net * (1 - VERGI), 2) if net > 0 else net,
+            "havuz": havuz, "havuz_oran": round(__import__("math").prod(x["vk"] for x in havuz), 2) if havuz else None,
+            "K": K, "kn": len(B), "kw": sum(1 for k_ in B if k_["durum"] == "kazandı"),
+            "karne": sorted(kr.values(), key=lambda r: (r["ad"] != "HEPSİ", -r["n"])),
+            "max_n": max((k_["n"] for k_ in K), default=0), "MIN": MIN_MAC, "TUTAR": TUTAR, "KASA0": KASA0}

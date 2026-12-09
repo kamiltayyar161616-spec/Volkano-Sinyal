@@ -633,8 +633,13 @@ def arb_page():
         d["GG"] = arb_para.gelgel_sayfa()
     except Exception as ex:
         d["GG"] = {"hata": str(ex)[:200]}
+    try:
+        import garanti
+        d["GR"] = garanti.sayfa()
+    except Exception as ex:
+        d["GR"] = {"hata": str(ex)[:200]}
     s = request.args.get("sekme")
-    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel") else "canli"
+    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti") else "canli"
     return render_template("arb.html", d=d, active_page="arb")
 
 

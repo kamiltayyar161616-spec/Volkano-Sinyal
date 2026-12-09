@@ -732,6 +732,11 @@ def calis():
                 gelgel_tur(c)
             except Exception:
                 traceback.print_exc()
+            try:
+                import garanti                   # 09.12: 🛡 garanti kombine (sanal, Volkano)
+                garanti.tur(c)
+            except Exception:
+                traceback.print_exc()
             print(f"{datetime.now(TR):%H:%M:%S} tur bitti · sinyal {n}", flush=True)
         except Exception:
             traceback.print_exc()

@@ -193,6 +193,7 @@
   <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|length }}</span></a>
   <a href="/arb?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
   <a href="/arb?sekme=gelgel" class="{{ 'on' if d.sekme == 'gelgel' else '' }}">🔄 Gel Gel<span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
+  <a href="/arb?sekme=garanti" class="{{ 'on' if d.sekme == 'garanti' else '' }}">🛡 Garanti<span>{{ ((d.GR or {}).havuz or [])|length }}</span></a>
 </div>
 {% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
 
@@ -212,6 +213,40 @@
   {{ kayit((d.GA or [])|rejectattr('yakin')|list) }}
   {% if d.GA and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
+{% elif d.sekme == 'garanti' %}
+  {% set G = d.GR or {} %}
+  {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
+  <div class="ar-bos" style="text-align:left">🛡 <b>GARANTİ KOMBİNE</b> · kaynak: 💰 10.000 €+ ve 🔄 Gel Gel · güvenli çeviri: MS 1/2 → <b>Beraberlikte İade</b>, Üst → bir çizgi aşağı (2.5 Üst → 1.5 Üst), Alt → bir çizgi yukarı (2.5 Alt → 3.5 Alt) · Volkano oranı · en erken maça 10 dk kala havuzda <b>{{ G.MIN or 5 }}+ maç</b> varsa hepsiyle kombine · her kupon {{ '%g'|format(G.TUTAR or 5) }} € · kasa {{ '%g'|format(G.KASA0 or 250) }} € · vergi %12 yalnız toplam kârdan · sanal</div>
+  <div class="ar-kar"><table>
+    <tr><th>KASA</th><th class="n">NET</th><th class="n">VERGİ SONRASI</th><th class="n">KUPON</th><th class="n">EN ÇOK MAÇ</th></tr>
+    <tr><td><b style="font-size:16px">{{ '%.2f'|format(G.kasa or 250) }} €</b></td>
+      <td class="n {{ 'f-gr' if (G.net or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(G.net or 0) }}</td>
+      <td class="n {{ 'f-gr' if (G.net_v or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(G.net_v or 0) }}</td>
+      <td class="n">{{ G.kw or 0 }}/{{ G.kn or 0 }} tuttu</td>
+      <td class="n">{{ G.max_n or 0 }}</td></tr>
+  </table></div>
+  <div class="ar-h">🧺 HAVUZ · {{ (G.havuz or [])|length }} maç{% if G.havuz_oran %} · toplam oran {{ G.havuz_oran }}{% endif %} · {{ G.MIN or 5 }} maç olunca en erken maça 10 dk kala kupon kesilir</div>
+  {% if not G.havuz %}<div class="ar-bos">Havuz boş — sinyal geldikçe dolar.</div>{% endif %}
+  {% for x in G.havuz or [] %}
+  <div class="ar-b"><div><div class="m">{{ x.mac }}</div><div class="s">{{ x.saat }} · {{ x.kaynak }} {{ x.kaynak_sec }} → <b style="color:#fff">{{ x.ad }}</b></div></div><div><b>{{ x.vk }}</b></div></div>
+  {% endfor %}
+  {% if G.K %}<div class="ar-h">🎫 KUPONLAR</div>{% endif %}
+  {% for k in G.K or [] %}
+  <div class="ar-card" style="border:2px solid {{ '#2fd18b' if k.durum == 'kazandı' else ('#ff5a5a' if k.durum == 'kaybetti' else '#ffc83d') }}">
+    <div class="ar-top"><div class="l"><div class="ar-mac">#{{ k.id }} · {{ k.n }} maç · oran {{ k.oran }}</div><div class="ar-lig">{{ k.saat }} · {{ '%g'|format(k.tutar) }} €</div></div>
+      <div class="r"><b style="font-size:15px">{% if k.durum == 'kazandı' %}✅ +{{ '%.2f'|format(k.getiri - k.tutar) }} €{% elif k.durum == 'kaybetti' %}❌ −{{ '%g'|format(k.tutar) }} €{% else %}⏳ olası {{ '%.2f'|format(k.tutar * k.oran) }} €{% endif %}</b></div></div>
+    {% for x in k.L %}
+    <div class="ar-b {{ 'ok' if x.sonuc in ('kazandı', 'iade') else ('no' if x.sonuc == 'kaybetti' else '') }}" style="margin:0 10px 6px"><div><div class="m">{{ x.mac }}</div><div class="s">{{ x.saat }} · {{ x.kaynak }} → <b style="color:#fff">{{ x.ad }}</b> @{{ x.vk }}</div></div>
+      <div>{% if x.sonuc == 'kazandı' %}✅ {{ x.h }}-{{ x.a }}{% elif x.sonuc == 'iade' %}↩️ {{ x.h }}-{{ x.a }}{% elif x.sonuc == 'kaybetti' %}❌ {{ x.h }}-{{ x.a }}{% else %}…{% endif %}</div></div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% if G.karne %}
+  <div class="ar-h">📊 SEÇİM KARNESİ · kupona girsin girmesin, Volkano oranlı bütün seçimler (iade = tuttu sayılır)</div>
+  <div class="ar-kar"><table>
+    <tr><th>Seçim</th><th class="n">Tuttu</th><th class="n">İade</th><th class="n">%</th><th class="n">Ort. oran</th></tr>
+    {% for r in G.karne %}<tr><td><b>{{ r.ad }}</b></td><td class="n">{{ r.w }}/{{ r.n }}</td><td class="n">{{ r.i }}</td><td class="n"><b class="{{ 'f-gr' if r.yuz >= 85 else 'f-rd' }}">%{{ r.yuz }}</b></td><td class="n">{{ r.o }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
 {% elif d.sekme == 'gelgel' %}
   {% set G = d.GG or {} %}{% set k = G.kupon or {} %}{% set kr = G.karne or {} %}
   {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
