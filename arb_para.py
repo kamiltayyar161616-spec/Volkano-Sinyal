@@ -258,6 +258,24 @@ def tara(c=None, yaz=True):
     return adet
 
 
+_AD = [(r"\bMan Utd\b", "Manchester United"), (r"\bMan City\b", "Manchester City"), (r"\bUtd\b", "United"),
+       (r"\bParis St-G\b", "Paris Saint Germain PSG"), (r"\bSt-G\b", "Saint Germain"), (r"\bNottm\b", "Nottingham"),
+       (r"\bSheff\b", "Sheffield"), (r"\bSheffield Wed\b", "Sheffield Wednesday"), (r"\bDag and Red\b", "Dagenham Redbridge"),
+       (r"\bWolves\b", "Wolverhampton Wolves"), (r"\bSpurs\b", "Tottenham Spurs"), (r"\bQPR\b", "Queens Park Rangers QPR"),
+       (r"\bMunich\b", "Munich Munchen"), (r"\bPrague\b", "Prague Praha"), (r"\bSporting Lisbon\b", "Sporting CP Lisbon"),
+       (r"\bMilton K Dons\b", "Milton Keynes Dons MK"), (r"\bMK Dons\b", "Milton Keynes Dons MK"), (r"\bB'mouth\b", "Bournemouth"),
+       (r"\bW Brom\b", "West Bromwich"), (r"\bWest Brom\b", "West Bromwich Albion"), (r"\bCrystal Pal\b", "Crystal Palace"),
+       (r"\bAth Bilbao\b", "Athletic Bilbao"), (r"\bAtl Madrid\b", "Atletico Madrid"), (r"\bInter\b", "Inter Internazionale"),
+       (r"\bGladbach\b", "Monchengladbach Gladbach"), (r"\bLeverkusen\b", "Bayer Leverkusen"), (r"\bPSV\b", "PSV Eindhoven")]
+
+
+def _arb_ad(x):
+    """09.12: Arbworld kısaltmaları (Man Utd, Paris St-G ...) -> NowGoal'da eşleşecek uzun ad"""
+    for k, v in _AD:
+        x = re.sub(k, v, x)
+    return x
+
+
 def sonuclandir(c):
     """başlamasının üzerinden 2.5 saat geçmiş sinyaller: 7M programında biten maç (isim + ±3 saat)"""
     import m7
@@ -265,7 +283,7 @@ def sonuclandir(c):
     now = datetime.now(timezone.utc)
     bek = c.execute("SELECT DISTINCT mid, ko, ev, dep FROM sinyal WHERE h IS NULL UNION SELECT DISTINCT mid, ko, ev, dep FROM giris WHERE h IS NULL "
                     "UNION SELECT DISTINCT s.mid, s.ko, s.ev, s.dep FROM snap s LEFT JOIN sonuc o ON o.mid = s.mid WHERE o.mid IS NULL").fetchall()
-    bek = [b for b in bek if _ko(b[1]) and timedelta(minutes=100) < now - _ko(b[1]) < timedelta(hours=30)]   # 7M "bitti" diyorsa hemen
+    bek = [b for b in bek if _ko(b[1]) and timedelta(minutes=100) < now - _ko(b[1]) < timedelta(hours=72)]   # 09.12: 30 sa -> 72 sa (snap 3 gün)
     if not bek:
         return
     P = {i: x for i, x in m7.program().items() if x["durum"] == 4}
@@ -287,10 +305,23 @@ def sonuclandir(c):
             s1, s2 = X._benz(ev, ta), X._benz(dep, tb)
             if s1 >= 0.5 and s2 >= 0.5 and s1 + s2 >= 1.3 and (en is None or s1 + s2 > en[0]):
                 en = (s1 + s2, x)
+        h = a = None
         if en:
-            c.execute("UPDATE sinyal SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
-            c.execute("UPDATE giris SET h=?, a=? WHERE mid=?", (en[1]["ev"], en[1]["dep"], mid))
-            c.execute("INSERT OR REPLACE INTO sonuc VALUES (?,?,?)", (mid, en[1]["ev"], en[1]["dep"]))
+            h, a = en[1]["ev"], en[1]["dep"]
+        elif now - k > timedelta(hours=2, minutes=30):
+            # 09.12 kullanıcı: CL maçları (Man Utd, Paris St-G, Roma ...) 7M'de ad tutmadığı için hiç sonuçlanmıyordu ->
+            # yedek: NowGoal bitmiş maçlar (iddaa_sinyal.ng_sonuc sıkı eşleştirme: ortak özgün kelime, U19/U21 ayrı, ±2 saat, tek aday)
+            try:
+                import iddaa_sinyal as IS
+                r = IS.ng_sonuc(f"{_arb_ad(ev)} - {_arb_ad(dep)}", k.timestamp())
+                if r:
+                    h, a = r
+            except Exception:
+                pass
+        if h is not None:
+            c.execute("UPDATE sinyal SET h=?, a=? WHERE mid=?", (h, a, mid))
+            c.execute("UPDATE giris SET h=?, a=? WHERE mid=?", (h, a, mid))
+            c.execute("INSERT OR REPLACE INTO sonuc VALUES (?,?,?)", (mid, h, a))
     c.commit()
 
 
