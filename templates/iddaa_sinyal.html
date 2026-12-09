@@ -110,7 +110,7 @@
 <div class="is-stat">
   <div><b>{{ d.aktif|length }}</b><small>aktif sinyal</small></div>
   <div><b>{% if kr.n %}%{{ (100 * kr.w / kr.n)|round|int }}{% else %}–{% endif %}</b><small>tuttu ({{ kr.w or 0 }}/{{ kr.n or 0 }})</small></div>
-  <div><b>{% if kr.roi is not none %}{{ '%+d'|format(kr.roi) }}%{% else %}–{% endif %}</b><small>ROI (1xBet ≈)</small></div>
+  <div><b>{% if kr.roi is defined and kr.roi is not none %}{{ '%+d'|format(kr.roi) }}%{% else %}–{% endif %}</b><small>ROI (1xBet ≈)</small></div>
   <div><b>{% if kr.gol10 is defined and kr.gol10 is not none %}%{{ kr.gol10 }}{% else %}–{% endif %}</b><small>golü 10 dk içinde</small></div>
 </div>
 <div class="is-tabs">
