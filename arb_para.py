@@ -742,6 +742,11 @@ def calis():
                 arb_ek.tur(c)
             except Exception:
                 traceback.print_exc()
+            try:
+                import p90                       # 09.12: Pattern90 uyarı kaydı (5 dk'da bir)
+                p90.tur(c)
+            except Exception as e:
+                print("Pattern90 hata", type(e).__name__, str(e)[:100], flush=True)
             print(f"{datetime.now(TR):%H:%M:%S} tur bitti · sinyal {n}", flush=True)
         except Exception:
             traceback.print_exc()
