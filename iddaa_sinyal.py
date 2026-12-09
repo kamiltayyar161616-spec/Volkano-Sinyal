@@ -684,8 +684,9 @@ def sayfa_yaz(c, K):
         pass
     kasa, acik = kasa_durum(c)
     KL = []
-    for r_ in c.execute("SELECT key, t, mac, g1, g2, cz, oran, p, tutar, durum, getiri, h, a FROM kupon ORDER BY t DESC LIMIT 80"):
-        KL.append(dict(zip(("key", "t", "mac", "g1", "g2", "cz", "oran", "p", "tutar", "durum", "getiri", "h", "a"), r_),
+    for r_ in c.execute("SELECT k.key, k.t, k.mac, k.g1, k.g2, k.cz, k.oran, k.p, k.tutar, k.durum, k.getiri, k.h, k.a, s.lig "
+                        "FROM kupon k LEFT JOIN s ON s.key = k.key ORDER BY k.t DESC LIMIT 80"):
+        KL.append(dict(zip(("key", "t", "mac", "g1", "g2", "cz", "oran", "p", "tutar", "durum", "getiri", "h", "a", "lig"), r_),
                        saat=datetime.fromtimestamp(r_[1], TR).strftime("%d.%m %H:%M")))
     bt = [k for k in KL if k["durum"] in ("kazandı", "kaybetti")]
     yat = sum(k["tutar"] for k in bt)

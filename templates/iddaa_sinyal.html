@@ -223,7 +223,7 @@
   {% if not k.L %}<div class="is-bos">Henüz kupon yok. İlk 💪 GÜÇLÜ 0-30' sinyalde Volkano oranı bulununca otomatik oynanır.</div>{% endif %}
   {% for x in k.L or [] %}
   <div class="is-row">
-    <div class="m"><b>{{ x.mac }}</b>
+    <div class="m"><b>{{ x.mac }}</b>{% if x.lig %}<div class="is-lig">🏆 {{ x.lig }}</div>{% endif %}
       <small>{{ x.saat }} · {{ x.g1 }}-{{ x.g2 }} iken · Üst {{ '%g'|format(x.cz) }} @{{ x.oran }} · p %{{ (100 * x.p)|round|int }}</small></div>
     <div class="s">{% if x.durum == 'açık' %}⏳ {{ '%.2f'|format(x.tutar) }} €
       {% elif x.durum == 'kazandı' %}<span class="ok">✅ {{ x.h }}-{{ x.a }} · +{{ '%.2f'|format(x.getiri - x.tutar) }} €</span>
@@ -236,7 +236,7 @@
   {% if not d.biten %}<div class="is-bos">Henüz biten sinyal yok.</div>{% endif %}
   {% for x in d.biten %}
   <div class="is-row">
-    <div class="m"><b>{{ x.mac }}</b>
+    <div class="m"><b>{{ x.mac }}</b>{% if x.lig %}<div class="is-lig">🏆 {{ x.lig }}</div>{% endif %}
       <small>{% if x.tip == 'deneme' %}<span class="is-dn sm">⚪ ZAYIF</span>{% else %}<span class="is-gc sm">💪 GÜÇLÜ</span>{% endif %} {{ x.gun }} {{ x.saat }} · {{ x.dk|int }}' {{ x.g1 }}-{{ x.g2 }} · {{ x.takim }} gol · {{ x.kural }}{% if x.gol_yon == x.yon and x.gol_dk is defined %} · gol {{ x.gol_dk }} dk sonra{% endif %}</small></div>
     <div class="s">{% if x.kaz is none %}…{% elif x.kaz %}<span class="ok">✅ {{ x.h }}-{{ x.a }}</span>{% else %}<span class="no">❌ {{ x.h }}-{{ x.a }}</span>{% endif %}</div>
   </div>
