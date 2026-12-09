@@ -459,6 +459,35 @@ def xb_takip(c):
     c.commit()
 
 
+def ng_sonuc(mac, bas):
+    """09.12: Goaloo listesi her gün 05:00'te (TR) sıfırlanıyor -> önceki günün maçları NowGoal veritabanından (ng_match, bitmiş).
+    Sıkı eşleştirme: iki takımda da genel olmayan ortak kelime, U19/U21/kadın/rezerv aynı, başlama ±2 saat, tek aday."""
+    try:
+        import iddaa_ani as IA
+        import nowgoal as ng
+        ev, dep = mac.split(" - ", 1)
+        e, d, ek = IA._norm(ev), IA._norm(dep), IA._ek2(ev) | IA._ek2(dep)
+        n = sqlite3.connect(f"file:{ng.DB_FILE}?mode=ro", uri=True, timeout=20)
+        R = n.execute("SELECT home, away, kickoff_utc, ft_h, ft_a FROM ng_match WHERE status='finished' AND ft_h IS NOT NULL "
+                      "AND kickoff_utc BETWEEN ? AND ?", (datetime.fromtimestamp(bas - 3 * 3600, timezone.utc).strftime("%Y-%m-%d"),
+                                                          datetime.fromtimestamp(bas + 3 * 3600, timezone.utc).strftime("%Y-%m-%dT23:59"))).fetchall()
+        n.close()
+        aday = []
+        for h_, a_, ko, fh, fa in R:
+            try:
+                kt = datetime.fromisoformat(str(ko).replace(" ", "T").replace("Z", "+00:00"))
+                kt = kt if kt.tzinfo else kt.replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if abs(kt.timestamp() - bas) > 2 * 3600:
+                continue
+            if (e & IA._norm(h_)) - IA.GENEL and (d & IA._norm(a_)) - IA.GENEL and IA._ek2(h_) | IA._ek2(a_) == ek:
+                aday.append((fh, fa))
+        return aday[0] if len(aday) == 1 else None
+    except Exception:
+        return None
+
+
 _gol_ilk = [0]
 
 
@@ -495,6 +524,8 @@ def gol_izle(c):
                 r = goaloo_sonuc(mac, t - 60 * ((dk or 0) + (15 if (dk or 0) > 45 else 0)))
             except Exception:
                 r = None
+        if not (r and r[0] is not None) and mac and t > time.time() - 7 * 86400:
+            r = ng_sonuc(mac, t - 60 * ((dk or 0) + (15 if (dk or 0) > 45 else 0)))
         if r and r[0] is not None and r[0] >= g1 and r[1] >= g2:
             kaz = (r[0] > g1) if yon_ == "EV" else (r[1] > g2)
             c.execute("UPDATE s SET h=?, a=?, kaz=? WHERE key=?", (r[0], r[1], int(kaz), key))

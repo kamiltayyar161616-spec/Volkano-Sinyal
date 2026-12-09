@@ -24,9 +24,11 @@ for key, iid, mac, t, dk, g1, g2 in c.execute("SELECT key, iid, mac, t, dk, g1, 
     except Exception as e:
         r1 = f"hata {e}"
     r2 = IA.goaloo_sonuc(mac, bas)
+    import iddaa_sinyal
+    r3 = iddaa_sinyal.ng_sonuc(mac, bas)
     ev, _, dep = (mac or "").partition(" - ")
     e, d = IA._norm(ev), IA._norm(dep)
     ad = [x for x in L if (e & x[0]) and (d & x[1])]
-    print(f"\n{datetime.fromtimestamp(t, TR):%d.%m %H:%M} {mac} · sinyal {g1}-{g2}\n   iddaa: {r1} · Goaloo: {r2}"
+    print(f"\n{datetime.fromtimestamp(t, TR):%d.%m %H:%M} {mac} · sinyal {g1}-{g2}\n   iddaa: {r1} · Goaloo: {r2} · NowGoal: {r3}"
           f"\n   Goaloo'da ad eşleşen aday: {[(sorted(x[0]), sorted(x[1]), datetime.fromtimestamp(x[2], TR).strftime('%d.%m %H:%M'), x[3], f'{x[4]}-{x[5]}') for x in ad[:3]]}"
           f" · iddaa tok {sorted(e)} / {sorted(d)} · ek {IA._ek2(ev) | IA._ek2(dep)}")
