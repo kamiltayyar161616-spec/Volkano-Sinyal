@@ -648,7 +648,8 @@ def para_skor_page():
     """09.12 kullanıcı: İY/MS + doğru skor para akışı (Arbworld) — ayrı SAHA sekmesi, sadece kayıt"""
     try:
         import arb_ek
-        d = {"EK": arb_ek.sayfa("cs" if request.args.get("alt") == "cs" else "htft")}
+        d = {"EK": arb_ek.sayfa("cs" if request.args.get("alt") == "cs" else "htft"),
+             "g": "bitti" if request.args.get("g") == "bitti" else "aktif"}
     except Exception as ex:
         d = {"EK": {"hata": str(ex)[:200]}}
     return render_template("para_skor.html", d=d, active_page="paraskor")
