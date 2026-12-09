@@ -76,8 +76,8 @@ def ekle(c, mid, pazar, sec, ko, lig, ev, dep, kaynak):
     pz, s, cz = cv
     # 09.12 kullanıcı: bir maçın hem Alt/Üst hem maç sonucu (DNB) şartı tutuyorsa İKİSİ de alınır (farklı kuponlara girer)
     key = f"{ev}|{dep}|{ko}|{pz}"
-    if c.execute("SELECT 1 FROM gl WHERE key=? OR key=?", (key, f"{ev}|{dep}|{ko}" if pz == "AU" else "-")).fetchone():
-        return                                                  # pazar türü başına tek seçim (ilk gelen)
+    if c.execute("SELECT 1 FROM gl WHERE mac=? AND ko=? AND pazar=?", (f"{ev} - {dep}", ko, pz)).fetchone():
+        return                                                  # maç + pazar türü başına tek seçim (ilk gelen; eski anahtar biçimi de sayılır)
     o, neden = vk_oran(ev, dep, k, pz, s, cz)
     durum = "havuz" if o and o > 1.01 else "oran yok"
     c.execute("INSERT INTO gl (key, mac, lig, ko, kaynak, pazar, sec, cz, kaynak_sec, vk, t, mid, durum) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
