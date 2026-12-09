@@ -833,6 +833,11 @@ def calis():
             except Exception as e:
                 print("BTFOdds hata", type(e).__name__, str(e)[:100], flush=True)
             try:
+                import fp_kayit                  # 09.12: ForzaPitch model ihtimalleri (saatte bir)
+                fp_kayit.tur(c)
+            except Exception as e:
+                print("ForzaPitch hata", type(e).__name__, str(e)[:100], flush=True)
+            try:
                 import sr_kayit                  # 09.12: soccer-rating günlük tahmin kaydı (saatte bir)
                 sr_kayit.tur(c)
             except Exception as e:
