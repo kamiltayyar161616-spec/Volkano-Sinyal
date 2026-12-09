@@ -45,7 +45,7 @@ for i, R in M.items():
         ek = r[0] + r[1] - g
         if ek < 0:
             continue
-        O.append(dict(dk=s["dk"], g=g, ek=ek, p2=p_ust(R, g + 1.5, s["g1"], s["g2"], s["t"]), p3=p_ust(R, g + 2.5, s["g1"], s["g2"], s["t"]),
+        O.append(dict(t=s["t"], iid=i, dk=s["dk"], g=g, ek=ek, p2=p_ust(R, g + 1.5, s["g1"], s["g2"], s["t"]), p3=p_ust(R, g + 2.5, s["g1"], s["g2"], s["t"]),
                       p1=p_ust(R, g + 0.5, s["g1"], s["g2"], s["t"])))
 
 
@@ -72,3 +72,28 @@ print("skora göre (0-30'):")
 for ad, f in (("0-0", lambda o: o["g"] == 0), ("1 gol", lambda o: o["g"] == 1), ("2+ gol", lambda o: o["g"] >= 2)):
     satir(ad, [o for o in O if o["dk"] < 31 and f(o)])
 print("\n+k = sinyalden sonra maçta en az k gol daha (MS Üst skor+k-0.5). Pin = Pinnacle'ın o anki ihtimali. ROI 1xBet ≈ 0.94/Pinnacle fiyatıyla.")
+
+
+# ---------------- 09.12 doğrulama: gecikme filtresi + zaman bölmesi
+Z = I.zaman_cizelgesi({o["iid"] for o in O})
+
+
+def ilk_gol(iid, t, g):
+    L = Z.get(iid) or []
+    for i, (tt, a1, a2) in enumerate(L):
+        if tt <= t or a1 + a2 <= g:
+            continue
+        if any(x[1] + x[2] < a1 + a2 for x in L[i + 1:] if x[0] - tt <= I.KALICI):
+            continue                                      # iptal edilen gol
+        return tt - t
+    return None
+
+
+T = [o for o in O if Z.get(o["iid"])]                     # sadece gol saati kesin bilinen maçlar
+temiz = [o for o in T if not ((ilk_gol(o["iid"], o["t"], o["g"]) or 10 ** 9) <= I.OYNANAMAZ)]
+temiz.sort(key=lambda o: o["t"])
+kes = temiz[int(len(temiz) * 0.6)]["t"] if temiz else 0
+print(f"\n=== DOĞRULAMA · gol saati bilinen {len(T)} sinyal · ilk 90 sn'de gol gelenler çıkarıldı -> {len(temiz)} · öğrenme (eski %60) | sınama (yeni %40) ===")
+for ad, f in (("0-30'", lambda o: o["dk"] < 31), ("31-45'", lambda o: 31 <= o["dk"] < 46), ("46-60'", lambda o: 46 <= o["dk"] < 61)):
+    for d_ad, d in (("öğrenme", lambda o: o["t"] < kes), ("sınama", lambda o: o["t"] >= kes)):
+        satir(f"{ad} · {d_ad}", [o for o in temiz if f(o) and d(o)])
