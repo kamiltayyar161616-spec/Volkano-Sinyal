@@ -279,7 +279,7 @@ def _arb_ad(x):
 
 def _ng_genel(ev, dep, bas):
     """09.12: adı sadece genel kelimeden oluşan takım (Rangers, Sporting ...) ng_sonuc'ta hiç eşleşmez ->
-    o tarafta kelimeler BİREBİR aynı olmalı, diğer tarafta özgün ortak kelime; U19/U21 ayrı, ±2 saat, tek aday"""
+    o tarafın bütün kelimeleri NowGoal adında olmalı, diğer tarafta özgün ortak kelime; U19/U21 ayrı, ±2 saat, tek aday"""
     try:
         import iddaa_ani as IA
         import nowgoal as ng
@@ -301,8 +301,8 @@ def _ng_genel(ev, dep, bas):
             if abs(kt.timestamp() - bas) > 2 * 3600 or IA._ek2(h_) | IA._ek2(a_) != ek:
                 continue
             hn, an = IA._norm(h_), IA._norm(a_)
-            ok_e = (hn == e) if not (e - IA.GENEL) else bool((e & hn) - IA.GENEL)
-            ok_d = (an == d) if not (d - IA.GENEL) else bool((d & an) - IA.GENEL)
+            ok_e = e <= hn if not (e - IA.GENEL) else bool((e & hn) - IA.GENEL)     # Rangers ⊆ Glasgow Rangers
+            ok_d = d <= an if not (d - IA.GENEL) else bool((d & an) - IA.GENEL)
             if ok_e and ok_d:
                 aday.append((fh, fa))
         return aday[0] if len(aday) == 1 else None
