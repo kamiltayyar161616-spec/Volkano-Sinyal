@@ -23,10 +23,28 @@
             background:linear-gradient(135deg, rgba(47,209,139,.16), rgba(255,209,102,.10) 55%, rgba(255,140,26,.10)); border:1px solid rgba(47,209,139,.35); }
   .ar-hero h2{ margin:0; font-size:21px; letter-spacing:2px; font-weight:800; } .ar-hero h2 span{ color:var(--ar-gr); }
   .ar-hero p{ margin:3px 0 0; font-size:12px; color:var(--chalk-dim); }
-  .ar-tabs{ display:flex; gap:8px; margin:0 16px 12px; }
-  .ar-tabs a{ flex:1; text-align:center; padding:10px 4px; border-radius:12px; border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:800; font-size:13.5px; }
-  .ar-tabs a.on{ border-color:var(--ar-gr); color:#fff; background:linear-gradient(135deg, rgba(47,209,139,.22), rgba(47,209,139,.05)); }
-  .ar-tabs a span{ margin-left:5px; padding:0 7px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
+  /* 09.12 kullanıcı: menü ekrana sığsın, renkli ve profesyonel */
+  .ar-tabs{ display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin:0 12px 14px; }
+  .ar-tabs a{ --c:var(--ar-gr); position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+              min-width:0; padding:9px 2px 8px; border-radius:14px; text-decoration:none; color:var(--chalk-dim);
+              background:linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.015)); border:1px solid rgba(255,255,255,.08);
+              transition:transform .15s, box-shadow .15s; }
+  .ar-tabs a i{ font-style:normal; font-size:19px; line-height:1; }
+  .ar-tabs a em{ font-style:normal; font-size:10.5px; font-weight:800; letter-spacing:.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .ar-tabs a span{ font-size:10.5px; font-weight:800; padding:0 7px; border-radius:8px; line-height:17px; color:#06121f; background:var(--c); opacity:.9; }
+  .ar-tabs a.t1{ --c:#ff8c1a; } .ar-tabs a.t2{ --c:#4da3ff; } .ar-tabs a.t3{ --c:#9aa7bd; } .ar-tabs a.t4{ --c:#19e0d0; } .ar-tabs a.t5{ --c:#2fd18b; }
+  .ar-tabs a:hover{ transform:translateY(-1px); }
+  .ar-tabs a.on{ color:#fff; border-color:var(--c); background:linear-gradient(160deg, color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 6%, transparent));
+                 box-shadow:0 0 14px color-mix(in srgb, var(--c) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
+  .ar-tabs a.on::after{ content:""; position:absolute; left:22%; right:22%; bottom:-1px; height:3px; border-radius:3px; background:var(--c); }
+  .ar-kar{ overflow-x:auto !important; }
+  .ar-st{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin:0 16px 14px; }
+  .ar-st div{ padding:10px 12px; border-radius:14px; background:linear-gradient(160deg, color-mix(in srgb, var(--c) 18%, transparent), rgba(255,255,255,.02));
+              border:1px solid color-mix(in srgb, var(--c) 45%, transparent); --c:#2fd18b; }
+  .ar-st small{ display:block; font-size:10px; letter-spacing:.8px; font-weight:800; color:var(--chalk-faint); }
+  .ar-st b{ display:block; font-size:20px; margin-top:3px; color:#fff; } .ar-st em{ font-style:normal; font-size:11px; color:var(--chalk-dim); }
+  .ar-st .c1{ --c:#19e0d0; } .ar-st .c2{ --c:#2fd18b; } .ar-st .c3{ --c:#ff8c1a; } .ar-st .c4{ --c:#4da3ff; } .ar-st .neg{ --c:#ff5d5d; }
+  .ar-bos{ overflow-wrap:anywhere; }
   .ar-card{ margin:0 16px 14px; border-radius:16px; overflow:hidden; background:linear-gradient(170deg, #17294a, #0f1a30); border:1px solid var(--navy-line); }
   .ar-card.sig{ border:2px solid var(--ar-gr); box-shadow:0 0 18px rgba(47,209,139,.20); }
   .ar-top{ display:flex; justify-content:space-between; gap:10px; padding:12px 14px 10px; }
@@ -189,11 +207,11 @@
 </div>
 
 <div class="ar-tabs">
-  <a href="/arb" class="{{ 'on' if d.sekme == 'canli' else '' }}">⏱ Son 1 saat<span>{{ d.C|length }}</span></a>
-  <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|length }}</span></a>
-  <a href="/arb?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
-  <a href="/arb?sekme=gelgel" class="{{ 'on' if d.sekme == 'gelgel' else '' }}">🔄 Gel Gel<span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
-  <a href="/arb?sekme=garanti" class="{{ 'on' if d.sekme == 'garanti' else '' }}">🛡 Garanti<span>{{ ((d.GR or {}).havuz or [])|length }}</span></a>
+  <a href="/arb" class="t1 {{ 'on' if d.sekme == 'canli' else '' }}"><i>⏱</i><em>1 Saat</em><span>{{ d.C|length }}</span></a>
+  <a href="/arb?sekme=oncesi" class="t2 {{ 'on' if d.sekme == 'oncesi' else '' }}"><i>⏳</i><em>Öncesi</em><span>{{ d.O|length }}</span></a>
+  <a href="/arb?sekme=bitenler" class="t3 {{ 'on' if d.sekme == 'bitenler' else '' }}"><i>🏁</i><em>Bitenler</em><span>{{ d.B|length }}</span></a>
+  <a href="/arb?sekme=gelgel" class="t4 {{ 'on' if d.sekme == 'gelgel' else '' }}"><i>🔄</i><em>Gel Gel</em><span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
+  <a href="/arb?sekme=garanti" class="t5 {{ 'on' if d.sekme == 'garanti' else '' }}"><i>🛡</i><em>Garanti</em><span>{{ ((d.GR or {}).havuz or [])|length }}</span></a>
 </div>
 {% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
 
@@ -217,14 +235,12 @@
   {% set G = d.GR or {} %}
   {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
   <div class="ar-bos" style="text-align:left">🛡 <b>GARANTİ KOMBİNE</b> · kaynak: 💰 10.000 €+ ve 🔄 Gel Gel · güvenli çeviri: MS 1/2 → <b>Beraberlikte İade</b>, Üst → bir çizgi aşağı (2.5 Üst → 1.5 Üst), Alt → bir çizgi yukarı (2.5 Alt → 3.5 Alt) · Volkano oranı · en erken maça 10 dk kala havuzda <b>{{ G.MIN or 5 }}+ maç</b> varsa hepsiyle kombine · her kupon {{ '%g'|format(G.TUTAR or 5) }} € · kasa {{ '%g'|format(G.KASA0 or 250) }} € · vergi %12 yalnız toplam kârdan · sanal</div>
-  <div class="ar-kar"><table>
-    <tr><th>KASA</th><th class="n">NET</th><th class="n">VERGİ SONRASI</th><th class="n">KUPON</th><th class="n">EN ÇOK MAÇ</th></tr>
-    <tr><td><b style="font-size:16px">{{ '%.2f'|format(G.kasa or 250) }} €</b></td>
-      <td class="n {{ 'f-gr' if (G.net or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(G.net or 0) }}</td>
-      <td class="n {{ 'f-gr' if (G.net_v or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(G.net_v or 0) }}</td>
-      <td class="n">{{ G.kw or 0 }}/{{ G.kn or 0 }} tuttu</td>
-      <td class="n">{{ G.max_n or 0 }}</td></tr>
-  </table></div>
+  <div class="ar-st">
+    <div class="c1"><small>💼 KASA</small><b>{{ '%.2f'|format(G.kasa or 250) }} €</b><em>başlangıç {{ '%g'|format(G.KASA0 or 250) }} €</em></div>
+    <div class="{{ 'c2' if (G.net or 0) >= 0 else 'neg' }}"><small>📈 NET</small><b>{{ '%+.2f'|format(G.net or 0) }} €</b><em>vergi sonrası {{ '%+.2f'|format(G.net_v or 0) }} €</em></div>
+    <div class="c3"><small>🎫 KUPON</small><b>{{ G.kw or 0 }}/{{ G.kn or 0 }}</b><em>tuttu / biten</em></div>
+    <div class="c4"><small>🔢 EN ÇOK MAÇ</small><b>{{ G.max_n or 0 }}</b><em>en uzun kombine</em></div>
+  </div>
   <div class="ar-h">🧺 HAVUZ · {{ (G.havuz or [])|length }} maç{% if G.havuz_oran %} · toplam oran {{ G.havuz_oran }}{% endif %} · {{ G.MIN or 5 }} maç olunca en erken maça 10 dk kala kupon kesilir</div>
   {% if not G.havuz %}<div class="ar-bos">Havuz boş — sinyal geldikçe dolar.</div>{% endif %}
   {% for x in G.havuz or [] %}
@@ -251,15 +267,12 @@
   {% set G = d.GG or {} %}{% set k = G.kupon or {} %}{% set kr = G.karne or {} %}
   {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
   <div class="ar-bos" style="text-align:left">🔄 <b>GEL GEL</b>: Alt/Üst'te bir tarafa <b>10.000 €'dan az</b> para, ihtimalinden <b>40+ puan fazla</b> yığılınca (maç öncesi) <b>karşı taraf</b> oynanır. Test: 15 sinyal %80 tuttu, ROI +36. Her sinyal Volkano'nun o anki oranıyla sanal kupon: kasa 100 €, en az 1 €, üst sınır yok, yarım Kelly. Volkano %12 vergisi yalnız toplam kârdan düşülür.</div>
-  <div class="ar-kar"><table>
-    <tr><th>KASA</th><th class="n">NET</th><th class="n">VERGİ SONRASI</th><th class="n">AÇIK</th><th class="n">KUPON</th><th class="n">ROI</th></tr>
-    <tr><td><b style="font-size:16px">{{ '%.2f'|format(k.kasa or 100) }} €</b></td>
-      <td class="n {{ 'f-gr' if (k.net or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(k.net or 0) }}</td>
-      <td class="n {{ 'f-gr' if (k.net_v or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(k.net_v or 0) }}</td>
-      <td class="n">{{ '%.2f'|format(k.acik or 0) }}</td>
-      <td class="n">{{ k.w or 0 }}/{{ k.n or 0 }}</td>
-      <td class="n">{% if k.roi is not none and k.roi is defined %}{{ '%+.1f'|format(k.roi) }}%{% else %}–{% endif %}</td></tr>
-  </table></div>
+  <div class="ar-st">
+    <div class="c1"><small>💼 KASA</small><b>{{ '%.2f'|format(k.kasa or 100) }} €</b><em>açık {{ '%.2f'|format(k.acik or 0) }} €</em></div>
+    <div class="{{ 'c2' if (k.net or 0) >= 0 else 'neg' }}"><small>📈 NET</small><b>{{ '%+.2f'|format(k.net or 0) }} €</b><em>vergi sonrası {{ '%+.2f'|format(k.net_v or 0) }} €</em></div>
+    <div class="c3"><small>🎫 KUPON</small><b>{{ k.w or 0 }}/{{ k.n or 0 }}</b><em>tuttu / biten</em></div>
+    <div class="c4"><small>💹 ROI</small><b>{% if k.roi is not none and k.roi is defined %}{{ '%+.1f'|format(k.roi) }}%{% else %}–{% endif %}</b><em>Volkano oranıyla</em></div>
+  </div>
   <div class="ar-h">📊 SİNYAL KARNESİ · Betfair ters oranı ×0.95 · {{ kr.w or 0 }}/{{ kr.n or 0 }}{% if kr.n %} · %{{ (100 * kr.w / kr.n)|round|int }}{% endif %}{% if kr.roi is not none and kr.roi is defined %} · ROI {{ '%+.1f'|format(kr.roi) }}%{% endif %} · Kelly ihtimali %{{ k.p or 80 }}</div>
   {% if G.acik %}<div class="ar-h">▶ OYNANACAKLAR ({{ G.acik|length }})</div>{% for x in G.acik %}{{ ggkart(x) }}{% endfor %}
   {% else %}<div class="ar-bos">Şu an açık GEL GEL sinyali yok.</div>{% endif %}
