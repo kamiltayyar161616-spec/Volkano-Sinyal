@@ -3,7 +3,7 @@ Kaynaklar (kârlı olan iki ARB sinyali):
   💰 10.000 €+  : maça ≤ 60 dk kala, para yığılan (para payı − ihtimal ≥ 25 puan) tarafta 10.000 €+ -> o taraf
   🔄 GEL GEL    : Alt/Üst'te küçük para aşırı yığıldı -> karşı taraf
 Güvenli çeviri: MS 1 / 2 -> Beraberlikte İade (DNB) 1 / 2 (X oynanmaz) · Üst L -> Üst L−1 · Alt L -> Alt L+1
-Kupon: havuzdaki (başlamamış) seçimler; en erken maça 10 dk kala havuzda 5+ maç varsa HEPSİYLE kombine kurulur (en az 5 maç),
+Kupon: havuzdaki o günün (TR) başlamamış seçimleri; en erken maça 10 dk kala 5+ maç VE mix (en az 1 DNB + 1 Alt/Üst) varsa HEPSİYLE kombine,
        yoksa o maç kuponsuz kalır (karnede yine sayılır). Maç başına tek seçim. Kasa 250 €, her kupon sabit 5 €, Volkano vergisi
        (%12) yalnız toplam kârdan. Sanal — gerçek bahis yok."""
 import json
@@ -117,15 +117,18 @@ def tur(c):
             "SELECT mid, pazar, ters, ko, lig, ev, dep FROM gelgel WHERE h IS NULL AND durum NOT IN ('geçmiş')").fetchall():
         ekle(c, mid, pz, ters, ko, lig, ev, dep, "🔄")
     # kupon: en erken havuz maçına KAPAT_DK kala
-    H = c.execute("SELECT key, ko, vk FROM gl WHERE durum='havuz'").fetchall()
-    H = [(key, A._ko(ko), vk) for key, ko, vk in H if A._ko(ko)]
-    for key, k, vk in H:
-        if k.timestamp() <= now:
-            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (key,))
-    H = [h for h in H if h[1].timestamp() > now]
+    # 09.12 kullanıcı: kupona SADECE O GÜNÜN (TR) maçları girer; kupon MİX olmalı (en az 1 Beraberlikte İade + en az 1 Alt/Üst)
+    H = c.execute("SELECT key, ko, vk, pazar FROM gl WHERE durum='havuz'").fetchall()
+    H = [(key, A._ko(ko), vk, pz) for key, ko, vk, pz in H if A._ko(ko)]
+    for h in H:
+        if h[1].timestamp() <= now:
+            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (h[0],))
+    bugun = datetime.now(A.TR).date()
+    H = [h for h in H if h[1].timestamp() > now and h[1].astimezone(A.TR).date() == bugun]   # yarının maçları havuzda bekler
     if H and min(h[1].timestamp() for h in H) - now <= KAPAT_DK * 60:
         ilk = min(H, key=lambda h: h[1])
-        if len(H) >= MIN_MAC and kasa(c)[0] - kasa(c)[1] >= TUTAR:
+        mix = any(h[3] == "DNB" for h in H) and any(h[3] == "AU" for h in H)
+        if len(H) >= MIN_MAC and mix and kasa(c)[0] - kasa(c)[1] >= TUTAR:
             oran = 1.0
             for h in H:
                 oran *= h[2]
@@ -133,9 +136,10 @@ def tur(c):
             kid = cur.lastrowid
             for h in H:
                 c.execute("UPDATE gl SET durum='kuponda', kupon=? WHERE key=?", (kid, h[0]))
-            print(f"🛡 GARANTİ KUPON #{kid} · {len(H)} maç · oran {oran:.2f} · {TUTAR} € · kasa {kasa(c)[0]} €", flush=True)
+            print(f"🛡 GARANTİ KUPON #{kid} · {len(H)} maç ({sum(h[3] == 'DNB' for h in H)} DNB + {sum(h[3] == 'AU' for h in H)} A/Ü) · "
+                  f"oran {oran:.2f} · {TUTAR} € · kasa {kasa(c)[0]} €", flush=True)
         else:
-            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (ilk[0],))   # 5 maç dolmadı -> bu maç kuponsuz (karnede sayılır)
+            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (ilk[0],))   # 5 maç / mix dolmadı -> bu maç kuponsuz (karnede sayılır)
     # seçim sonuçları
     for key, mid, pz, s, cz in c.execute("SELECT g.key, g.mid, g.pazar, g.sec, g.cz FROM gl g WHERE g.sonuc IS NULL AND g.vk IS NOT NULL").fetchall():
         r = c.execute("SELECT h, a FROM sonuc WHERE mid=?", (mid,)).fetchone()
@@ -181,7 +185,9 @@ def sayfa():
     for k_ in K:
         k_["saat"] = datetime.fromtimestamp(k_["t"], A.TR).strftime("%d.%m %H:%M")
         k_["L"] = [x for x in L if x["kupon"] == k_["id"]]
-    havuz = [x for x in L if x["durum"] == "havuz"]
+    bugun = datetime.now(A.TR).date()
+    havuz = [x for x in L if x["durum"] == "havuz" and A._ko(x["ko"]) and A._ko(x["ko"]).astimezone(A.TR).date() == bugun]
+    yarin = [x for x in L if x["durum"] == "havuz" and x not in havuz]
     # seçim karnesi (oranı olan bütün seçimler, kupona girsin girmesin)
     kr = {}
     for x in L:
@@ -196,7 +202,7 @@ def sayfa():
     B = [k_ for k_ in K if k_["durum"] in ("kazandı", "kaybetti")]
     net = round(ks - KASA0, 2)
     return {"kasa": ks, "acik": acik, "net": net, "net_v": round(net * (1 - VERGI), 2) if net > 0 else net,
-            "havuz": havuz, "havuz_oran": round(__import__("math").prod(x["vk"] for x in havuz), 2) if havuz else None,
+            "havuz": havuz, "yarin": yarin, "havuz_oran": round(__import__("math").prod(x["vk"] for x in havuz), 2) if havuz else None,
             "K": K, "kn": len(B), "kw": sum(1 for k_ in B if k_["durum"] == "kazandı"),
             "karne": sorted(kr.values(), key=lambda r: (r["ad"] != "HEPSİ", -r["n"])),
             "max_n": max((k_["n"] for k_ in K), default=0), "MIN": MIN_MAC, "TUTAR": TUTAR, "KASA0": KASA0}
