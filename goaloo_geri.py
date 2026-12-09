@@ -9,6 +9,7 @@ Sonuç: iz.gol_sn (sinyalden sonra ilk gol kaç sn sonra, -1 = gol yok) + skor t
 
   python3 goaloo_geri.py          -> eksikleri çek (2.5 sn arayla) + analiz
   python3 goaloo_geri.py analiz   -> sadece analiz
+  python3 goaloo_geri.py servis   -> 30 dk'da bir yeni biten 3+ sinyal maçlarını çeker (systemd: goaloo-geri)
 """
 import html
 import json
@@ -101,8 +102,31 @@ def esle(S, c):
 _SAY = re.compile(r"^\d+%?$")
 
 
+def _int(x):
+    try:
+        return int(re.sub(r"[^\d]", "", x) or "x")
+    except ValueError:
+        return None
+
+
 def coz(s):
-    """sayfa -> {"FT": {etiket: (ev, dep)}, "1": {...}, "2": {...}}"""
+    """sayfa -> {"FT": {etiket: (ev, dep)}, "1": {...}, "2": {...}}
+    önce sayfadaki <ul id=ftstat/hf1stat/hf2stat/otstat> (stat-title / stat-c), yoksa metin ayrıştırma"""
+    D = {}
+    for k, sec in (("FT", "ftstat"), ("1", "hf1stat"), ("2", "hf2stat"), ("ET", "otstat")):
+        m = re.search(rf'<ul[^>]*id=["\']{sec}["\'][^>]*>(.*?)</ul>', s, re.I | re.S)
+        if not m:
+            continue
+        B = {}
+        for row in re.findall(r"<li[^>]*>(.*?)</li>", m.group(1), re.I | re.S):
+            ti = re.search(r'class=["\']stat-title["\'][^>]*>(.*?)</span>', row, re.I | re.S)
+            nu = [_int(html.unescape(re.sub(r"<[^>]+>", "", x))) for x in re.findall(r'class=["\']stat-c["\'][^>]*>(.*?)</span>', row, re.I | re.S)]
+            if ti and len(nu) >= 2 and None not in nu[:2]:
+                B[html.unescape(re.sub(r"<[^>]+>", "", ti.group(1))).strip()] = (nu[0], nu[1])
+        if B:
+            D[k] = B
+    if D.get("FT"):
+        return D
     s = re.sub(r"<(style|script)[^>]*>.*?</\1>", " ", s, flags=re.S)
     T = [html.unescape(x).strip() for x in re.sub(r"<[^>]+>", "|", s).split("|")]
     T = [x for x in T if x]
@@ -128,8 +152,9 @@ def coz(s):
 
 
 def cek(S, c):
-    var = {r[0] for r in c.execute("SELECT mid FROM gst")}
-    L = sorted({s["mid"] for s in S if s.get("mid") and s["mid"] not in var})
+    now = time.time()
+    var = {r[0] for r in c.execute("SELECT mid FROM gst WHERE ok=1 OR at > ?", (int(now) - 6 * 3600,))}   # başarısızı 6 sa sonra tekrar dene
+    L = sorted({s["mid"] for s in S if s.get("mid") and s["mid"] not in var and now - s["t"] > 3 * 3600})  # maç bitmiş olsun
     print(f"çekilecek {len(L)} maç (~{len(L) * BEKLE / 60:.0f} dk)", flush=True)
     for k, mid in enumerate(L, 1):
         try:
@@ -213,7 +238,22 @@ def analiz(S, c):
             print(f"{ad:<9} n={len(X):<4} 10 dk gol %{100 * sum(x['sonuc'] == '10dk' for x in X) // len(X):<3} · maçta gol %{100 * sum(x['sonuc'] != 'gol yok' for x in X) // len(X)}")
 
 
+def servis():
+    while True:
+        try:
+            c = gdb()
+            S = sinyaller()
+            esle(S, c)
+            cek(S, c)
+            c.close()
+        except Exception as e:
+            print("tur hatası:", type(e).__name__, str(e)[:150], flush=True)
+        time.sleep(1800)
+
+
 if __name__ == "__main__":
+    if "servis" in sys.argv:
+        servis()
     c = gdb()
     S = sinyaller()
     esle(S, c)
