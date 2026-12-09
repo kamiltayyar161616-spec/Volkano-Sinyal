@@ -55,7 +55,11 @@ def db():
     # karşı taraf oynanır + Volkano sanal kupon (kasa 100 €, en az 1 €, üst sınır yok, yarım Kelly)
     c.execute("""CREATE TABLE IF NOT EXISTS gelgel (mid INTEGER, pazar TEXT, sec TEXT, ters TEXT, cz REAL, t INTEGER, ko TEXT, lig TEXT,
                  ev TEXT, dep TEXT, fark REAL, para REAL, ih REAL, bf REAL, vk REAL, vk_t INTEGER, p REAL, tutar REAL, durum TEXT,
-                 getiri REAL, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")   # 07.12: kapanış karnesi için her pazarın sonucu
+                 getiri REAL, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")
+    try:
+        c.execute("ALTER TABLE gelgel ADD COLUMN kelly REAL")
+    except sqlite3.OperationalError:
+        pass   # 07.12: kapanış karnesi için her pazarın sonucu
     c.execute("CREATE INDEX IF NOT EXISTS snap_mt ON snap(mid, t)")
     c.execute("DELETE FROM snap WHERE t < ?", (int(time.time()) - 3 * 86400,))
     return c
@@ -617,6 +621,26 @@ def gg_vk(ev, dep, ko, ters, cz):
         return None
 
 
+def gg_dengele(c):
+    """09.12 kullanıcı: tutar TOPLAM kasaya göre yarım Kelly (sıra avantajı yok); açık kuponların toplamı kasayı aşarsa
+    hepsi aynı oranda küçültülür; en az 1 €, üst sınır yok. Yeni kupon açıldıkça bütün açık kuponlar yeniden dağıtılır."""
+    kasa = gg_kasa(c)[0]
+    A_ = c.execute("SELECT mid, sec, vk, p, kelly FROM gelgel WHERE durum='açık'").fetchall()
+    if not A_:
+        return {}
+    ist = {}
+    for mid, sec, vk, p, f in A_:
+        if f is None:
+            f = (p * vk - 1) / (vk - 1) if vk and vk > 1 and p else 0
+        ist[(mid, sec)] = max(GG_MIN, kasa * max(f, 0) / 2)
+    top = sum(ist.values())
+    k = min(1.0, kasa / top) if top > 0 else 1.0
+    T = {key: round(max(GG_MIN, v * k), 2) for key, v in ist.items()}
+    for (mid, sec), t in T.items():
+        c.execute("UPDATE gelgel SET tutar=? WHERE mid=? AND sec=?", (t, mid, sec))
+    return T
+
+
 def gelgel_tur(c):
     """yeni GEL GEL sinyallerini kaydet, Volkano oranını bul, kupon aç; bitenleri sonuçlandır"""
     now = time.time()
@@ -643,18 +667,12 @@ def gelgel_tur(c):
         c.execute("UPDATE gelgel SET vk_t=? WHERE mid=? AND sec=?", (int(now), mid, sec))
         if not o:
             continue
-        kasa, acik = gg_kasa(c)
-        serbest = kasa - acik
         p = gg_p(c)
         f = (p * o - 1) / (o - 1) if o > 1 else -1
-        if f <= 0:
-            durum, tutar = "değer yok", 0
-        elif serbest < GG_MIN:
-            durum, tutar = "kasa yok", 0
-        else:
-            durum, tutar = "açık", round(min(max(GG_MIN, serbest * f / 2), serbest), 2)
-        c.execute("UPDATE gelgel SET vk=?, p=?, tutar=?, durum=? WHERE mid=? AND sec=?", (o, round(p, 3), tutar, durum, mid, sec))
-        print(f"🎫 GEL GEL kupon {ev} - {dep} · {ters} {cz:g} @{o} · p {p:.2f} · Kelly {f:.2f} · {durum} {tutar} € · kasa {kasa} €", flush=True)
+        durum = "açık" if f > 0 else "değer yok"
+        c.execute("UPDATE gelgel SET vk=?, p=?, kelly=?, tutar=0, durum=? WHERE mid=? AND sec=?", (o, round(p, 3), round(f, 4), durum, mid, sec))
+        tutar = gg_dengele(c).get((mid, sec), 0)
+        print(f"🎫 GEL GEL kupon {ev} - {dep} · {ters} {cz:g} @{o} · p {p:.2f} · Kelly {f:.2f} · {durum} {tutar} € · kasa {gg_kasa(c)[0]} €", flush=True)
     # sonuç
     for mid, sec, ters, cz, tutar, vk, durum, h, a in c.execute(
             "SELECT g.mid, g.sec, g.ters, g.cz, g.tutar, g.vk, g.durum, o.h, o.a FROM gelgel g JOIN sonuc o ON o.mid=g.mid WHERE g.h IS NULL").fetchall():
