@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 import arb_para as A
 
-KASA0, TUTAR, MIN_MAC, KAPAT_DK, VERGI = 250.0, 5.0, 5, 10, 0.12
+KASA0, TUTAR, MIN_MAC, KAPAT_DK, VERGI = 250.0, 5.0, 6, 10, 0.12   # 09.12: 6 maç olunca kupon
 DNB_AD = re.compile(r"(?i)draw\s*no\s*bet|\bdnb\b|beraberlik(te)?\s*iade|remi.*(povrat|vra[cć]|nema)|bez\s*remi|ulog\s*se\s*vra|uloga")
 
 
@@ -70,13 +70,14 @@ def ekle(c, mid, pazar, sec, ko, lig, ev, dep, kaynak):
     k = A._ko(ko)
     if not k or k.timestamp() <= time.time():
         return
-    key = f"{ev}|{dep}|{ko}"
-    if c.execute("SELECT 1 FROM gl WHERE key=?", (key,)).fetchone():
-        return                                                  # maç başına tek seçim (ilk gelen)
     cv = cevir(pazar, sec)
     if not cv:
         return
     pz, s, cz = cv
+    # 09.12 kullanıcı: bir maçın hem Alt/Üst hem maç sonucu (DNB) şartı tutuyorsa İKİSİ de alınır (farklı kuponlara girer)
+    key = f"{ev}|{dep}|{ko}|{pz}"
+    if c.execute("SELECT 1 FROM gl WHERE key=? OR key=?", (key, f"{ev}|{dep}|{ko}" if pz == "AU" else "-")).fetchone():
+        return                                                  # pazar türü başına tek seçim (ilk gelen)
     o, neden = vk_oran(ev, dep, k, pz, s, cz)
     durum = "havuz" if o and o > 1.01 else "oran yok"
     c.execute("INSERT INTO gl (key, mac, lig, ko, kaynak, pazar, sec, cz, kaynak_sec, vk, t, mid, durum) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -118,30 +119,39 @@ def tur(c):
     for mid, pz, ters, ko, lig, ev, dep in c.execute(
             "SELECT mid, pazar, ters, ko, lig, ev, dep FROM gelgel WHERE h IS NULL AND durum NOT IN ('geçmiş')").fetchall():
         ekle(c, mid, pz, ters, ko, lig, ev, dep, "🔄")
-    # kupon: en erken havuz maçına KAPAT_DK kala
-    # 09.12 kullanıcı: kupona SADECE O GÜNÜN (TR) maçları girer; kupon MİX olmalı (en az 1 Beraberlikte İade + en az 1 Alt/Üst)
-    H = c.execute("SELECT key, ko, vk, pazar FROM gl WHERE durum='havuz'").fetchall()
-    H = [(key, A._ko(ko), vk, pz) for key, ko, vk, pz in H if A._ko(ko)]
+    # 09.12 kullanıcı: o günün (TR) havuzunda 6 FARKLI maç olunca hemen kupon; mix (en az 1 Beraberlikte İade + 1 Alt/Üst);
+    # aynı maçın iki seçimi aynı kupona girmez, öbürü sonraki kupona kalır. Başlayan maç havuzdan düşer (kuponsuz, karnede sayılır).
+    H = c.execute("SELECT key, ko, vk, pazar, mac FROM gl WHERE durum='havuz'").fetchall()
+    H = [(key, A._ko(ko), vk, pz, mac) for key, ko, vk, pz, mac in H if A._ko(ko)]
     for h in H:
         if h[1].timestamp() <= now:
             c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (h[0],))
     bugun = datetime.now(A.TR).date()
-    H = [h for h in H if h[1].timestamp() > now and h[1].astimezone(A.TR).date() == bugun]   # yarının maçları havuzda bekler
-    if H and min(h[1].timestamp() for h in H) - now <= KAPAT_DK * 60:
-        ilk = min(H, key=lambda h: h[1])
-        mix = any(h[3] == "DNB" for h in H) and any(h[3] == "AU" for h in H)
-        if len(H) >= MIN_MAC and mix and kasa(c)[0] - kasa(c)[1] >= TUTAR:
-            oran = 1.0
-            for h in H:
-                oran *= h[2]
-            cur = c.execute("INSERT INTO gk (t, n, oran, tutar, durum, getiri) VALUES (?,?,?,?, 'açık', 0)", (int(now), len(H), round(oran, 2), TUTAR))
-            kid = cur.lastrowid
-            for h in H:
-                c.execute("UPDATE gl SET durum='kuponda', kupon=? WHERE key=?", (kid, h[0]))
-            print(f"🛡 GARANTİ KUPON #{kid} · {len(H)} maç ({sum(h[3] == 'DNB' for h in H)} DNB + {sum(h[3] == 'AU' for h in H)} A/Ü) · "
-                  f"oran {oran:.2f} · {TUTAR} € · kasa {kasa(c)[0]} €", flush=True)
-        else:
-            c.execute("UPDATE gl SET durum='kuponsuz' WHERE key=?", (ilk[0],))   # 5 maç / mix dolmadı -> bu maç kuponsuz (karnede sayılır)
+    H = sorted([h for h in H if h[1].timestamp() > now and h[1].astimezone(A.TR).date() == bugun], key=lambda h: h[1])
+    while True:
+        sec_, maclar = [], set()
+        for tur_ in ("DNB", "AU"):                              # önce her türden en erken birer seçim (mix şartı)
+            h = next((h for h in H if h[3] == tur_ and h[4] not in maclar), None)
+            if h:
+                sec_.append(h); maclar.add(h[4])
+        for h in H:                                             # sonra en erken maçlarla 6'ya tamamla
+            if len(sec_) >= MIN_MAC:
+                break
+            if h not in sec_ and h[4] not in maclar:
+                sec_.append(h); maclar.add(h[4])
+        mix = any(h[3] == "DNB" for h in sec_) and any(h[3] == "AU" for h in sec_)
+        if len(sec_) < MIN_MAC or not mix or kasa(c)[0] - kasa(c)[1] < TUTAR:
+            break
+        oran = 1.0
+        for h in sec_:
+            oran *= h[2]
+        cur = c.execute("INSERT INTO gk (t, n, oran, tutar, durum, getiri) VALUES (?,?,?,?, 'açık', 0)", (int(now), len(sec_), round(oran, 2), TUTAR))
+        kid = cur.lastrowid
+        for h in sec_:
+            c.execute("UPDATE gl SET durum='kuponda', kupon=? WHERE key=?", (kid, h[0]))
+        H = [h for h in H if h not in sec_]
+        print(f"🛡 GARANTİ KUPON #{kid} · {len(sec_)} maç ({sum(h[3] == 'DNB' for h in sec_)} DNB + {sum(h[3] == 'AU' for h in sec_)} A/Ü) · "
+              f"oran {oran:.2f} · {TUTAR} € · kasa {kasa(c)[0]} €", flush=True)
     # seçim sonuçları
     for key, mid, pz, s, cz in c.execute("SELECT g.key, g.mid, g.pazar, g.sec, g.cz FROM gl g WHERE g.sonuc IS NULL AND g.vk IS NOT NULL").fetchall():
         r = c.execute("SELECT h, a FROM sonuc WHERE mid=?", (mid,)).fetchone()

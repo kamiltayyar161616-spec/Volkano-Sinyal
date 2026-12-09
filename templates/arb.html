@@ -158,14 +158,14 @@
 {% elif d.sekme == 'garanti' %}
   {% set G = d.GR or {} %}
   {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
-  <div class="ar-bos" style="text-align:left">🛡 <b>GARANTİ KOMBİNE</b> · kaynak: 💰 10.000 €+ ve 🔄 Gel Gel · güvenli çeviri: MS 1/2 → <b>Beraberlikte İade</b>, Üst → bir çizgi aşağı (2.5 Üst → 1.5 Üst), Alt → bir çizgi yukarı (2.5 Alt → 3.5 Alt) · Volkano oranı · sadece <b>o günün</b> maçları · en erken maça 10 dk kala havuzda <b>{{ G.MIN or 5 }}+ maç</b> ve <b>mix</b> (en az 1 Beraberlikte İade + 1 Alt/Üst) varsa hepsiyle kombine · her kupon {{ '%g'|format(G.TUTAR or 5) }} € · kasa {{ '%g'|format(G.KASA0 or 250) }} € · vergi %12 yalnız toplam kârdan · sanal</div>
+  <div class="ar-bos" style="text-align:left">🛡 <b>GARANTİ KOMBİNE</b> · kaynak: 💰 10.000 €+ ve 🔄 Gel Gel · güvenli çeviri: MS 1/2 → <b>Beraberlikte İade</b>, Üst → bir çizgi aşağı (2.5 Üst → 1.5 Üst), Alt → bir çizgi yukarı (2.5 Alt → 3.5 Alt) · Volkano oranı · sadece <b>o günün</b> maçları · havuzda <b>{{ G.MIN or 6 }} farklı maç</b> olunca hemen kombine · <b>mix</b> (en az 1 Beraberlikte İade + 1 Alt/Üst) · bir maçın hem maç sonucu hem Alt/Üst seçimi varsa ikisi de alınır, farklı kuponlara girer · her kupon {{ '%g'|format(G.TUTAR or 5) }} € · kasa {{ '%g'|format(G.KASA0 or 250) }} € · vergi %12 yalnız toplam kârdan · sanal</div>
   <div class="ar-st">
     <div class="c1"><small>💼 KASA</small><b>{{ '%.2f'|format(G.kasa or 250) }} €</b><em>başlangıç {{ '%g'|format(G.KASA0 or 250) }} €</em></div>
     <div class="{{ 'c2' if (G.net or 0) >= 0 else 'neg' }}"><small>📈 NET</small><b>{{ '%+.2f'|format(G.net or 0) }} €</b><em>vergi sonrası {{ '%+.2f'|format(G.net_v or 0) }} €</em></div>
     <div class="c3"><small>🎫 KUPON</small><b>{{ G.kw or 0 }}/{{ G.kn or 0 }}</b><em>tuttu / biten</em></div>
     <div class="c4"><small>🔢 EN ÇOK MAÇ</small><b>{{ G.max_n or 0 }}</b><em>en uzun kombine</em></div>
   </div>
-  <div class="ar-h">🧺 HAVUZ · {{ (G.havuz or [])|length }} maç{% if G.havuz_oran %} · toplam oran {{ G.havuz_oran }}{% endif %} · {{ G.MIN or 5 }} maç olunca en erken maça 10 dk kala kupon kesilir</div>
+  <div class="ar-h">🧺 HAVUZ · {{ (G.havuz or [])|length }} maç{% if G.havuz_oran %} · toplam oran {{ G.havuz_oran }}{% endif %} · {{ G.MIN or 6 }} farklı maç (en az 1 DNB + 1 Alt/Üst) olunca kupon kesilir</div>
   {% if not G.havuz %}<div class="ar-bos">Havuz boş — sinyal geldikçe dolar.</div>{% endif %}
   {% for x in G.havuz or [] %}
   <div class="ar-b"><div><div class="m">{{ x.mac }}</div><div class="s">{{ x.saat }} · {{ x.kaynak }} {{ x.kaynak_sec }} → <b style="color:#fff">{{ x.ad }}</b></div></div><div><b>{{ x.vk }}</b></div></div>
