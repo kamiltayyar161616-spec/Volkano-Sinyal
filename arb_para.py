@@ -501,7 +501,21 @@ def sayfa():
                 c.close()
         out["GA"] = []
         for g in sorted(GA.values(), key=lambda g: -g["t"]):
-            g["B"] = sorted(g["B"].values(), key=lambda b_: -(b_["giris"] or 0))
+            # 09.12 kullanıcı: sadece kârlı gruplar gösterilir — ⚡ para girişi (5.000 €+/10 dk; karne %70, ROI +13) ve
+            # maça 1 saatten az kala / başlamışken o tarafta 10.000 €+ (💰 kapanış 10.000 €+ karnesi %83, ROI +52). Diğerleri (yığılma, fark 40+) gizli.
+            iyi = []
+            for b_ in g["B"].values():
+                para = (b_.get("durum") or {}).get("burada") or 0
+                if b_["n"] >= 1:
+                    b_["etiket"] = "⚡ PARA GİRİŞİ"
+                elif para >= 10000 and (g["yakin"] or g["basladi"]):
+                    b_["etiket"] = "💰 10.000 €+ KAPANIŞ"
+                else:
+                    continue
+                iyi.append(b_)
+            if not iyi:
+                continue
+            g["B"] = sorted(iyi, key=lambda b_: -(b_["giris"] or 0))
             out["GA"].append(g)
     return out
 

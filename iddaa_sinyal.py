@@ -483,12 +483,19 @@ def gol_izle(c):
             L = [(x["t"], x["g1"], x["g2"]) for x in BUF.get(iid, [])]
         sg = sonraki_gol(L, t, g1, g2, simdi=now)
         c.execute("UPDATE s SET gol_sn=?, gol_yon=? WHERE key=?", (int(sg[0]) if sg else None, sg[1] if sg else None, key))
-    for key, iid, yon_, g1, g2 in c.execute("SELECT key, iid, yon, g1, g2 FROM s WHERE kaz IS NULL AND t < ?", (int(time.time()) - 5400,)).fetchall():
+    for key, iid, yon_, g1, g2, mac, t, dk in c.execute("SELECT key, iid, yon, g1, g2, mac, t, dk FROM s WHERE kaz IS NULL AND t < ?",
+                                                         (int(time.time()) - 5400,)).fetchall():
         try:
             r = iddaa_skor.sonuc(iid)
         except Exception:
             r = None
-        if r and r[0] is not None:
+        if not (r and r[0] is not None) and mac and t > time.time() - 3 * 86400:
+            try:                                             # 09.12 kullanıcı: alt liglerde iddaa resmi sonucu yok -> Goaloo (sıkı eşleştirme, bitmiş maç)
+                from iddaa_ani import goaloo_sonuc
+                r = goaloo_sonuc(mac, t - 60 * ((dk or 0) + (15 if (dk or 0) > 45 else 0)))
+            except Exception:
+                r = None
+        if r and r[0] is not None and r[0] >= g1 and r[1] >= g2:
             kaz = (r[0] > g1) if yon_ == "EV" else (r[1] > g2)
             c.execute("UPDATE s SET h=?, a=?, kaz=? WHERE key=?", (r[0], r[1], int(kaz), key))
     c.commit()

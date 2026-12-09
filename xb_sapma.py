@@ -252,6 +252,8 @@ def sayfa():
         for a_ in out.get("A") or []:
             if not a_["mac"] or not a_["mac"].replace("-", "").strip():
                 continue
+            if a_["sap"] > -12:                              # 09.12 kullanıcı: sadece kârlı grup — 1xBet %12+ kısmış (karne %42 / beklenen %33, ROI +17)
+                continue
             g = G.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "S": [], "simdi": None})
             if a_["pazar"] == "MS":
                 ne = {"1": "Ev sahibi kazanır (1)", "X": "Beraberlik (X)", "2": "Deplasman kazanır (2)"}.get(a_["sec"], a_["sec"])
