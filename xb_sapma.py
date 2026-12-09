@@ -7,6 +7,7 @@ Sinyal (Alt/Üst): 1xBet'in ana çizgisinde Üst ile Alt'ın kısılma farkı en
   python3 xb_sapma.py calis    sürekli (TUR_SN), sinyalleri data/xb_sapma.db'ye yazar, biten maçları sonuçlandırır
   python3 xb_sapma.py rapor    biten sinyallerin karnesi (1xBet oranıyla ROI)"""
 import json
+import re
 import os
 import sqlite3
 import sys
@@ -107,6 +108,16 @@ def mac_incele(i, x, c7=None):
                 LM.append(PC._lam(cz, gol, u, a_))
             except Exception:
                 pass
+    if S and S[0][0] == "MS":                            # 09.12 kullanıcı: MS sinyali "gol habercisi mi" testi için piyasanın beklediği kalan gol (λ)
+        L2 = []
+        for b, (yas, cz, u, a_) in O.items():
+            if u > 1 and a_ > 1:
+                try:
+                    L2.append(PC._lam(cz, gol, u, a_))
+                except Exception:
+                    pass
+        if len(L2) >= 3:
+            S[0][7]["lam"] = round(median(L2), 2)
     if xou and len(LM) >= MIN_BURO - 1:
         lam = median(LM); _, cz, xu, xa = xou
         try:
@@ -253,6 +264,9 @@ def sayfa():
             if not a_["mac"] or not a_["mac"].replace("-", "").strip():
                 continue
             if a_["sap"] > -12:                              # 09.12 kullanıcı: sadece kârlı grup — 1xBet %12+ kısmış (karne %42 / beklenen %33, ROI +17)
+                continue
+            dk_ = re.match(r"\s*(\d+)", str(a_["dk"] or ""))
+            if dk_ and int(dk_.group(1)) < 16:               # 09.12: ilk 15 dk'daki %12+ sinyaller zararda (65 sinyal, ROI -8; MS 2 -27) — 16'+ ROI ~+28
                 continue
             g = G.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "S": [], "simdi": None})
             if a_["pazar"] == "MS":

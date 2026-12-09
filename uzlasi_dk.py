@@ -9,7 +9,7 @@ from collections import defaultdict
 import xb_sapma as X
 
 c = sqlite3.connect(f"file:{os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'xb_sapma.db')}?mode=ro", uri=True)
-R = c.execute("SELECT pazar, sec, xb, sap, h, a, g1, g2, dk FROM s WHERE h IS NOT NULL").fetchall()
+R = c.execute("SELECT pazar, sec, xb, sap, h, a, g1, g2, dk, detay FROM s WHERE h IS NOT NULL").fetchall()
 
 
 def dakika(dk):
@@ -50,6 +50,21 @@ tablo("HEPSİ · DAKİKAYA GÖRE (karşılaştırma)", L, lambda r: bant(dakika(
 
 
 # 09.12 kullanıcı: "0-0'da MS 2 sinyali geliyor — maçta gol oluyor mu, yoksa 0-0 mı bitiyor? gol habercisi mi?"
+import json
+import math
+
+
+def lam_of(r):
+    """kalan gol beklentisi: sinyal anında kaydedilmiş piyasa λ'sı (09.12'den sonra), yoksa ortalama maç (2.6 gol/90 dk)"""
+    try:
+        l = (json.loads(r[9] or "{}") or {}).get("lam")
+        if l:
+            return float(l), True
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return 2.6 * max(0, 92 - (dakika(r[8]) or 0)) / 90, False
+
+
 def gol_tablo(ad, L, f):
     D = defaultdict(list)
     for r in L:
@@ -57,7 +72,7 @@ def gol_tablo(ad, L, f):
         if k is not None:
             D[k].append(r)
     print(f"\n{ad}")
-    print(f"  {'':30} {'n':>4} {'gol geldi':>9} {'2+ gol':>7} {'seçilen takım attı':>18} {'rakip attı':>10} {'skor aynı bitti':>15}")
+    print(f"  {'':30} {'n':>4} {'gol geldi':>9} {'(beklenen)':>10} {'2+ gol':>7} {'(beklenen)':>10} {'seçilen attı':>12} {'rakip attı':>10} {'aynı bitti':>10}")
     for k in sorted(D, key=str):
         V = D[k]; n = len(V)
         gel = sum(1 for r in V if r[4] + r[5] > r[6] + r[7])
@@ -65,9 +80,12 @@ def gol_tablo(ad, L, f):
         sec_at = [r for r in V if r[1] in ("1", "2")]
         at = sum(1 for r in sec_at if ((r[4] > r[6]) if r[1] == "1" else (r[5] > r[7])))
         rk = sum(1 for r in sec_at if ((r[5] > r[7]) if r[1] == "1" else (r[4] > r[6])))
-        print(f"  {str(k):30} {n:4d} {100 * gel / n:8.0f}% {100 * iki / n:6.0f}% "
-              f"{(f'{100 * at / len(sec_at):17.0f}%' if sec_at else '                -'):>18} {(f'{100 * rk / len(sec_at):9.0f}%' if sec_at else '        -'):>10} "
-              f"{100 * (n - gel) / n:14.0f}%")
+        LL = [lam_of(r)[0] for r in V]
+        b1 = sum(1 - math.exp(-l) for l in LL) / n
+        b2 = sum(1 - math.exp(-l) * (1 + l) for l in LL) / n
+        print(f"  {str(k):30} {n:4d} {100 * gel / n:8.0f}% {100 * b1:9.0f}% {100 * iki / n:6.0f}% {100 * b2:9.0f}% "
+              f"{(f'{100 * at / len(sec_at):11.0f}%' if sec_at else '           -'):>12} {(f'{100 * rk / len(sec_at):9.0f}%' if sec_at else '        -'):>10} "
+              f"{100 * (n - gel) / n:9.0f}%")
 
 
 MS = [r for r in L if r[0] == "MS"]
@@ -77,3 +95,5 @@ gol_tablo("MS SİNYALİ SONRASI GOL · seçenek × dakika (sadece 0-0'da gelenle
           lambda r: f"MS {r[1]} · {bant(dakika(r[8]))}")
 gol_tablo("MS SİNYALİ SONRASI GOL · Kısma %12+ ve 0-0", [r for r in MS if r[6] + r[7] == 0 and r[3] <= -0.12],
           lambda r: f"MS {r[1]}")
+print("\n(beklenen) = sinyal anında piyasanın beklediği kalan gol (λ) ile; 09.12 öncesi sinyallerde λ kaydı yok -> ortalama maç (90 dk'da 2.6 gol) varsayımı."
+      f" λ kaydı olan MS sinyali: {sum(1 for r in MS if lam_of(r)[1])}")
