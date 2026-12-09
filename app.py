@@ -639,7 +639,12 @@ def arb_page():
     except Exception as ex:
         d["GR"] = {"hata": str(ex)[:200]}
     s = request.args.get("sekme")
-    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti") else "canli"
+    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti", "live") else "canli"
+    try:
+        import btf_kayit
+        d["BL"] = btf_kayit.sayfa()
+    except Exception as ex:
+        d["BL"] = {"hata": str(ex)[:200]}
     return render_template("arb.html", d=d, active_page="arb")
 
 

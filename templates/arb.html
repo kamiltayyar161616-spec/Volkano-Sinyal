@@ -130,12 +130,13 @@
   </div>
 </div>
 
-<div class="ar-tabs">
+<div class="ar-tabs" style="grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:0 10px 14px">
   <a href="/arb" class="t1 {{ 'on' if d.sekme == 'canli' else '' }}"><i>⏱</i><em>1 Saat</em><span>{{ d.C|length }}</span></a>
   <a href="/arb?sekme=oncesi" class="t2 {{ 'on' if d.sekme == 'oncesi' else '' }}"><i>⏳</i><em>Öncesi</em><span>{{ d.O|length }}</span></a>
   <a href="/arb?sekme=bitenler" class="t3 {{ 'on' if d.sekme == 'bitenler' else '' }}"><i>🏁</i><em>Biten</em><span>{{ d.B|length }}</span></a>
   <a href="/arb?sekme=gelgel" class="t4 {{ 'on' if d.sekme == 'gelgel' else '' }}"><i>🔄</i><em>GelGel</em><span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
   <a href="/arb?sekme=garanti" class="t5 {{ 'on' if d.sekme == 'garanti' else '' }}"><i>🛡</i><em>Garanti</em><span>{{ ((d.GR or {}).havuz or [])|length }}</span></a>
+  <a href="/arb?sekme=live" class="t6 {{ 'on' if d.sekme == 'live' else '' }}"><i>🔴</i><em>Live</em><span>{{ ((d.BL or {}).C or [])|length }}</span></a>
 </div>
 {% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
 
@@ -155,6 +156,39 @@
   {{ kayit((d.GA or [])|rejectattr('yakin')|list) }}
   {% if d.GA and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
+{% elif d.sekme == 'live' %}
+  {% set L = d.BL or {} %}
+  {% if L.hata %}<div class="ar-bos">Hata: {{ L.hata }}</div>{% endif %}
+  <div class="ar-bos" style="text-align:left">🔴 <b>BETFAIR LIVE</b> · maç sırasında Betfair 1X2'de her tarafa giren para (BTFOdds, 3 dk'da bir). <b>Canlıda yeni</b> = maç başladıktan sonra giren para, <b>son 10 dk</b> = son 10 dakikada giren. Sadece kayıt — veri birikince karneye bakılacak. Kayıt: {{ L.n or 0 }} maç.</div>
+  {% if L.karne %}
+  <div class="ar-h">📊 KARNE · Betfair oranı ×0.95</div>
+  <div class="ar-kar"><table><tr><th>Grup</th><th class="n">Tuttu</th><th class="n">İhtimal</th><th class="n">ROI</th></tr>
+    {% for k in L.karne %}<tr><td><b>{{ k.ad }}</b></td><td class="n">{{ k.w }}/{{ k.n }}<br><b class="{{ 'f-gr' if k.yuz > k.bek else 'f-rd' }}">%{{ k.yuz }}</b></td><td class="n">%{{ k.bek }}</td><td class="n {{ 'f-gr' if k.roi > 0 else 'f-rd' }}">{{ '%+.1f'|format(k.roi) }}%</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  {% macro blkart(x, bitti) -%}
+  <div class="ar-card" style="border:1px solid {{ '#ff4fa3' if not bitti else 'var(--navy-line)' }}">
+    <div class="ar-top"><div class="l"><div class="ar-mac">{{ x.mac }}</div><div class="ar-lig">{{ x.lig }}</div></div>
+      <div class="r"><span class="ar-saat" style="font-size:14px;color:#fff">{% if bitti %}{{ x.saat }}{% else %}🔴 ~{{ x.dk }}'{% endif %}</span>
+        <span style="display:block;margin-top:3px;font-size:11px;font-weight:800;color:var(--ar-gd)">{{ '{:,}'.format(x.top).replace(',', '.') }} € · canlıda +{{ '{:,}'.format(x.yeni_top).replace(',', '.') }} €</span>
+        {% if x.skor %}<span style="display:block;margin-top:3px;font-size:15px;font-weight:800;color:#fff">{{ x.skor }}</span>{% endif %}</div></div>
+    <div class="ar-sec" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      {% for z in x.S %}
+      <div class="c {{ 'hit' if x.lider == z.ad and not bitti else '' }}" style="{{ 'border-color:#2fd18b' if bitti and x.sn == z.ad else '' }}">
+        <div class="k"><span>{{ z.ad }}</span><span>{% if x.lider == z.ad %}💰{% endif %}{% if bitti and x.sn == z.ad %}✅{% endif %}</span></div>
+        <div class="o" style="font-size:15px">{{ z.oran }}</div>
+        <div class="ar-eur">{{ '{:,}'.format(z.para).replace(',', '.') }} € · %{{ z.pay }}</div>
+        <div class="ar-eur">canlıda <b class="{{ 'f-gr' if z.yeni >= 1000 else 'f-nt' }}">+{{ '{:,}'.format(z.yeni).replace(',', '.') }} €</b></div>
+        <div class="ar-eur">son 10 dk <b class="{{ 'f-gr' if z.y10 >= 500 else 'f-nt' }}">+{{ '{:,}'.format(z.y10).replace(',', '.') }} €</b></div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="ar-bet-f" style="padding:0 14px 10px">son okuma {{ x.an }} · {{ x.n }} canlı okuma{% if x.lider %} · 💰 canlıda en çok yeni para: {{ x.lider }}{% endif %}</div>
+  </div>
+  {%- endmacro %}
+  <div class="ar-h">🔴 ŞU AN CANLI ({{ (L.C or [])|length }}) · canlıda en çok yeni para girenler üstte</div>
+  {% if not L.C %}<div class="ar-bos">Şu an canlı maç yok ya da henüz okunmadı.</div>{% endif %}
+  {% for x in L.C or [] %}{{ blkart(x, False) }}{% endfor %}
+  {% if L.B %}<div class="ar-h">🏁 BİTENLER ({{ L.B|length }})</div>{% for x in L.B %}{{ blkart(x, True) }}{% endfor %}{% endif %}
 {% elif d.sekme == 'garanti' %}
   {% set G = d.GR or {} %}
   {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
