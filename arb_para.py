@@ -319,6 +319,19 @@ def _ng_genel(ev, dep, bas):
         return None
 
 
+def gecis_t(c, mid, sec, esik=10000):
+    """09.12: yığılan taraftaki para esik'i İLK ne zaman geçti (snap zamanı) — yoksa None"""
+    for t, pj in c.execute("SELECT t, para FROM snap WHERE mid=? ORDER BY t", (mid,)):
+        V = json.loads(pj)
+        k = sec if sec in V else next((x for x in V if x.lower() == str(sec).lower()), None)
+        if k is not None and float(V.get(k) or 0) >= esik:
+            return t
+    return None
+
+
+SON_SAAT = 3600   # 09.12 kullanıcı onayı: 💰 sadece para 10.000 €'yu maça ≤ 1 saat kala geçtiyse (test: 9 sinyal %89, ROI +59; erken para %57–60)
+
+
 def sonuclandir(c):
     """başlamasının üzerinden 2.5 saat geçmiş sinyaller: 7M programında biten maç (isim + ±3 saat)"""
     import m7
@@ -460,23 +473,30 @@ def sayfa():
         # 💰 KAPANIŞ: maç listeden düşmeden önceki son okuma (başlama anı) — para yığılan taraf ne yaptı
         c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
         try:
-            K = c.execute("""SELECT s.pazar, s.oran, s.para, o.h, o.a FROM sonuc o JOIN snap s ON s.mid = o.mid
+            K = c.execute("""SELECT s.pazar, s.oran, s.para, o.h, o.a, s.mid, s.ko FROM sonuc o JOIN snap s ON s.mid = o.mid
                              WHERE s.t = (SELECT MAX(t) FROM snap x WHERE x.mid = o.mid AND x.t <= CAST(strftime('%s', s.ko) AS INTEGER) + 120)""").fetchall()
         except sqlite3.OperationalError:
             K = []
         finally:
             c.close()
         KS = []
-        for pz, oj, pj, h, a in K:
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+        for pz, oj, pj, h, a, kmid, kko in K:
             O, V = json.loads(oj), json.loads(pj)
             top, RR = analiz({"oran": O, "para": V})
             if top < MIN_HACIM:
                 continue
             for z in RR:
                 if z["fark"] >= MIN_FARK and kazandi(pz, z["sec"], h, a) is not None:
-                    KS.append((z["oran"], z["ihtimal"], kazandi(pz, z["sec"], h, a), top, z["fark"]))
+                    son_saat = False
+                    if top * z["pay"] >= 10000:
+                        gt, kk = gecis_t(c, kmid, z["sec"]), _ko(kko)
+                        son_saat = bool(gt and kk and gt >= kk.timestamp() - SON_SAAT)
+                    KS.append((z["oran"], z["ihtimal"], kazandi(pz, z["sec"], h, a), top, z["fark"], son_saat))
+        c.close()
         for ad, f in (("💰 Kapanış yığılması (+25)", lambda k: True), ("💰 Kapanış +40 puan", lambda k: k[4] >= 0.40),
-                      ("💰 Kapanış 10.000€+", lambda k: k[3] >= 10000)):
+                      ("💰 Kapanış 10.000€+", lambda k: k[3] >= 10000),
+                      ("💰 10.000€+ SON SAAT (oynanan)", lambda k: k[5])):
             X_ = [k for k in KS if f(k)]
             if not X_:
                 continue
@@ -525,7 +545,7 @@ def sayfa():
             except Exception:
                 kt_ = 0
             g = GA.setdefault(a_["mac"], {"mac": a_["mac"], "lig": a_["lig"], "ko": a_["ko"], "yakin": a_["yakin"], "B": {}, "t": 0,
-                                          "basladi": kt_ <= now, "kalan": max(0, int((kt_ - now) // 60))})
+                                          "basladi": kt_ <= now, "kalan": max(0, int((kt_ - now) // 60)), "kt": kt_})
             g["t"] = max(g["t"], a_["t"])
             L = CIZGI.get(a_["pazar"])
             sl = str(a_["sec"]).lower()
@@ -562,6 +582,7 @@ def sayfa():
                         if sec is None:
                             continue
                         top = sum(V.values()); burada = V[sec]
+                        b_["gecis"] = gecis_t(c, b_["mid"], sec)
                         b_["son_oran"] = O.get(sec, b_["son_oran"])
                         t_ = sum(1 / v for v in O.values() if v)
                         b_["durum"] = {"burada": round(burada), "top": round(top), "pay": round(100 * burada / top) if top else 0,
@@ -581,8 +602,9 @@ def sayfa():
             for b_ in g["B"].values():
                 para = (b_.get("durum") or {}).get("burada") or 0
                 # 09.12 kullanıcı: %35 altı kâr eden hiçbir şey istemiyor -> ⚡ para girişi (ROI +13) de kaldırıldı, sadece 💰 10.000 €+ (ROI +52)
-                if para >= 10000 and (g["yakin"] or g["basladi"]):
-                    b_["etiket"] = "💰 10.000 €+ KAPANIŞ"
+                erken = bool(g.get("kt") and b_.get("gecis") and b_["gecis"] < g["kt"] - SON_SAAT)
+                if para >= 10000 and (g["yakin"] or g["basladi"]) and not erken:
+                    b_["etiket"] = "💰 10.000 €+ SON SAAT"
                 else:
                     continue
                 iyi.append(b_)

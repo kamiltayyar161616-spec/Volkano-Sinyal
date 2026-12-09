@@ -111,7 +111,9 @@ def tur(c):
         top, R = A.analiz({"oran": O, "para": V})
         z = next((z for z in R if str(z["sec"]).lower() == str(sec).lower()), None)
         if z and z["fark"] >= A.MIN_FARK and top * z["pay"] >= 10000:
-            ekle(c, mid, pz, z["sec"], ko, lig, ev, dep, "💰")
+            gt = A.gecis_t(c, mid, z["sec"])                      # 09.12: para 10.000 €'yu son 1 saatte geçmiş olmalı
+            if gt and gt >= k.timestamp() - A.SON_SAAT:
+                ekle(c, mid, pz, z["sec"], ko, lig, ev, dep, "💰")
     # 🔄 GEL GEL : karşı taraf
     for mid, pz, ters, ko, lig, ev, dep in c.execute(
             "SELECT mid, pazar, ters, ko, lig, ev, dep FROM gelgel WHERE h IS NULL AND durum NOT IN ('geçmiş')").fetchall():
