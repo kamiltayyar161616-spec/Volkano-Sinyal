@@ -27,6 +27,7 @@ IZLE_DK = 120
 S = requests.Session()
 S.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
 _b = [None]
+_uyari = {}
 
 
 def bot():
@@ -47,6 +48,10 @@ def db():
                  bgi INTEGER, fh INTEGER, fa INTEGER, PRIMARY KEY (iid, g1, g2))""")
     c.execute("""CREATE TABLE IF NOT EXISTS snap (iid INTEGER, t INTEGER, dk REAL, g1 INTEGER, g2 INTEGER, rc INTEGER, ev TEXT, dep TEXT,
                  PRIMARY KEY (iid, t))""")
+    try:
+        c.execute("ALTER TABLE snap ADD COLUMN kaynak TEXT")
+    except sqlite3.OperationalError:
+        pass
     return c
 
 
@@ -76,8 +81,11 @@ def tur(c):
         b = bot()
         L = b.s.get(b.EVENTS, timeout=15).json().get("data", {}).get("events", [])
         BG = {e.get("i"): e.get("bgi") for e in L if e.get("bgi")}
-    except Exception:
+    except Exception as e:
         BG = {}
+        if not _uyari.get("liste"):
+            print("iddaa olay listesi okunamadı:", type(e).__name__, str(e)[:120], flush=True); _uyari["liste"] = 1
+    MAC = {r[0]: r[1] for r in c.execute("SELECT iid, MAX(mac) FROM sinyal GROUP BY iid")}
     n = 0
     for iid, ts, bgi in T.values():
         bgi = bgi or BG.get(iid)
@@ -93,14 +101,28 @@ def tur(c):
             continue
         if not sc:                                          # maç bitti / listeden düştü
             continue
-        st = None
+        if not bgi:
+            bgi = d.get("bgi") or (d.get("e") or {}).get("bgi") if isinstance(d, dict) else None
+            if bgi:
+                c.execute("UPDATE sinyal SET bgi=? WHERE iid=?", (bgi, iid))
+        st, kay = None, None
         if bgi:
             try:
-                st = IS.idd_istat(bgi, zorla=True)
+                st = IS.idd_istat(bgi, zorla=True); kay = "iddaa" if st else None
             except Exception:
                 st = None
-        c.execute("INSERT OR IGNORE INTO snap VALUES (?,?,?,?,?,?,?,?)", (iid, now, dk, g1, g2, rc,
-                  json.dumps((st or {}).get("ev")), json.dumps((st or {}).get("dep"))))
+        if not st:                                          # yedek: LiveScore (tehlikeli atak YOK; şut, isabet, korner, top, kart var)
+            try:
+                ev_, dep_ = [x.strip() for x in (MAC.get(iid) or "").split(" - ", 1)]
+                m = IS.esle(ev_, dep_)
+                if m:
+                    st = IS.istat(m["eid"], zorla=True); kay = "livescore" if st else None
+            except Exception:
+                st = None
+        if not st and not _uyari.get(iid):
+            print(f"istatistik yok: {MAC.get(iid)} · bgi={bgi} · LiveScore eşleşmedi", flush=True); _uyari[iid] = 1
+        c.execute("INSERT OR IGNORE INTO snap (iid, t, dk, g1, g2, rc, ev, dep, kaynak) VALUES (?,?,?,?,?,?,?,?,?)", (iid, now, dk, g1, g2, rc,
+                  json.dumps((st or {}).get("ev")), json.dumps((st or {}).get("dep")), kay))
         n += 1
     # son skor (maç bittiyse iddaa sonuç; yoksa son okuma) — analiz zaten snap'ten okur
     c.commit()
@@ -145,7 +167,7 @@ def analiz():
     GOL, YOK = [], []
     for iid, g1, g2, ts, dk0, mac in SG:
         L = [x for x in SN.get(iid, []) if x[1] >= ts - 90 and x[3] + x[4] >= g1 + g2]
-        L = [x for x in L if deg(x, "tatak") is not None and (json.loads(x[6]) if x[6] else None)]
+        L = [x for x in L if x[6] and x[6] != "null" and json.loads(x[6])]
         if len(L) < 3:
             continue
         i_gol = next((i for i, x in enumerate(L) if x[3] + x[4] > g1 + g2), None)
