@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}SAHA — İY/MS · Skor Para Akışı{% endblock %}
+{% block page_tag %}İY/MS · SKOR PARA{% endblock %}
+{% block subtitle %}Betfair Exchange'te İY/MS ve doğru skor seçeneklerine giren para (Arbworld moneyway, maç öncesi + canlı, 3 dk'da bir okunur). Sadece kayıt: veri biriktikçe en çok para giren seçeneğin ne yaptığına bakılır. Sonuçlar NowGoal'dan (İY + MS skoru). Karne: maç başlamadan önceki son okuma, Betfair oranı ×0.95. Bahis yok.{% endblock %}
+{% block extra_style %}
+<script>
+(function(){ if (window.__sessiz) return; window.__sessiz = 1;
+  setInterval(function(){
+    if (document.hidden) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){
+      if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html");
+      var yeni = d.querySelector("main"), eski = document.querySelector("main");
+      if (!yeni || !eski) return;
+      eski.innerHTML = yeni.innerHTML; window.scrollTo(0, y);
+    }).catch(function(){});
+  }, 60000);
+})();
+</script>
+{% include "_arb_css.html" %}
+{% endblock %}
+{% block content %}
+<div class="ar-hero" style="background:linear-gradient(135deg, rgba(255,79,163,.18), rgba(25,224,208,.10) 55%, rgba(77,163,255,.10)); border-color:rgba(255,79,163,.4)">
+  <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+    <defs><linearGradient id="skg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#19e0d0"/><stop offset="1" stop-color="#ff4fa3"/></linearGradient></defs>
+    <circle cx="32" cy="32" r="26" fill="none" stroke="url(#skg)" stroke-width="5"/>
+    <circle cx="32" cy="32" r="15" fill="none" stroke="url(#skg)" stroke-width="4" opacity=".75"/>
+    <circle cx="32" cy="32" r="5" fill="#ff8c1a"/>
+  </svg>
+  <div>
+    <h2>İY/MS <span style="color:#ff4fa3">· SKOR</span></h2>
+    <p>Betfair'de İY/MS ve doğru skora para nereye giriyor · kayıt</p>
+  </div>
+</div>
+
+  {% set E = d.EK or {} %}
+  {% if E.hata %}<div class="ar-bos">Hata: {{ E.hata }}</div>{% endif %}
+  <div class="ar-tabs" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+    <a href="/para-skor?alt=htft" class="t4 {{ 'on' if E.alt == 'htft' else '' }}"><i>⏱</i><em>İY/MS</em></a>
+    <a href="/para-skor?alt=cs" class="t6 {{ 'on' if E.alt == 'cs' else '' }}"><i>🎯</i><em>Doğru Skor</em></a>
+  </div>
+  <div class="ar-bos" style="text-align:left">🎯 <b>{{ E.ad }} PARA AKIŞI</b> · Betfair'de her seçeneğe giren para (Arbworld, maç öncesi + canlı). Sadece <b>kayıt</b>: veri birikince en çok para giren seçenek ne yapıyor bakacağız. Kayıt: {{ E.n_mac or 0 }} maç · {{ E.n_kayit or 0 }} okuma{% if E.bekleyen %} · {{ E.bekleyen }} maç sonuç bekliyor{% endif %}.</div>
+  {% if E.karne %}
+  <div class="ar-h">📊 KARNE · kapanış okuması · Betfair oranı ×0.95</div>
+  <div class="ar-kar"><table>
+    <tr><th>Grup</th><th class="n">Tuttu</th><th class="n">İhtimal</th><th class="n">ROI</th></tr>
+    {% for k in E.karne %}<tr><td><b>{{ k.ad }}</b></td><td class="n">{{ k.w }}/{{ k.n }}<br><b class="{{ 'f-gr' if k.yuz > k.bek else 'f-rd' }}">%{{ k.yuz }}</b></td><td class="n">%{{ k.bek }}</td><td class="n {{ 'f-gr' if k.roi > 0 else 'f-rd' }}">{{ '%+.1f'|format(k.roi) }}%</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  {% macro ekkart(x, durum) -%}
+  <div class="ar-card" style="border:1px solid {{ '#ff4fa3' if durum == 'canli' else 'var(--navy-line)' }}">
+    <div class="ar-top"><div class="l"><div class="ar-mac">{{ x.mac }}</div><div class="ar-lig">{{ x.lig }}</div></div>
+      <div class="r"><span class="ar-saat" style="font-size:14px;color:#fff">{{ x.saat }}</span>
+        <span style="display:block;margin-top:3px;font-size:11px;font-weight:800;color:var(--ar-gd)">{{ '{:,}'.format(x.top).replace(',', '.') }} €</span>
+        {% if x.skor %}<span style="display:block;margin-top:3px;font-size:14px;font-weight:800;color:#fff">{{ x.skor }}</span>{% endif %}</div></div>
+    <div class="ar-sec iki" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      {% for z in x.R %}
+      <div class="c {{ 'hit' if z.ok else '' }}" style="{{ 'border-color:#ff5d5d' if z.ok == false else '' }}">
+        <div class="k"><span>{{ z.sec }}</span><span>{{ '✅' if z.ok else ('❌' if z.ok == false else '') }}</span></div>
+        <div class="o" style="font-size:15px">{{ z.oran }}</div>
+        <div class="ar-eur">{{ '{:,}'.format(z.para|int).replace(',', '.') }} € · %{{ (100 * z.pay)|round|int }}</div>
+        <div class="ar-eur">ihtimal %{{ (100 * z.ih)|round|int }} · <b class="{{ 'f-gr' if z.fark > 0 else 'f-nt' }}">{{ '%+d'|format((100 * z.fark)|round|int) }}</b></div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="ar-bet-f" style="padding:0 14px 10px">son okuma {{ x.an }} · {{ x.n }} kayıt{% if durum == 'canli' %} · 🔴 canlı{% endif %}</div>
+  </div>
+  {%- endmacro %}
+  {% if E.cn %}<div class="ar-h">🔴 CANLI ({{ E.cn|length }})</div>{% for x in E.cn %}{{ ekkart(x, 'canli') }}{% endfor %}{% endif %}
+  <div class="ar-h">⏳ MAÇ ÖNCESİ ({{ (E.on or [])|length }}) · en çok para giren 4 seçenek</div>
+  {% if not E.on %}<div class="ar-bos">Kayıt başladı — Arbworld'de {{ E.ad }} pazarı olan maçlar geldikçe dolar.</div>{% endif %}
+  {% for x in E.on or [] %}{{ ekkart(x, 'on') }}{% endfor %}
+  {% if E.bt %}<div class="ar-h">🏁 BİTENLER ({{ E.bt|length }})</div>{% for x in E.bt %}{{ ekkart(x, 'bt') }}{% endfor %}{% endif %}
+
+{% endblock %}

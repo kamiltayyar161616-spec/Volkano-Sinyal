@@ -639,14 +639,19 @@ def arb_page():
     except Exception as ex:
         d["GR"] = {"hata": str(ex)[:200]}
     s = request.args.get("sekme")
-    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti", "iyskor") else "canli"
-    if d["sekme"] == "iyskor":
-        try:
-            import arb_ek
-            d["EK"] = arb_ek.sayfa("cs" if request.args.get("alt") == "cs" else "htft")
-        except Exception as ex:
-            d["EK"] = {"hata": str(ex)[:200]}
+    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti") else "canli"
     return render_template("arb.html", d=d, active_page="arb")
+
+
+@app.route("/para-skor")
+def para_skor_page():
+    """09.12 kullanıcı: İY/MS + doğru skor para akışı (Arbworld) — ayrı SAHA sekmesi, sadece kayıt"""
+    try:
+        import arb_ek
+        d = {"EK": arb_ek.sayfa("cs" if request.args.get("alt") == "cs" else "htft")}
+    except Exception as ex:
+        d = {"EK": {"hata": str(ex)[:200]}}
+    return render_template("para_skor.html", d=d, active_page="paraskor")
 
 
 @app.route("/uzlasi")
