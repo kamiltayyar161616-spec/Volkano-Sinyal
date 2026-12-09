@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 import arb_para as A
 
-KASA0, TUTAR, MIN_MAC, KAPAT_DK, VERGI = 250.0, 5.0, 6, 10, 0.12   # 09.12: 6 maç olunca kupon
+KASA0, TUTAR, MIN_MAC, KAPAT_DK, VERGI = 250.0, 5.0, 3, 10, 0.12   # 09.12: 3 maç olunca kupon (kullanıcı: 6 fazla)
 DNB_AD = re.compile(r"(?i)draw\s*no\s*bet|\bdnb\b|beraberlik(te)?\s*iade|remi.*(povrat|vra[cć]|nema)|bez\s*remi|ulog\s*se\s*vra|uloga")
 
 
@@ -119,7 +119,7 @@ def tur(c):
     for mid, pz, ters, ko, lig, ev, dep in c.execute(
             "SELECT mid, pazar, ters, ko, lig, ev, dep FROM gelgel WHERE h IS NULL AND durum NOT IN ('geçmiş')").fetchall():
         ekle(c, mid, pz, ters, ko, lig, ev, dep, "🔄")
-    # 09.12 kullanıcı: o günün (TR) havuzunda 6 FARKLI maç olunca hemen kupon; mix (en az 1 Beraberlikte İade + 1 Alt/Üst);
+    # 09.12 kullanıcı: o günün (TR) havuzunda MIN_MAC (3) FARKLI maç olunca hemen kupon; mix (en az 1 Beraberlikte İade + 1 Alt/Üst);
     # aynı maçın iki seçimi aynı kupona girmez, öbürü sonraki kupona kalır. Başlayan maç havuzdan düşer (kuponsuz, karnede sayılır).
     H = c.execute("SELECT key, ko, vk, pazar, mac FROM gl WHERE durum='havuz'").fetchall()
     H = [(key, A._ko(ko), vk, pz, mac) for key, ko, vk, pz, mac in H if A._ko(ko)]
