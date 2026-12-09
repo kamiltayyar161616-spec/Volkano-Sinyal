@@ -18,7 +18,7 @@ from collections import defaultdict
 
 import m7_arsiv as M
 
-BURO = (sys.argv[1] if len(sys.argv) > 1 else "PINNACLE").upper()
+BURO = sys.argv[1] if len(sys.argv) > 1 else "Pinnacle Sports"      # arşivdeki adlar: 'Pinnacle Sports', 'SBOBET', '1xbet', 'Bet365' ...
 K = float(sys.argv[2]) if len(sys.argv) > 2 else 0.08
 MIN_MAC = int(sys.argv[3]) if len(sys.argv) > 3 else 6
 GEN = re.compile(r"(?i)\bU\d\d\b|women|\(w\)|reserve|youth|\bII\b|jong|primavera")
@@ -59,7 +59,8 @@ def main():
         except Exception:
             s = sk
         m = re.match(r"^(\d+)-(\d+)$", s or "")
-        o = (json.loads(ah) or {}).get(BURO)
+        A_ = json.loads(ah) or {}
+        o = A_.get(BURO) or next((v for k_, v in A_.items() if k_.lower() == BURO.lower()), None)
         if not m or not o or not ko or not ta or not tb:
             continue
         try:
