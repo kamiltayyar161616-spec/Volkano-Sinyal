@@ -266,7 +266,8 @@ _AD = [(r"\bMan Utd\b", "Manchester United"), (r"\bMan City\b", "Manchester City
        (r"\bMilton K Dons\b", "Milton Keynes Dons MK"), (r"\bMK Dons\b", "Milton Keynes Dons MK"), (r"\bB'mouth\b", "Bournemouth"),
        (r"\bW Brom\b", "West Bromwich"), (r"\bWest Brom\b", "West Bromwich Albion"), (r"\bCrystal Pal\b", "Crystal Palace"),
        (r"\bAth Bilbao\b", "Athletic Bilbao"), (r"\bAtl Madrid\b", "Atletico Madrid"), (r"\bInter\b", "Inter Internazionale"),
-       (r"\bGladbach\b", "Monchengladbach Gladbach"), (r"\bLeverkusen\b", "Bayer Leverkusen"), (r"\bPSV\b", "PSV Eindhoven")]
+       (r"\bGladbach\b", "Monchengladbach Gladbach"), (r"\bLeverkusen\b", "Bayer Leverkusen"), (r"\bPSV\b", "PSV Eindhoven"),
+       (r"\bVan BB\b", "Van BB Vanspor"), (r"\bEl Geish\b", "El Geish Gaish Talaea"), (r"\bKaragumruk\b", "Fatih Karagumruk")]
 
 
 def _arb_ad(x):
@@ -274,6 +275,39 @@ def _arb_ad(x):
     for k, v in _AD:
         x = re.sub(k, v, x)
     return x
+
+
+def _ng_genel(ev, dep, bas):
+    """09.12: adı sadece genel kelimeden oluşan takım (Rangers, Sporting ...) ng_sonuc'ta hiç eşleşmez ->
+    o tarafta kelimeler BİREBİR aynı olmalı, diğer tarafta özgün ortak kelime; U19/U21 ayrı, ±2 saat, tek aday"""
+    try:
+        import iddaa_ani as IA
+        import nowgoal as ng
+        e, d, ek = IA._norm(ev), IA._norm(dep), IA._ek2(ev) | IA._ek2(dep)
+        if not (e and d) or not (not (e - IA.GENEL) or not (d - IA.GENEL)):
+            return None
+        n = sqlite3.connect(f"file:{ng.DB_FILE}?mode=ro", uri=True, timeout=20)
+        R = n.execute("SELECT home, away, kickoff_utc, ft_h, ft_a FROM ng_match WHERE status='finished' AND ft_h IS NOT NULL "
+                      "AND kickoff_utc BETWEEN ? AND ?", (datetime.fromtimestamp(bas - 3 * 3600, timezone.utc).strftime("%Y-%m-%d"),
+                                                          datetime.fromtimestamp(bas + 3 * 3600, timezone.utc).strftime("%Y-%m-%dT23:59"))).fetchall()
+        n.close()
+        aday = []
+        for h_, a_, ko, fh, fa in R:
+            try:
+                kt = datetime.fromisoformat(str(ko).replace(" ", "T").replace("Z", "+00:00"))
+                kt = kt if kt.tzinfo else kt.replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if abs(kt.timestamp() - bas) > 2 * 3600 or IA._ek2(h_) | IA._ek2(a_) != ek:
+                continue
+            hn, an = IA._norm(h_), IA._norm(a_)
+            ok_e = (hn == e) if not (e - IA.GENEL) else bool((e & hn) - IA.GENEL)
+            ok_d = (an == d) if not (d - IA.GENEL) else bool((d & an) - IA.GENEL)
+            if ok_e and ok_d:
+                aday.append((fh, fa))
+        return aday[0] if len(aday) == 1 else None
+    except Exception:
+        return None
 
 
 def sonuclandir(c):
@@ -313,7 +347,7 @@ def sonuclandir(c):
             # yedek: NowGoal bitmiş maçlar (iddaa_sinyal.ng_sonuc sıkı eşleştirme: ortak özgün kelime, U19/U21 ayrı, ±2 saat, tek aday)
             try:
                 import iddaa_sinyal as IS
-                r = IS.ng_sonuc(f"{_arb_ad(ev)} - {_arb_ad(dep)}", k.timestamp())
+                r = IS.ng_sonuc(f"{_arb_ad(ev)} - {_arb_ad(dep)}", k.timestamp()) or _ng_genel(_arb_ad(ev), _arb_ad(dep), k.timestamp())
                 if r:
                     h, a = r
             except Exception:
