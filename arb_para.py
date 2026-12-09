@@ -737,6 +737,11 @@ def calis():
                 garanti.tur(c)
             except Exception:
                 traceback.print_exc()
+            try:
+                import arb_ek                    # 09.12: İY/MS + doğru skor para akışı kaydı
+                arb_ek.tur(c)
+            except Exception:
+                traceback.print_exc()
             print(f"{datetime.now(TR):%H:%M:%S} tur bitti · sinyal {n}", flush=True)
         except Exception:
             traceback.print_exc()

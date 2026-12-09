@@ -639,7 +639,13 @@ def arb_page():
     except Exception as ex:
         d["GR"] = {"hata": str(ex)[:200]}
     s = request.args.get("sekme")
-    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti") else "canli"
+    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel", "garanti", "iyskor") else "canli"
+    if d["sekme"] == "iyskor":
+        try:
+            import arb_ek
+            d["EK"] = arb_ek.sayfa("cs" if request.args.get("alt") == "cs" else "htft")
+        except Exception as ex:
+            d["EK"] = {"hata": str(ex)[:200]}
     return render_template("arb.html", d=d, active_page="arb")
 
 

@@ -24,7 +24,7 @@
   .ar-hero h2{ margin:0; font-size:21px; letter-spacing:2px; font-weight:800; } .ar-hero h2 span{ color:var(--ar-gr); }
   .ar-hero p{ margin:3px 0 0; font-size:12px; color:var(--chalk-dim); }
   /* 09.12 kullanıcı: menü ekrana sığsın, renkli ve profesyonel */
-  .ar-tabs{ display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:6px; margin:0 12px 14px; }
+  .ar-tabs{ display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px; margin:0 10px 14px; }
   .ar-tabs a{ --c:var(--ar-gr); position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
               min-width:0; padding:9px 2px 8px; border-radius:14px; text-decoration:none; color:var(--chalk-dim);
               background:linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.015)); border:1px solid rgba(255,255,255,.08);
@@ -32,7 +32,7 @@
   .ar-tabs a i{ font-style:normal; font-size:19px; line-height:1; }
   .ar-tabs a em{ font-style:normal; font-size:10.5px; font-weight:800; letter-spacing:.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
   .ar-tabs a span{ font-size:10.5px; font-weight:800; padding:0 7px; border-radius:8px; line-height:17px; color:#06121f; background:var(--c); opacity:.9; }
-  .ar-tabs a.t1{ --c:#ff8c1a; } .ar-tabs a.t2{ --c:#4da3ff; } .ar-tabs a.t3{ --c:#9aa7bd; } .ar-tabs a.t4{ --c:#19e0d0; } .ar-tabs a.t5{ --c:#2fd18b; }
+  .ar-tabs a.t6{ --c:#ff4fa3; } .ar-tabs a.t1{ --c:#ff8c1a; } .ar-tabs a.t2{ --c:#4da3ff; } .ar-tabs a.t3{ --c:#9aa7bd; } .ar-tabs a.t4{ --c:#19e0d0; } .ar-tabs a.t5{ --c:#2fd18b; }
   .ar-tabs a:hover{ transform:translateY(-1px); }
   .ar-tabs a.on{ color:#fff; border-color:var(--c); background:linear-gradient(160deg, color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 6%, transparent));
                  box-shadow:0 0 14px color-mix(in srgb, var(--c) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
@@ -209,9 +209,10 @@
 <div class="ar-tabs">
   <a href="/arb" class="t1 {{ 'on' if d.sekme == 'canli' else '' }}"><i>⏱</i><em>1 Saat</em><span>{{ d.C|length }}</span></a>
   <a href="/arb?sekme=oncesi" class="t2 {{ 'on' if d.sekme == 'oncesi' else '' }}"><i>⏳</i><em>Öncesi</em><span>{{ d.O|length }}</span></a>
-  <a href="/arb?sekme=bitenler" class="t3 {{ 'on' if d.sekme == 'bitenler' else '' }}"><i>🏁</i><em>Bitenler</em><span>{{ d.B|length }}</span></a>
-  <a href="/arb?sekme=gelgel" class="t4 {{ 'on' if d.sekme == 'gelgel' else '' }}"><i>🔄</i><em>Gel Gel</em><span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
+  <a href="/arb?sekme=bitenler" class="t3 {{ 'on' if d.sekme == 'bitenler' else '' }}"><i>🏁</i><em>Biten</em><span>{{ d.B|length }}</span></a>
+  <a href="/arb?sekme=gelgel" class="t4 {{ 'on' if d.sekme == 'gelgel' else '' }}"><i>🔄</i><em>GelGel</em><span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
   <a href="/arb?sekme=garanti" class="t5 {{ 'on' if d.sekme == 'garanti' else '' }}"><i>🛡</i><em>Garanti</em><span>{{ ((d.GR or {}).havuz or [])|length }}</span></a>
+  <a href="/arb?sekme=iyskor" class="t6 {{ 'on' if d.sekme == 'iyskor' else '' }}"><i>🎯</i><em>İY·Skor</em><span>{{ '★' }}</span></a>
 </div>
 {% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
 
@@ -231,6 +232,44 @@
   {{ kayit((d.GA or [])|rejectattr('yakin')|list) }}
   {% if d.GA and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
+{% elif d.sekme == 'iyskor' %}
+  {% set E = d.EK or {} %}
+  {% if E.hata %}<div class="ar-bos">Hata: {{ E.hata }}</div>{% endif %}
+  <div class="ar-tabs" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:-4px">
+    <a href="/arb?sekme=iyskor&alt=htft" class="t4 {{ 'on' if E.alt == 'htft' else '' }}"><i>⏱</i><em>İY/MS</em></a>
+    <a href="/arb?sekme=iyskor&alt=cs" class="t6 {{ 'on' if E.alt == 'cs' else '' }}"><i>🎯</i><em>Doğru Skor</em></a>
+  </div>
+  <div class="ar-bos" style="text-align:left">🎯 <b>{{ E.ad }} PARA AKIŞI</b> · Betfair'de her seçeneğe giren para (Arbworld, maç öncesi + canlı). Sadece <b>kayıt</b>: veri birikince en çok para giren seçenek ne yapıyor bakacağız. Kayıt: {{ E.n_mac or 0 }} maç · {{ E.n_kayit or 0 }} okuma{% if E.bekleyen %} · {{ E.bekleyen }} maç sonuç bekliyor{% endif %}.</div>
+  {% if E.karne %}
+  <div class="ar-h">📊 KARNE · kapanış okuması · Betfair oranı ×0.95</div>
+  <div class="ar-kar"><table>
+    <tr><th>Grup</th><th class="n">Tuttu</th><th class="n">İhtimal</th><th class="n">ROI</th></tr>
+    {% for k in E.karne %}<tr><td><b>{{ k.ad }}</b></td><td class="n">{{ k.w }}/{{ k.n }}<br><b class="{{ 'f-gr' if k.yuz > k.bek else 'f-rd' }}">%{{ k.yuz }}</b></td><td class="n">%{{ k.bek }}</td><td class="n {{ 'f-gr' if k.roi > 0 else 'f-rd' }}">{{ '%+.1f'|format(k.roi) }}%</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  {% macro ekkart(x, durum) -%}
+  <div class="ar-card" style="border:1px solid {{ '#ff4fa3' if durum == 'canli' else 'var(--navy-line)' }}">
+    <div class="ar-top"><div class="l"><div class="ar-mac">{{ x.mac }}</div><div class="ar-lig">{{ x.lig }}</div></div>
+      <div class="r"><span class="ar-saat" style="font-size:14px;color:#fff">{{ x.saat }}</span>
+        <span style="display:block;margin-top:3px;font-size:11px;font-weight:800;color:var(--ar-gd)">{{ '{:,}'.format(x.top).replace(',', '.') }} €</span>
+        {% if x.skor %}<span style="display:block;margin-top:3px;font-size:14px;font-weight:800;color:#fff">{{ x.skor }}</span>{% endif %}</div></div>
+    <div class="ar-sec iki" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      {% for z in x.R %}
+      <div class="c {{ 'hit' if z.ok else '' }}" style="{{ 'border-color:#ff5d5d' if z.ok == false else '' }}">
+        <div class="k"><span>{{ z.sec }}</span><span>{{ '✅' if z.ok else ('❌' if z.ok == false else '') }}</span></div>
+        <div class="o" style="font-size:15px">{{ z.oran }}</div>
+        <div class="ar-eur">{{ '{:,}'.format(z.para|int).replace(',', '.') }} € · %{{ (100 * z.pay)|round|int }}</div>
+        <div class="ar-eur">ihtimal %{{ (100 * z.ih)|round|int }} · <b class="{{ 'f-gr' if z.fark > 0 else 'f-nt' }}">{{ '%+d'|format((100 * z.fark)|round|int) }}</b></div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="ar-bet-f" style="padding:0 14px 10px">son okuma {{ x.an }} · {{ x.n }} kayıt{% if durum == 'canli' %} · 🔴 canlı{% endif %}</div>
+  </div>
+  {%- endmacro %}
+  {% if E.cn %}<div class="ar-h">🔴 CANLI ({{ E.cn|length }})</div>{% for x in E.cn %}{{ ekkart(x, 'canli') }}{% endfor %}{% endif %}
+  <div class="ar-h">⏳ MAÇ ÖNCESİ ({{ (E.on or [])|length }}) · en çok para giren 4 seçenek</div>
+  {% if not E.on %}<div class="ar-bos">Kayıt başladı — Arbworld'de {{ E.ad }} pazarı olan maçlar geldikçe dolar.</div>{% endif %}
+  {% for x in E.on or [] %}{{ ekkart(x, 'on') }}{% endfor %}
+  {% if E.bt %}<div class="ar-h">🏁 BİTENLER ({{ E.bt|length }})</div>{% for x in E.bt %}{{ ekkart(x, 'bt') }}{% endfor %}{% endif %}
 {% elif d.sekme == 'garanti' %}
   {% set G = d.GR or {} %}
   {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
