@@ -305,6 +305,9 @@ def db():
         except sqlite3.OperationalError:
             pass
     c.execute("CREATE TABLE IF NOT EXISTS xb (key TEXT, ofs INTEGER, t INTEGER, js TEXT, PRIMARY KEY (key, ofs))")
+    # 09.12 kullanıcı: sanal kupon — her güçlü (0-30') sinyal Volkano oranıyla "maçta 2 gol daha", kasa 100 €, en az 1 €, üst sınır yok, yarım Kelly
+    c.execute("""CREATE TABLE IF NOT EXISTS kupon (key TEXT PRIMARY KEY, t INTEGER, mac TEXT, g1 INTEGER, g2 INTEGER, cz REAL, oran REAL,
+                 p REAL, tutar REAL, durum TEXT, getiri REAL, h INTEGER, a INTEGER)""")
     return c
 
 
@@ -502,11 +505,57 @@ def vk_ust(mac, t, dk, cz):
         return None
 
 
+KASA0, MIN_BAHIS, P0, P0_AG = 100.0, 1.0, 0.78, 20   # p ön bilgisi: doğrulama sınama %78 (20 sinyal ağırlığında), gerçek karneyle güncellenir
+
+
+def kasa_durum(c):
+    net = c.execute("SELECT COALESCE(SUM(getiri - tutar), 0) FROM kupon WHERE durum IN ('kazandı', 'kaybetti')").fetchone()[0]
+    acik = c.execute("SELECT COALESCE(SUM(tutar), 0) FROM kupon WHERE durum='açık'").fetchone()[0]
+    return round(KASA0 + net, 2), round(acik, 2)
+
+
+def p_tahmin(c):
+    w, n = c.execute("SELECT COALESCE(SUM(CASE WHEN h + a >= g1 + g2 + 2 THEN 1 ELSE 0 END), 0), COUNT(*) FROM s "
+                     "WHERE tip='ana' AND dk < 31 AND h IS NOT NULL").fetchone()
+    return (w + P0 * P0_AG) / (n + P0_AG)
+
+
+def kupon_ac(c, key, mac, g1, g2, cz, o):
+    if c.execute("SELECT 1 FROM kupon WHERE key=?", (key,)).fetchone():
+        return
+    kasa, acik = kasa_durum(c)
+    serbest = kasa - acik
+    p = p_tahmin(c)
+    f = (p * o - 1) / (o - 1) if o > 1 else -1          # Kelly payı
+    tutar = round(serbest * f / 2, 2) if f > 0 else 0   # yarım Kelly
+    if f > 0:
+        tutar = max(MIN_BAHIS, tutar)
+    if f <= 0 or serbest < MIN_BAHIS:
+        durum, tutar = ("değer yok" if f <= 0 else "kasa yok"), 0
+    else:
+        tutar = min(tutar, round(serbest, 2)); durum = "açık"
+    c.execute("INSERT INTO kupon (key, t, mac, g1, g2, cz, oran, p, tutar, durum, getiri) VALUES (?,?,?,?,?,?,?,?,?,?,0)",
+              (key, int(time.time()), mac, g1, g2, cz, o, round(p, 3), tutar, durum))
+    log(f"🎫 KUPON {mac} · Üst {cz:g} @{o} · p {p:.2f} · Kelly {f:.2f} · {durum} {tutar} € · kasa {kasa} €")
+
+
+def kupon_kapat(c, key, h, a):
+    k = c.execute("SELECT g1, g2, oran, tutar FROM kupon WHERE key=? AND durum='açık'", (key,)).fetchone()
+    if not k:
+        return
+    kaz = h + a >= k[0] + k[1] + 2
+    c.execute("UPDATE kupon SET durum=?, getiri=?, h=?, a=? WHERE key=?",
+              ("kazandı" if kaz else "kaybetti", round(k[3] * k[2], 2) if kaz else 0, h, a, key))
+
+
 def vk_kaydet(key, mac, t, dk, cz):
     o = vk_ust(mac, t, dk, cz)
     try:
         c = sqlite3.connect(DB, timeout=30)
         c.execute("UPDATE s SET vk_cz=?, vk_ust=?, vk_t=? WHERE key=?", (cz, o, int(time.time()), key))
+        if o:
+            g = c.execute("SELECT g1, g2 FROM s WHERE key=?", (key,)).fetchone()
+            kupon_ac(c, key, mac, g[0], g[1], cz, o)
         c.commit(); c.close()
         log(f"   Volkano Üst {cz:g}: {o or 'yok'} · {mac}")
     except Exception as e:
@@ -554,6 +603,7 @@ def gol_izle(c):
         if r and r[0] is not None and r[0] >= g1 and r[1] >= g2:
             kaz = (r[0] > g1) if yon_ == "EV" else (r[1] > g2)
             c.execute("UPDATE s SET h=?, a=?, kaz=? WHERE key=?", (r[0], r[1], int(kaz), key))
+            kupon_kapat(c, key, r[0], r[1])
     c.commit()
 
 
@@ -632,7 +682,17 @@ def sayfa_yaz(c, K):
         yas = int(time.time() - os.path.getmtime(TT))
     except OSError:
         pass
-    out = {"t": now, "aktif": A, "deneme": D, "biten": B[:80], "karne": kr, "karne_d": kd, "calisan": K.get("calisan", []), "kural_t": K.get("t"),
+    kasa, acik = kasa_durum(c)
+    KL = []
+    for r_ in c.execute("SELECT key, t, mac, g1, g2, cz, oran, p, tutar, durum, getiri, h, a FROM kupon ORDER BY t DESC LIMIT 80"):
+        KL.append(dict(zip(("key", "t", "mac", "g1", "g2", "cz", "oran", "p", "tutar", "durum", "getiri", "h", "a"), r_),
+                       saat=datetime.fromtimestamp(r_[1], TR).strftime("%d.%m %H:%M")))
+    bt = [k for k in KL if k["durum"] in ("kazandı", "kaybetti")]
+    yat = sum(k["tutar"] for k in bt)
+    kup = {"kasa": kasa, "acik": acik, "serbest": round(kasa - acik, 2), "net": round(kasa - KASA0, 2), "n": len(bt),
+           "w": sum(1 for k in bt if k["durum"] == "kazandı"), "roi": round(100 * sum(k["getiri"] - k["tutar"] for k in bt) / yat, 1) if yat else None,
+           "p": round(100 * p_tahmin(c)), "L": KL}
+    out = {"t": now, "aktif": A, "deneme": D, "biten": B[:80], "karne": kr, "kupon": kup, "karne_d": kd, "calisan": K.get("calisan", []), "kural_t": K.get("t"),
            "n_aday": K.get("n_sinyal"), "n_mac": K.get("n_mac"), "veri_yas": yas, "canli": len(BUF)}
     tmp = SON + ".tmp"
     json.dump(out, open(tmp, "w"), ensure_ascii=False)

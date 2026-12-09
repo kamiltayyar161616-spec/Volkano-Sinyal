@@ -119,6 +119,7 @@
   <a href="?sekme=zayif" class="zy {{ 'on' if sekme == 'zayif' }}">⚪ Zayıf<span>{{ (d.deneme or [])|length }}</span></a>
   <a href="?sekme=bitenler" class="{{ 'on' if sekme == 'bitenler' }}">🏁 Biten<span>{{ d.biten|length }}</span></a>
   <a href="?sekme=parametre" class="{{ 'on' if sekme == 'parametre' }}">🧪 Kural<span>{{ d.calisan|length }}</span></a>
+  <a href="?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 Kupon<span>{{ (d.kupon.kasa|round|int) if d.kupon else 100 }}€</span></a>
 </div>
 
 {% macro kart(x) %}
@@ -198,6 +199,30 @@
   <div class="is-h">⚪ ZAYIF · güç 2 / 3+{% if d.karne_d and d.karne_d.n %} · karne %{{ (100 * d.karne_d.w / d.karne_d.n)|round|int }} ({{ d.karne_d.w }}/{{ d.karne_d.n }}){% if d.karne_d.roi is not none %} ROI {{ '%+d'|format(d.karne_d.roi) }}%{% endif %}{% endif %}</div>
   {% if not d.deneme %}<div class="is-bos">Şu an deneme sinyali yok. Geçmiş testte bunlar zarar etti; 1xBet takibiyle iddaa'nın önde olup olmadığı ölçülüyor.</div>{% endif %}
   {% for x in d.deneme %}{{ kart(x) }}{% endfor %}
+
+{% elif sekme == 'kupon' %}
+  {% set k = d.kupon or {} %}
+  <div class="is-uy">🎫 SANAL KUPON · her 💪 GÜÇLÜ (0-30') sinyal Volkano'nun o anki <b>Maç Toplam Üst (skor+1.5)</b> oranıyla oynanır · kasa 100 € · en az 1 € · yarım Kelly · gerçek para yok</div>
+  <div class="is-tab"><table>
+    <tr><th>KASA</th><th>NET</th><th>AÇIK</th><th>KARNE</th><th>ROI</th></tr>
+    <tr><td><b style="font-size:16px">{{ '%.2f'|format(k.kasa or 100) }} €</b></td>
+      <td class="{{ 'ok' if (k.net or 0) >= 0 else 'no' }}"><b>{{ '%+.2f'|format(k.net or 0) }} €</b></td>
+      <td>{{ '%.2f'|format(k.acik or 0) }} €</td>
+      <td>{{ k.w or 0 }}/{{ k.n or 0 }}</td>
+      <td>{% if k.roi is not none and k.roi is defined %}{{ '%+.1f'|format(k.roi) }}%{% else %}–{% endif %}</td></tr>
+  </table></div>
+  <div class="is-h">Kelly ihtimali şu an %{{ k.p or 78 }} (sonuçlarla güncellenir)</div>
+  {% if not k.L %}<div class="is-bos">Henüz kupon yok. İlk 💪 GÜÇLÜ 0-30' sinyalde Volkano oranı bulununca otomatik oynanır.</div>{% endif %}
+  {% for x in k.L or [] %}
+  <div class="is-row">
+    <div class="m"><b>{{ x.mac }}</b>
+      <small>{{ x.saat }} · {{ x.g1 }}-{{ x.g2 }} iken · Üst {{ '%g'|format(x.cz) }} @{{ x.oran }} · p %{{ (100 * x.p)|round|int }}</small></div>
+    <div class="s">{% if x.durum == 'açık' %}⏳ {{ '%.2f'|format(x.tutar) }} €
+      {% elif x.durum == 'kazandı' %}<span class="ok">✅ {{ x.h }}-{{ x.a }} · +{{ '%.2f'|format(x.getiri - x.tutar) }} €</span>
+      {% elif x.durum == 'kaybetti' %}<span class="no">❌ {{ x.h }}-{{ x.a }} · −{{ '%.2f'|format(x.tutar) }} €</span>
+      {% else %}<small>— {{ x.durum }}</small>{% endif %}</div>
+  </div>
+  {% endfor %}
 
 {% elif sekme == 'bitenler' %}
   {% if not d.biten %}<div class="is-bos">Henüz biten sinyal yok.</div>{% endif %}

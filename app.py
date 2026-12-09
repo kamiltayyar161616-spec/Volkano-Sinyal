@@ -655,7 +655,7 @@ def iddaa_sinyal_page():
     except Exception as ex:
         d = {"aktif": [], "biten": [], "karne": {}, "calisan": [], "hata": str(ex)[:200]}
     s = request.args.get("sekme")
-    d["sekme"] = s if s in ("bitenler", "parametre", "zayif") else "canli"
+    d["sekme"] = s if s in ("bitenler", "parametre", "zayif", "kupon") else "canli"
     return render_template("iddaa_sinyal.html", d=d, active_page="iddaasinyal")
 
 
