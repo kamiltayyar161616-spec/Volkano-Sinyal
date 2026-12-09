@@ -111,6 +111,7 @@
   <div><b>{{ d.aktif|length }}</b><small>aktif sinyal</small></div>
   <div><b>{% if kr.n %}%{{ (100 * kr.w / kr.n)|round|int }}{% else %}–{% endif %}</b><small>tuttu ({{ kr.w or 0 }}/{{ kr.n or 0 }})</small></div>
   <div><b>{% if kr.roi is defined and kr.roi is not none %}{{ '%+d'|format(kr.roi) }}%{% else %}–{% endif %}</b><small>ROI (1xBet ≈)</small></div>
+  <div><b>{% if kr.g2_n %}%{{ (100 * kr.g2_w / kr.g2_n)|round|int }}{% else %}–{% endif %}</b><small>2 gol daha ({{ kr.g2_w or 0 }}/{{ kr.g2_n or 0 }}){% if kr.g2_vroi is defined and kr.g2_vroi is not none %} · Volkano ROI {{ '%+d'|format(kr.g2_vroi) }}%{% endif %}</small></div>
   <div><b>{% if kr.gol10 is defined and kr.gol10 is not none %}%{{ kr.gol10 }}{% else %}–{% endif %}</b><small>golü 10 dk içinde</small></div>
 </div>
 <div class="is-tabs">
@@ -152,7 +153,9 @@
         <div><b>⚽ MAÇTA 2 GOL DAHA</b></div>
         <div class="o">en az oran<b>1.35</b></div>
       </div>
-      <div class="xb" style="color:var(--is-gr)">▶ OYNA · 1xBet: Maç Toplam Gol Üst {{ x.g1 + x.g2 + 1.5 }}</div>
+      <div class="xb" style="color:var(--is-gr)">▶ OYNA · Maç Toplam Gol Üst {{ x.g1 + x.g2 + 1.5 }}</div>
+      {% if x.vk_ust %}<div style="margin-top:6px;font-size:14px;font-weight:800;color:{{ '#2fd18b' if x.vk_ust >= 1.35 else '#ff8a80' }}">Volkano: Üst {{ x.vk_cz }} @{{ x.vk_ust }} {{ '✅ oynanır' if x.vk_ust >= 1.35 else '✗ oran düşük, 1xBet\'e bak' }}</div>
+      {% elif x.vk_t %}<div style="margin-top:6px;font-size:12px;color:var(--chalk-faint)">Volkano'da bu maç / çizgi bulunamadı — 1xBet'e bak</div>{% endif %}
       <div style="font-size:12px;color:var(--chalk-dim);margin-top:4px">geçmişte ~%80 tuttu (Pinnacle'a göre ~%55–65) · gollü maç işareti</div>
     </div>
     {% endif %}

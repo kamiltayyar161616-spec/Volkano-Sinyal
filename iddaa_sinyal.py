@@ -299,7 +299,7 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS s (key TEXT PRIMARY KEY, t INTEGER, iid INTEGER, mid INTEGER, mac TEXT, lig TEXT, dk REAL,
                  g1 INTEGER, g2 INTEGER, yon TEXT, n INTEGER, sec TEXT, kural TEXT, tut INTEGER, min_oran REAL, pin REAL,
                  zaman TEXT, gol_sn INTEGER, gol_yon TEXT, h INTEGER, a INTEGER, kaz INTEGER)""")
-    for k in ("tip TEXT DEFAULT 'ana'", "t_ek INTEGER"):
+    for k in ("tip TEXT DEFAULT 'ana'", "t_ek INTEGER", "vk_cz REAL", "vk_ust REAL", "vk_t INTEGER"):
         try:
             c.execute(f"ALTER TABLE s ADD COLUMN {k}")
         except sqlite3.OperationalError:
@@ -388,6 +388,8 @@ def tur(c, K):
                       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (key, s["t"], iid, mid, mac, lig, s["dk"], s["g1"], s["g2"], s["yon"], s["n"], json.dumps(s["sec"], ensure_ascii=False),
                        " · ".join(kr["k"]), kr["tut"], kr["min_oran"], p, json.dumps(kr.get("zaman")), tip, now))
+            if tip == "ana" and s["dk"] < 31:              # 09.12 kullanıcı "Volkano'da deneyelim": maçta 2 gol daha -> Volkano Üst (skor+1.5) oranı
+                threading.Thread(target=vk_kaydet, args=(key, mac, s["t"], s["dk"], s["g1"] + s["g2"] + 1.5), daemon=True).start()
             log(f"{'🧪 DENEME' if tip == 'deneme' else '🚦 SİNYAL'} {mac} {s['dk']:.0f}' {s['g1']}-{s['g2']} · {s['yon']} gol · güç {s['n']} · {' · '.join(kr['k'])} · tut %{kr['tut']}")
     c.commit()
 
@@ -486,6 +488,29 @@ def ng_sonuc(mac, bas):
         return aday[0] if len(aday) == 1 else None
     except Exception:
         return None
+
+
+def vk_ust(mac, t, dk, cz):
+    """Volkano canlı Toplam Gol Üst cz oranı (pazar 18, OVER) ya da None"""
+    try:
+        import joe
+        ev, dep = mac.split(" - ", 1)
+        pz = joe._vk_pazarlar(ev, dep, t - 60 * (dk or 0)) or {}
+        o = ((pz.get("18") or {}).get(str(float(cz))) or {}).get("OVER")
+        return float(o) if o else None
+    except Exception:
+        return None
+
+
+def vk_kaydet(key, mac, t, dk, cz):
+    o = vk_ust(mac, t, dk, cz)
+    try:
+        c = sqlite3.connect(DB, timeout=30)
+        c.execute("UPDATE s SET vk_cz=?, vk_ust=?, vk_t=? WHERE key=?", (cz, o, int(time.time()), key))
+        c.commit(); c.close()
+        log(f"   Volkano Üst {cz:g}: {o or 'yok'} · {mac}")
+    except Exception as e:
+        log("vk_kaydet hata", e)
 
 
 _gol_ilk = [0]
@@ -594,6 +619,12 @@ def sayfa_yaz(c, K):
     kr = {"n": len(biten), "w": sum(x["kaz"] for x in biten)}
     pr = [x for x in biten if x["pin"]]
     kr["roi"] = round(100 * sum((MARJ / x["pin"] - 1) if x["kaz"] else -1 for x in pr) / len(pr)) if pr else None
+    # 09.12: "maçta 2 gol daha" karnesi (0-30' güçlü) — Volkano oranıyla
+    G2 = [x for x in biten if x["dk"] < 31 and x.get("h") is not None]
+    kr["g2_n"] = len(G2); kr["g2_w"] = sum(1 for x in G2 if x["h"] + x["a"] >= x["g1"] + x["g2"] + 2)
+    V2 = [x for x in G2 if x.get("vk_ust")]
+    kr["g2_vn"] = len(V2)
+    kr["g2_vroi"] = round(100 * sum((x["vk_ust"] - 1) if x["h"] + x["a"] >= x["g1"] + x["g2"] + 2 else -1 for x in V2) / len(V2)) if V2 else None
     gl = [x for x in biten if x["kaz"] and x["gol_yon"] == x["yon"] and x["gol_sn"] is not None]
     kr["gol10"] = round(100 * sum(x["gol_sn"] <= 600 for x in gl) / len(gl)) if gl else None
     yas = None
