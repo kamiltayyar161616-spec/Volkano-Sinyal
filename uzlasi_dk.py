@@ -47,3 +47,33 @@ tablo("KISMA %12+ · DAKİKAYA GÖRE", K, lambda r: bant(dakika(r[8])))
 tablo("KISMA %12+ · DAKİKA × PAZAR", K, lambda r: f"{bant(dakika(r[8]))} · {'MS ' + r[1] if r[0] == 'MS' else 'A/Ü'}")
 tablo("KISMA %12+ · DAKİKA × SKOR", K, lambda r: f"{bant(dakika(r[8]))} · {'berabere' if r[6] == r[7] else 'fark 1' if abs(r[6] - r[7]) == 1 else 'fark 2+'}")
 tablo("HEPSİ · DAKİKAYA GÖRE (karşılaştırma)", L, lambda r: bant(dakika(r[8])))
+
+
+# 09.12 kullanıcı: "0-0'da MS 2 sinyali geliyor — maçta gol oluyor mu, yoksa 0-0 mı bitiyor? gol habercisi mi?"
+def gol_tablo(ad, L, f):
+    D = defaultdict(list)
+    for r in L:
+        k = f(r)
+        if k is not None:
+            D[k].append(r)
+    print(f"\n{ad}")
+    print(f"  {'':30} {'n':>4} {'gol geldi':>9} {'2+ gol':>7} {'seçilen takım attı':>18} {'rakip attı':>10} {'skor aynı bitti':>15}")
+    for k in sorted(D, key=str):
+        V = D[k]; n = len(V)
+        gel = sum(1 for r in V if r[4] + r[5] > r[6] + r[7])
+        iki = sum(1 for r in V if r[4] + r[5] >= r[6] + r[7] + 2)
+        sec_at = [r for r in V if r[1] in ("1", "2")]
+        at = sum(1 for r in sec_at if ((r[4] > r[6]) if r[1] == "1" else (r[5] > r[7])))
+        rk = sum(1 for r in sec_at if ((r[5] > r[7]) if r[1] == "1" else (r[4] > r[6])))
+        print(f"  {str(k):30} {n:4d} {100 * gel / n:8.0f}% {100 * iki / n:6.0f}% "
+              f"{(f'{100 * at / len(sec_at):17.0f}%' if sec_at else '                -'):>18} {(f'{100 * rk / len(sec_at):9.0f}%' if sec_at else '        -'):>10} "
+              f"{100 * (n - gel) / n:14.0f}%")
+
+
+MS = [r for r in L if r[0] == "MS"]
+gol_tablo("MS SİNYALİ SONRASI GOL · seçenek × skor (hepsi)", MS,
+          lambda r: f"MS {r[1]} · {'0-0' if r[6] + r[7] == 0 else 'berabere' if r[6] == r[7] else 'gollü fark'}")
+gol_tablo("MS SİNYALİ SONRASI GOL · seçenek × dakika (sadece 0-0'da gelenler)", [r for r in MS if r[6] + r[7] == 0],
+          lambda r: f"MS {r[1]} · {bant(dakika(r[8]))}")
+gol_tablo("MS SİNYALİ SONRASI GOL · Kısma %12+ ve 0-0", [r for r in MS if r[6] + r[7] == 0 and r[3] <= -0.12],
+          lambda r: f"MS {r[1]}")
