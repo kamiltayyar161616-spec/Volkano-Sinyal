@@ -50,7 +50,12 @@ def db():
                 c.execute(f"ALTER TABLE {tb} ADD COLUMN {col}")
             except sqlite3.OperationalError:
                 pass
-    c.execute("CREATE TABLE IF NOT EXISTS sonuc (mid INTEGER PRIMARY KEY, h INTEGER, a INTEGER)")   # 07.12: kapanış karnesi için her pazarın sonucu
+    c.execute("CREATE TABLE IF NOT EXISTS sonuc (mid INTEGER PRIMARY KEY, h INTEGER, a INTEGER)")
+    # 09.12 kullanıcı: 🔄 GEL GEL — Alt/Üst'te küçük para (<10.000 €) aşırı yığılınca (para payı − ihtimal ≥ 40 puan, maç öncesi)
+    # karşı taraf oynanır + Volkano sanal kupon (kasa 100 €, en az 1 €, üst sınır yok, yarım Kelly)
+    c.execute("""CREATE TABLE IF NOT EXISTS gelgel (mid INTEGER, pazar TEXT, sec TEXT, ters TEXT, cz REAL, t INTEGER, ko TEXT, lig TEXT,
+                 ev TEXT, dep TEXT, fark REAL, para REAL, ih REAL, bf REAL, vk REAL, vk_t INTEGER, p REAL, tutar REAL, durum TEXT,
+                 getiri REAL, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")   # 07.12: kapanış karnesi için her pazarın sonucu
     c.execute("CREATE INDEX IF NOT EXISTS snap_mt ON snap(mid, t)")
     c.execute("DELETE FROM snap WHERE t < ?", (int(time.time()) - 3 * 86400,))
     return c
@@ -584,6 +589,120 @@ def sayfa():
     return out
 
 
+GG_FARK, GG_PARA = 0.40, 10000.0
+GG_KASA0, GG_MIN, GG_P0, GG_AG = 100.0, 1.0, 0.80, 15     # p ön bilgisi: test %80 (15 sinyal), sonuçlarla güncellenir
+GG_VERGI = 0.12                                          # Volkano vergisi yalnız TOPLAM kârdan düşülür (Kelly'ye karışmaz)
+
+
+def gg_kasa(c):
+    net = c.execute("SELECT COALESCE(SUM(getiri - tutar), 0) FROM gelgel WHERE durum IN ('kazandı', 'kaybetti')").fetchone()[0]
+    acik = c.execute("SELECT COALESCE(SUM(tutar), 0) FROM gelgel WHERE durum='açık'").fetchone()[0]
+    return round(GG_KASA0 + net, 2), round(acik, 2)
+
+
+def gg_p(c):
+    w, n = c.execute("SELECT COALESCE(SUM(CASE WHEN (ters='Alt' AND h + a < cz) OR (ters='Üst' AND h + a > cz) THEN 1 ELSE 0 END), 0), "
+                     "COUNT(*) FROM gelgel WHERE h IS NOT NULL").fetchone()
+    return (w + GG_P0 * GG_AG) / (n + GG_AG)
+
+
+def gg_vk(ev, dep, ko, ters, cz):
+    """Volkano maç öncesi Toplam Gol (pazar 18) ters tarafın oranı"""
+    try:
+        import joe
+        pz = joe._vk_pazarlar(_arb_ad(ev), _arb_ad(dep), ko.timestamp()) or {}
+        o = ((pz.get("18") or {}).get(str(float(cz))) or {}).get("OVER" if ters == "Üst" else "UNDER")
+        return float(o) if o else None
+    except Exception:
+        return None
+
+
+def gelgel_tur(c):
+    """yeni GEL GEL sinyallerini kaydet, Volkano oranını bul, kupon aç; bitenleri sonuçlandır"""
+    now = time.time()
+    for mid, pz, sec, t, ko, lig, ev, dep, ih, pay, hac in c.execute(
+            "SELECT mid, pazar, sec, t, ko, lig, ev, dep, ihtimal, pay, hacim FROM sinyal WHERE canli=0 AND pazar!='1x2' "
+            "AND pay - ihtimal >= ? AND hacim * pay < ? AND NOT EXISTS (SELECT 1 FROM gelgel g WHERE g.mid=sinyal.mid AND g.sec=sinyal.sec)",
+            (GG_FARK, GG_PARA)).fetchall():
+        ters = "Alt" if str(sec).lower() in ("üst", "over") else "Üst"
+        sn = c.execute("SELECT oran FROM snap WHERE mid=? ORDER BY t DESC LIMIT 1", (mid,)).fetchone()
+        bf = (json.loads(sn[0]) or {}).get(ters) if sn else None
+        k = _ko(ko)
+        durum = "bekliyor" if k and k.timestamp() > now else "geçmiş"      # eski kayıt: sadece karne
+        c.execute("INSERT OR IGNORE INTO gelgel (mid, pazar, sec, ters, cz, t, ko, lig, ev, dep, fark, para, ih, bf, durum, tutar, getiri) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0)",
+                  (mid, pz, sec, ters, CIZGI[pz], t, ko, lig, ev, dep, round(pay - ih, 4), round(hac * pay), ih, bf or round(1 / max(1 - ih, .02), 2), durum))
+        print(f"🔄 GEL GEL {ev} - {dep} · {PAZAR_AD.get(pz)} {sec} yığıldı (+{100 * (pay - ih):.0f}p, {hac * pay:,.0f} €) → OYNA {ters} {CIZGI[pz]:g}", flush=True)
+    # Volkano oranı: başlamadan önce, 10 dk'da bir dene; bulununca o anki oranla kupon
+    for mid, sec, ters, cz, ko, ev, dep in c.execute(
+            "SELECT mid, sec, ters, cz, ko, ev, dep FROM gelgel WHERE durum='bekliyor' AND COALESCE(vk_t, 0) < ?", (now - 600,)).fetchall():
+        k = _ko(ko)
+        if not k or k.timestamp() <= now:
+            c.execute("UPDATE gelgel SET durum='oran yok' WHERE mid=? AND sec=?", (mid, sec)); continue
+        o = gg_vk(ev, dep, k, ters, cz)
+        c.execute("UPDATE gelgel SET vk_t=? WHERE mid=? AND sec=?", (int(now), mid, sec))
+        if not o:
+            continue
+        kasa, acik = gg_kasa(c)
+        serbest = kasa - acik
+        p = gg_p(c)
+        f = (p * o - 1) / (o - 1) if o > 1 else -1
+        if f <= 0:
+            durum, tutar = "değer yok", 0
+        elif serbest < GG_MIN:
+            durum, tutar = "kasa yok", 0
+        else:
+            durum, tutar = "açık", round(min(max(GG_MIN, serbest * f / 2), serbest), 2)
+        c.execute("UPDATE gelgel SET vk=?, p=?, tutar=?, durum=? WHERE mid=? AND sec=?", (o, round(p, 3), tutar, durum, mid, sec))
+        print(f"🎫 GEL GEL kupon {ev} - {dep} · {ters} {cz:g} @{o} · p {p:.2f} · Kelly {f:.2f} · {durum} {tutar} € · kasa {kasa} €", flush=True)
+    # sonuç
+    for mid, sec, ters, cz, tutar, vk, durum, h, a in c.execute(
+            "SELECT g.mid, g.sec, g.ters, g.cz, g.tutar, g.vk, g.durum, o.h, o.a FROM gelgel g JOIN sonuc o ON o.mid=g.mid WHERE g.h IS NULL").fetchall():
+        kaz = (h + a < cz) if ters == "Alt" else (h + a > cz)
+        if durum == "açık":
+            durum, getiri = ("kazandı", round(tutar * vk, 2)) if kaz else ("kaybetti", 0)
+        else:
+            getiri = 0
+        c.execute("UPDATE gelgel SET h=?, a=?, durum=?, getiri=? WHERE mid=? AND sec=?", (h, a, durum, getiri, mid, sec))
+    c.commit()
+
+
+def gelgel_sayfa():
+    if not os.path.exists(DB):
+        return {}
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+    try:
+        kol = ("mid", "pazar", "sec", "ters", "cz", "t", "ko", "lig", "ev", "dep", "fark", "para", "ih", "bf", "vk", "p", "tutar", "durum", "getiri", "h", "a")
+        L = [dict(zip(kol, r)) for r in c.execute(f"SELECT {', '.join(kol)} FROM gelgel ORDER BY ko DESC")]
+        kasa, acik = gg_kasa(c)
+        p = gg_p(c)
+    except sqlite3.OperationalError:
+        return {}
+    finally:
+        c.close()
+    now = time.time()
+    for x in L:
+        k = _ko(x["ko"])
+        x["saat"] = k.astimezone(TR).strftime("%d.%m %H:%M") if k else "?"
+        x["an"] = datetime.fromtimestamp(x["t"], TR).strftime("%d.%m %H:%M")
+        x["basladi"] = bool(k and k.timestamp() <= now)
+        x["kalan"] = round((k.timestamp() - now) / 60) if k and not x["basladi"] else None
+        x["pad"] = PAZAR_AD.get(x["pazar"], x["pazar"])
+        x["tuttu"] = None if x["h"] is None else ((x["h"] + x["a"] < x["cz"]) if x["ters"] == "Alt" else (x["h"] + x["a"] > x["cz"]))
+    B = [x for x in L if x["tuttu"] is not None]
+    w = sum(1 for x in B if x["tuttu"])
+    roi = round(100 * sum((x["bf"] * 0.95 - 1) if x["tuttu"] else -1 for x in B) / len(B), 1) if B else None
+    K = [x for x in L if x["durum"] in ("kazandı", "kaybetti")]
+    yat = sum(x["tutar"] for x in K)
+    net = round(kasa - GG_KASA0, 2)
+    return {"acik": [x for x in L if not x["basladi"]], "bekleyen": [x for x in L if x["basladi"] and x["tuttu"] is None],
+            "biten": B[:60], "karne": {"n": len(B), "w": w, "roi": roi},
+            "kupon": {"kasa": kasa, "acik": acik, "net": net, "net_v": round(net * (1 - GG_VERGI), 2) if net > 0 else net, "p": round(100 * p),
+                      "n": len(K), "w": sum(1 for x in K if x["durum"] == "kazandı"),
+                      "roi": round(100 * sum(x["getiri"] - x["tutar"] for x in K) / yat, 1) if yat else None,
+                      "L": [x for x in L if x["vk"] or x["durum"] in ("değer yok", "kasa yok", "oran yok")][:60]}}
+
+
 def calis():
     c = db()
     while True:
@@ -591,6 +710,10 @@ def calis():
         try:
             n = tara(c)
             sonuclandir(c)
+            try:
+                gelgel_tur(c)
+            except Exception:
+                traceback.print_exc()
             print(f"{datetime.now(TR):%H:%M:%S} tur bitti · sinyal {n}", flush=True)
         except Exception:
             traceback.print_exc()

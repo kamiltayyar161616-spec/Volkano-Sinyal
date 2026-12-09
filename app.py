@@ -629,8 +629,12 @@ def arb_page():
         d = arb_para.sayfa()
     except Exception as ex:
         d = {"C": [], "O": [], "B": [], "karne": [], "yas": None, "hata": str(ex)[:200]}
+    try:
+        d["GG"] = arb_para.gelgel_sayfa()
+    except Exception as ex:
+        d["GG"] = {"hata": str(ex)[:200]}
     s = request.args.get("sekme")
-    d["sekme"] = s if s in ("oncesi", "bitenler") else "canli"
+    d["sekme"] = s if s in ("oncesi", "bitenler", "gelgel") else "canli"
     return render_template("arb.html", d=d, active_page="arb")
 
 

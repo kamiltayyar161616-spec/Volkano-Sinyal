@@ -113,6 +113,25 @@
 </div>
 {%- endmacro %}
 
+{% macro ggkart(x) -%}
+<div class="ar-card" style="border:2px solid #b07cff">
+  <div class="ar-top">
+    <div class="l"><div class="ar-mac">{{ x.ev }} - {{ x.dep }}</div><div class="ar-lig">{{ x.lig }}</div></div>
+    <div class="r"><span class="ar-saat" style="font-size:15px;color:#fff">{{ x.saat[-5:] }}</span>
+      <span style="display:block;margin-top:3px;font-size:11px;font-weight:800;color:{{ 'var(--ar-or)' if x.kalan is not none and x.kalan <= 60 else 'var(--chalk-faint)' }}">{{ (x.kalan ~ ' dk kaldı') if x.kalan is not none and x.kalan < 180 else x.saat[:5] }}</span></div>
+  </div>
+  <div class="ar-bet gr">
+    <div style="font-size:11px;font-weight:800;letter-spacing:.6px;color:#b07cff;margin-bottom:3px">🔄 GEL GEL · küçük para {{ "ALT'A" if x.sec == 'Alt' else "ÜST'E" }} YIĞILDI</div>
+    <div class="ar-bet-h"><span>▶ OYNA: {{ x.ters|upper }} {{ '%g'|format(x.cz) }}</span><b>{{ x.vk if x.vk else ('~' ~ x.bf) }}</b></div>
+    <div class="ar-bet-g">
+      <div><small>💶 {{ x.sec|upper }} TARAFINDA</small><b>{{ '{:,}'.format(x.para|int).replace(',', '.') }} €</b><em>10.000 €'dan az</em></div>
+      <div><small>PARA − İHTİMAL</small><b class="o">+{{ (100 * x.fark)|round|int }} puan</b><em>oranın ihtimali %{{ (100 * x.ih)|round|int }}</em></div>
+    </div>
+    <div class="ar-bet-f">🕒 sinyal {{ x.an }} · {% if x.vk %}Volkano {{ x.ters }} {{ '%g'|format(x.cz) }} @{{ x.vk }}{% if x.tutar %} · 🎫 {{ '%.2f'|format(x.tutar) }} €{% endif %}{% else %}Volkano oranı aranıyor (Betfair ~{{ x.bf }}){% endif %}</div>
+  </div>
+</div>
+{%- endmacro %}
+
 {% macro kayit(L0) -%}
 {% set L = L0|rejectattr('basladi')|list %}
 {% set Bs = L0|selectattr('basladi')|list %}
@@ -173,21 +192,51 @@
   <a href="/arb" class="{{ 'on' if d.sekme == 'canli' else '' }}">⏱ Son 1 saat<span>{{ d.C|length }}</span></a>
   <a href="/arb?sekme=oncesi" class="{{ 'on' if d.sekme == 'oncesi' else '' }}">⏳ Maç öncesi<span>{{ d.O|length }}</span></a>
   <a href="/arb?sekme=bitenler" class="{{ 'on' if d.sekme == 'bitenler' else '' }}">🏁 Bitenler<span>{{ d.B|length }}</span></a>
+  <a href="/arb?sekme=gelgel" class="{{ 'on' if d.sekme == 'gelgel' else '' }}">🔄 Gel Gel<span>{{ ((d.GG or {}).acik or [])|length }}</span></a>
 </div>
 {% if d.hata %}<div class="ar-bos">Hata: {{ d.hata }}</div>{% endif %}
 
 {% if d.sekme == 'canli' %}
   {% if d.yas is none %}<div class="ar-bos">Toplayıcı (arb-para servisi) henüz ilk turunu yazmadı.</div>
   {% elif not d.C %}<div class="ar-bos">Önümüzdeki 60 dakikada başlayacak, Betfair'de parası olan maç yok.</div>{% endif %}
+  {% set GGa = ((d.GG or {}).acik or [])|selectattr('kalan', 'le', 60)|list %}
+  {% if GGa %}<div class="ar-h">🔄 GEL GEL · OYNANACAKLAR ({{ GGa|length }})</div>{% for x in GGa %}{{ ggkart(x) }}{% endfor %}{% endif %}
   {{ kayit((d.GA or [])|selectattr('yakin')|list) }}
   {% if d.GA and d.C %}<div class="ar-h">⚡ ŞU AN</div>{% endif %}
   {% for m in d.C %}{{ kart(m) }}{% endfor %}
 {% elif d.sekme == 'oncesi' %}
   {% set S = d.O %}
   {% if not S %}<div class="ar-bos">Şu an para girişi sinyali olan maç öncesi pazar yok.</div>{% endif %}
+  {% set GGa = ((d.GG or {}).acik or [])|selectattr('kalan', 'gt', 60)|list %}
+  {% if GGa %}<div class="ar-h">🔄 GEL GEL · OYNANACAKLAR ({{ GGa|length }})</div>{% for x in GGa %}{{ ggkart(x) }}{% endfor %}{% endif %}
   {{ kayit((d.GA or [])|rejectattr('yakin')|list) }}
   {% if d.GA and S %}<div class="ar-h">⏳ ŞU AN</div>{% endif %}
   {% for m in S %}{{ kart(m) }}{% endfor %}
+{% elif d.sekme == 'gelgel' %}
+  {% set G = d.GG or {} %}{% set k = G.kupon or {} %}{% set kr = G.karne or {} %}
+  {% if G.hata %}<div class="ar-bos">Hata: {{ G.hata }}</div>{% endif %}
+  <div class="ar-bos" style="text-align:left">🔄 <b>GEL GEL</b>: Alt/Üst'te bir tarafa <b>10.000 €'dan az</b> para, ihtimalinden <b>40+ puan fazla</b> yığılınca (maç öncesi) <b>karşı taraf</b> oynanır. Test: 15 sinyal %80 tuttu, ROI +36. Her sinyal Volkano'nun o anki oranıyla sanal kupon: kasa 100 €, en az 1 €, üst sınır yok, yarım Kelly. Volkano %12 vergisi yalnız toplam kârdan düşülür.</div>
+  <div class="ar-kar"><table>
+    <tr><th>KASA</th><th class="n">NET</th><th class="n">VERGİ SONRASI</th><th class="n">AÇIK</th><th class="n">KUPON</th><th class="n">ROI</th></tr>
+    <tr><td><b style="font-size:16px">{{ '%.2f'|format(k.kasa or 100) }} €</b></td>
+      <td class="n {{ 'f-gr' if (k.net or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(k.net or 0) }}</td>
+      <td class="n {{ 'f-gr' if (k.net_v or 0) >= 0 else 'f-rd' }}">{{ '%+.2f'|format(k.net_v or 0) }}</td>
+      <td class="n">{{ '%.2f'|format(k.acik or 0) }}</td>
+      <td class="n">{{ k.w or 0 }}/{{ k.n or 0 }}</td>
+      <td class="n">{% if k.roi is not none and k.roi is defined %}{{ '%+.1f'|format(k.roi) }}%{% else %}–{% endif %}</td></tr>
+  </table></div>
+  <div class="ar-h">📊 SİNYAL KARNESİ · Betfair ters oranı ×0.95 · {{ kr.w or 0 }}/{{ kr.n or 0 }}{% if kr.n %} · %{{ (100 * kr.w / kr.n)|round|int }}{% endif %}{% if kr.roi is not none and kr.roi is defined %} · ROI {{ '%+.1f'|format(kr.roi) }}%{% endif %} · Kelly ihtimali %{{ k.p or 80 }}</div>
+  {% if G.acik %}<div class="ar-h">▶ OYNANACAKLAR ({{ G.acik|length }})</div>{% for x in G.acik %}{{ ggkart(x) }}{% endfor %}
+  {% else %}<div class="ar-bos">Şu an açık GEL GEL sinyali yok.</div>{% endif %}
+  {% for x in G.bekleyen or [] %}
+  <div class="ar-b"><div><div class="m">{{ x.ev }} - {{ x.dep }}</div><div class="s">🏟 başladı {{ x.saat }} · {{ x.ters }} {{ '%g'|format(x.cz) }}{{ ' @' ~ x.vk if x.vk else '' }}{{ ' · 🎫 ' ~ '%.2f'|format(x.tutar) ~ ' €' if x.tutar else '' }}</div></div><div>…</div></div>
+  {% endfor %}
+  {% if G.biten %}<div class="ar-h">🏁 BİTENLER</div>{% endif %}
+  {% for x in G.biten or [] %}
+  <div class="ar-b {{ 'ok' if x.tuttu else 'no' }}"><div><div class="m">{{ x.ev }} - {{ x.dep }}</div>
+    <div class="s">{{ x.saat }} · {{ "Alt'a" if x.sec == 'Alt' else "Üst'e" }} yığıldı +{{ (100 * x.fark)|round|int }}p · {{ '{:,}'.format(x.para|int).replace(',', '.') }} € → {{ x.ters }} {{ '%g'|format(x.cz) }}{% if x.vk %} @{{ x.vk }}{% endif %}{% if x.durum in ('kazandı', 'kaybetti') %} · 🎫 {{ '%.2f'|format(x.tutar) }} €{% elif x.durum not in ('geçmiş',) %} · {{ x.durum }}{% endif %}</div></div>
+    <div>{% if x.tuttu %}<b class="f-gr">✅ {{ x.h }}-{{ x.a }}{% if x.durum == 'kazandı' %} +{{ '%.2f'|format(x.getiri - x.tutar) }} €{% endif %}</b>{% else %}<b class="f-rd">❌ {{ x.h }}-{{ x.a }}{% if x.durum == 'kaybetti' %} −{{ '%.2f'|format(x.tutar) }} €{% endif %}</b>{% endif %}</div></div>
+  {% endfor %}
 {% else %}
   {% if d.karne %}
   <div class="ar-h">📊 KARNE · Betfair oranıyla, %5 komisyon{% if d.bekleyen %} · {{ d.bekleyen }} sinyal sonuç bekliyor{% endif %}</div>
