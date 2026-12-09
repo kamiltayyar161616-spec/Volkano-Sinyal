@@ -68,11 +68,11 @@
       </div>
       {% endfor %}
     </div>
-    <div class="ar-bet-f" style="padding:0 14px 10px">son okuma {{ x.an }} · {{ x.n }} kayıt{% if durum == 'canli' %} · 🔴 canlı{% endif %}</div>
+    <div class="ar-bet-f" style="padding:0 14px 10px">{{ x.okuma }} {{ x.an }} · {{ x.n }} kayıt{% if durum == 'canli' %} · 🔴 canlı{% endif %}</div>
   </div>
   {%- endmacro %}
   {% if G_ == 'bitti' %}
-  <div class="ar-h">🏁 BİTENLER ({{ (E.bt or [])|length }}) · ✅/❌ en çok para giren seçenekler</div>
+  <div class="ar-h">🏁 BİTENLER ({{ (E.bt or [])|length }}) · maç BAŞLAMADAN önceki son okumada en çok para giren 4 seçenek · ✅/❌</div>
   {% if not E.bt %}<div class="ar-bos">Henüz sonuçlanan maç yok — maç bittikten ~2.5 saat sonra NowGoal'dan sonuç gelir.</div>{% endif %}
   {% for x in E.bt or [] %}{{ ekkart(x, 'bt') }}{% endfor %}
   {% elif G_ == 'canli' %}

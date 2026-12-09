@@ -173,11 +173,20 @@ def sayfa(alt="htft"):
             continue
         x["saat"] = k.astimezone(A.TR).strftime("%d.%m %H:%M")
         t, canli, O, V = x["son"]
+        r_ = SN.get(x["mid"])
+        x["okuma"] = "son okuma"
+        if r_:
+            # 09.12 düzeltme: bitmiş maçta SON okuma çoğu zaman maçın son dakikalarından (canlı) — para o anki skora yığılır,
+            # ✅ yanıltıcı olur. Bitenlerde MAÇ ÖNCESİ son okuma (kapanış) gösterilir; yoksa canlı olduğu işaretlenir.
+            if x["kap"]:
+                t, canli, O, V = x["kap"]; x["okuma"] = "maç öncesi son okuma"
+            else:
+                x["okuma"] = "⚠️ sadece canlı kayıt (maç sırasında) — tahmin sayılmaz"; x["sadece_canli"] = True
         top, R = analiz(O, V)
         x["top"] = round(top)
         x["R"] = [z for z in sorted(R, key=lambda z: -z["para"]) if z["para"] > 0][:4]
         x["an"] = datetime.fromtimestamp(t, A.TR).strftime("%H:%M")
-        r = SN.get(x["mid"])
+        r = r_
         if r:
             x["skor"] = f"{r[2]}-{r[3]} / {r[0]}-{r[1]}" if alt == "htft" and r[2] is not None else f"{r[0]}-{r[1]}"
             for z in x["R"]:
