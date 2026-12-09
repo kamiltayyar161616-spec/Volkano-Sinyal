@@ -56,6 +56,10 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS gelgel (mid INTEGER, pazar TEXT, sec TEXT, ters TEXT, cz REAL, t INTEGER, ko TEXT, lig TEXT,
                  ev TEXT, dep TEXT, fark REAL, para REAL, ih REAL, bf REAL, vk REAL, vk_t INTEGER, p REAL, tutar REAL, durum TEXT,
                  getiri REAL, h INTEGER, a INTEGER, PRIMARY KEY (mid, sec))""")
+    # 09.12 kullanıcı "izleyelim": 🔄 SÜRPRİZ ADAYI — 1X2'de büyük para (10.000 €+) maça 6 saatten fazla kala yığıldı ama oran
+    # ilk okumadan kapanışa YÜKSELDİ (piyasa parayı kabul etmiyor) -> yığılan taraf kazanamaz (karşı çifte şans). Sadece kayıt + karne.
+    c.execute("""CREATE TABLE IF NOT EXISTS surpriz (mid INTEGER PRIMARY KEY, ko TEXT, lig TEXT, ev TEXT, dep TEXT, sec TEXT, para REAL,
+                 fark REAL, ilk REAL, son REAL, saat REAL, ih REAL, h INTEGER, a INTEGER)""")
     try:
         c.execute("ALTER TABLE gelgel ADD COLUMN kelly REAL")
     except sqlite3.OperationalError:
@@ -504,6 +508,20 @@ def sayfa():
             net = sum(((k[0] - 1) * (1 - KOM)) if k[2] else -1 for k in X_)
             out["karne"].append({"ad": ad, "n": len(X_), "w": w, "yuz": round(100 * w / len(X_)), "bek": round(100 * sum(k[1] for k in X_) / len(X_)),
                                  "net": round(net, 2), "roi": round(100 * net / len(X_), 1)})
+        # 09.12: 🔄 sürpriz adayı (izleme) — yığılan taraf KAZANAMAZ; oran = karşı çifte şans ≈ 1/(1−ihtimal) × 0.95
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+        try:
+            SZ = c.execute("SELECT sec, ih, h, a FROM surpriz WHERE h IS NOT NULL").fetchall()
+        except sqlite3.OperationalError:
+            SZ = []
+        finally:
+            c.close()
+        if SZ:
+            okl = [((h > a) if s_ == "1" else (a > h)) is False for s_, ih, h, a in SZ]
+            net = sum((0.95 / max(1 - ih, .02) - 1) if ok else -1 for ok, (s_, ih, h, a) in zip(okl, SZ))
+            out["karne"].append({"ad": "🔄 Sürpriz adayı (izleme · karşı çifte şans)", "n": len(SZ), "w": sum(okl),
+                                 "yuz": round(100 * sum(okl) / len(SZ)), "bek": round(100 * sum(1 - z[1] for z in SZ) / len(SZ)),
+                                 "net": round(net, 2), "roi": round(100 * net / len(SZ), 1)})
         # 07.12 kullanıcı: sinyaller kaybolmasın — sonuç bekleyen bütün kayıtlı sinyal + alarmlar
         now = time.time()
         for r in R:
@@ -743,6 +761,42 @@ def gelgel_sayfa():
                       "L": [x for x in L if x["vk"] or x["durum"] in ("değer yok", "kasa yok", "oran yok")][:60]}}
 
 
+SURPRIZ_SAAT = 6
+
+
+def surpriz_tur(c):
+    """başlamış (ama 72 saatten eski olmayan) 1X2 maçlarında kapanış okumasına bak; şartı tutanı kaydet, sonucu bağla"""
+    now = time.time()
+    for mid, ko, lig, ev, dep in c.execute("SELECT DISTINCT s.mid, s.ko, s.lig, s.ev, s.dep FROM snap s WHERE s.pazar='1x2' "
+                                           "AND NOT EXISTS (SELECT 1 FROM surpriz z WHERE z.mid=s.mid)").fetchall():
+        k = _ko(ko)
+        if not k or not (k.timestamp() + 300 < now < k.timestamp() + 72 * 3600):
+            continue
+        S = c.execute("SELECT t, oran, para FROM snap WHERE mid=? AND t <= ? ORDER BY t", (mid, k.timestamp() + 120)).fetchall()
+        if len(S) < 2:
+            continue
+        O, V = json.loads(S[-1][1]), json.loads(S[-1][2])
+        top, R = analiz({"oran": O, "para": V})
+        z = max(R, key=lambda z: z["fark"])
+        sec = str(z["sec"]).lower()
+        if sec not in ("1", "2") or z["fark"] < MIN_FARK or top * z["pay"] < 10000:
+            continue
+        ilk = json.loads(S[0][1]).get(z["sec"])
+        gt = gecis_t(c, mid, z["sec"])
+        if not ilk or not gt or gt >= k.timestamp() - SURPRIZ_SAAT * 3600 or z["oran"] <= ilk:
+            continue
+        c.execute("INSERT OR IGNORE INTO surpriz (mid, ko, lig, ev, dep, sec, para, fark, ilk, son, saat, ih) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (mid, ko, lig, ev, dep, sec, round(top * z["pay"]), round(z["fark"], 3), ilk, z["oran"],
+                   round((k.timestamp() - gt) / 3600, 1), round(z["ihtimal"], 4)))
+        print(f"🔄 SÜRPRİZ ADAYI {ev} - {dep} · para {sec} ({top * z['pay']:,.0f} €, {(k.timestamp() - gt) / 3600:.0f} sa önce) "
+              f"oran {ilk}→{z['oran']} · izleme: {'X2' if sec == '1' else '1X'}", flush=True)
+    for mid, in c.execute("SELECT mid FROM surpriz WHERE h IS NULL").fetchall():
+        r = c.execute("SELECT h, a FROM sonuc WHERE mid=?", (mid,)).fetchone()
+        if r:
+            c.execute("UPDATE surpriz SET h=?, a=? WHERE mid=?", (r[0], r[1], mid))
+    c.commit()
+
+
 def calis():
     c = db()
     while True:
@@ -752,6 +806,10 @@ def calis():
             sonuclandir(c)
             try:
                 gelgel_tur(c)
+            except Exception:
+                traceback.print_exc()
+            try:
+                surpriz_tur(c)
             except Exception:
                 traceback.print_exc()
             try:
