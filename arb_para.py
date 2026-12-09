@@ -827,6 +827,11 @@ def calis():
                 p90.tur(c)
             except Exception as e:
                 print("Pattern90 hata", type(e).__name__, str(e)[:100], flush=True)
+            try:
+                import sr_kayit                  # 09.12: soccer-rating günlük tahmin kaydı (saatte bir)
+                sr_kayit.tur(c)
+            except Exception as e:
+                print("soccer-rating hata", type(e).__name__, str(e)[:100], flush=True)
             print(f"{datetime.now(TR):%H:%M:%S} tur bitti · sinyal {n}", flush=True)
         except Exception:
             traceback.print_exc()
