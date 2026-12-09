@@ -19,11 +19,12 @@
 </script>
 <style>
   :root{ --is-gr:#2fd18b; --is-yl:#ffc83d; --is-rd:#ff5d5d; --is-bl:#4da3ff; --is-or:#ff8c1a; }
-  .is-hero{ display:flex; align-items:center; gap:14px; margin:8px 16px 14px; padding:14px 16px; border-radius:16px;
+  main{ overflow-x:hidden; }
+  .is-hero{ display:flex; min-width:0; align-items:center; gap:14px; margin:8px 12px 14px; padding:14px 16px; border-radius:16px;
             background:linear-gradient(135deg, rgba(47,209,139,.14), rgba(255,200,61,.10) 50%, rgba(255,93,93,.10)); border:1px solid rgba(255,200,61,.35); }
   .is-hero h2{ margin:0; font-size:20px; letter-spacing:1px; font-weight:800; }
   .is-hero h2 span{ color:var(--is-yl); }
-  .is-hero p{ margin:3px 0 0; font-size:12px; color:var(--chalk-dim); }
+  .is-hero p{ margin:3px 0 0; font-size:12px; overflow-wrap:anywhere; color:var(--chalk-dim); }
   .is-tl{ display:inline-flex; flex-direction:column; gap:5px; padding:7px 6px; border-radius:12px; background:#0b1220; border:1px solid rgba(255,255,255,.12); flex:0 0 auto; }
   .is-tl i{ width:16px; height:16px; border-radius:50%; background:rgba(255,255,255,.08); display:block; }
   .is-tl i.g.on{ background:var(--is-gr); box-shadow:0 0 10px var(--is-gr); animation:isp 1.2s infinite; }
@@ -31,13 +32,22 @@
   .is-tl i.r.on{ background:var(--is-rd); box-shadow:0 0 10px var(--is-rd); }
   .is-tl.big i{ width:22px; height:22px; }
   @keyframes isp{ 50%{ opacity:.45; } }
-  .is-stat{ display:flex; gap:8px; margin:0 16px 12px; flex-wrap:wrap; }
-  .is-stat div{ flex:1; min-width:70px; padding:8px 10px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--navy-line); }
-  .is-stat b{ display:block; font-size:18px; } .is-stat small{ font-size:11px; color:var(--chalk-faint); }
-  .is-tabs{ display:flex; gap:8px; margin:0 16px 12px; }
-  .is-tabs a{ flex:1; text-align:center; padding:10px 4px; border-radius:12px; border:1px solid var(--navy-line); color:var(--chalk-dim); text-decoration:none; font-weight:800; font-size:13.5px; }
-  .is-tabs a.on{ border-color:var(--is-yl); color:#fff; background:linear-gradient(135deg, rgba(255,200,61,.20), rgba(255,200,61,.05)); }
-  .is-tabs a span{ margin-left:5px; padding:0 7px; border-radius:8px; background:rgba(255,255,255,.1); font-size:12px; }
+  .is-stat{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0 12px 12px; }
+  .is-stat div{ min-width:0; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--navy-line); overflow-wrap:anywhere; }
+  .is-stat b{ display:block; font-size:19px; line-height:1.1; } .is-stat small{ display:block; margin-top:3px; font-size:10.5px; line-height:1.3; color:var(--chalk-faint); }
+  .is-stat div:nth-child(1) b{ color:#2fd18b; } .is-stat div:nth-child(2) b{ color:#36c5f0; } .is-stat div:nth-child(3) b{ color:#ff8c1a; }
+  .is-stat div:nth-child(4) b{ color:#2ee6d6; } .is-stat div:nth-child(5) b{ color:#ffc83d; }
+  @media (min-width:640px){ .is-stat{ grid-template-columns:repeat(5,minmax(0,1fr)); } }
+  .is-tabs{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin:0 12px 12px; }
+  .is-tabs a{ --c:#8a93a6; min-width:0; display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 2px 7px; border-radius:12px;
+              border:1px solid rgba(255,255,255,.10); background:rgba(255,255,255,.03); color:var(--chalk-dim); text-decoration:none;
+              font-weight:800; font-size:11.5px; line-height:1.15; white-space:nowrap; overflow:hidden; }
+  .is-tabs a i{ font-style:normal; font-size:17px; line-height:1; }
+  .is-tabs a span{ padding:1px 7px; border-radius:8px; background:rgba(255,255,255,.08); font-size:11px; color:#fff; }
+  .is-tabs a.t1{ --c:#2fd18b; } .is-tabs a.t2{ --c:#9aa3b5; } .is-tabs a.t3{ --c:#36c5f0; } .is-tabs a.t4{ --c:#2ee6d6; } .is-tabs a.t5{ --c:#ff8c1a; }
+  .is-tabs a.on{ border:1.5px solid var(--c); color:#fff; background:linear-gradient(160deg, color-mix(in srgb, var(--c) 28%, transparent), rgba(255,255,255,.02));
+                 box-shadow:0 0 12px color-mix(in srgb, var(--c) 30%, transparent); }
+  .is-tabs a.on span{ background:var(--c); color:#06121f; }
   .is-h{ margin:6px 16px 10px; font-size:14px; font-weight:800; letter-spacing:.8px; color:var(--chalk-dim); }
 
   .is-card{ margin:0 16px 14px; border-radius:16px; overflow:hidden; background:linear-gradient(170deg, #17294a, #0f1a30); border:1px solid var(--navy-line); }
@@ -89,8 +99,6 @@
   .is-gc.sm, .is-dn.sm{ margin:0 4px 0 0; font-size:10px; padding:1px 6px; }
   .is-card.dn{ border:1px dashed rgba(255,255,255,.18) !important; box-shadow:none !important; opacity:.82; }
   .is-card.dn .is-bet{ border-color:rgba(255,255,255,.12); }
-  .is-tabs a.gc.on{ border-color:var(--is-gr); background:linear-gradient(135deg, rgba(47,209,139,.22), rgba(47,209,139,.05)); }
-  .is-tabs a.zy.on{ border-color:#9aa3b5; background:rgba(255,255,255,.06); }
   .is-uy{ margin:0 16px 12px; padding:10px 12px; border-radius:12px; font-size:12.5px; background:rgba(255,255,255,.05); border:1px dashed rgba(255,255,255,.2); color:var(--chalk-dim); }
   .is-bos{ margin:10px 16px 16px; padding:18px; border-radius:14px; text-align:center; color:var(--chalk-dim); border:1px dashed var(--navy-line); font-size:13px; }
 </style>
@@ -115,11 +123,11 @@
   <div><b>{% if kr.gol10 is defined and kr.gol10 is not none %}%{{ kr.gol10 }}{% else %}–{% endif %}</b><small>golü 10 dk içinde</small></div>
 </div>
 <div class="is-tabs">
-  <a href="?sekme=canli" class="gc {{ 'on' if sekme == 'canli' }}">💪 GÜÇLÜ<span>{{ d.aktif|length }}</span></a>
-  <a href="?sekme=zayif" class="zy {{ 'on' if sekme == 'zayif' }}">⚪ Zayıf<span>{{ (d.deneme or [])|length }}</span></a>
-  <a href="?sekme=bitenler" class="{{ 'on' if sekme == 'bitenler' }}">🏁 Biten<span>{{ d.biten|length }}</span></a>
-  <a href="?sekme=parametre" class="{{ 'on' if sekme == 'parametre' }}">🧪 Kural<span>{{ d.calisan|length }}</span></a>
-  <a href="?sekme=kupon" class="{{ 'on' if sekme == 'kupon' }}">🎫 Kupon<span>{{ (d.kupon.kasa|round|int) if d.kupon else 100 }}€</span></a>
+  <a href="?sekme=canli" class="t1 {{ 'on' if sekme == 'canli' }}"><i>💪</i>Güçlü<span>{{ d.aktif|length }}</span></a>
+  <a href="?sekme=zayif" class="t2 {{ 'on' if sekme == 'zayif' }}"><i>⚪</i>Zayıf<span>{{ (d.deneme or [])|length }}</span></a>
+  <a href="?sekme=bitenler" class="t3 {{ 'on' if sekme == 'bitenler' }}"><i>🏁</i>Biten<span>{{ d.biten|length }}</span></a>
+  <a href="?sekme=parametre" class="t4 {{ 'on' if sekme == 'parametre' }}"><i>🧪</i>Kural<span>{{ d.calisan|length }}</span></a>
+  <a href="?sekme=kupon" class="t5 {{ 'on' if sekme == 'kupon' }}"><i>🎫</i>Kupon<span>{{ (d.kupon.kasa|round|int) if d.kupon else 100 }}€</span></a>
 </div>
 
 {% macro kart(x) %}
