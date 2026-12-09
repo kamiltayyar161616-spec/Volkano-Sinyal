@@ -47,6 +47,10 @@ def vk_oran(ev, dep, ko, pazar, sec, cz):
         if pazar == "AU":
             x = ((P.get("18") or {}).get(str(float(cz))) or {}).get("OVER" if sec == "Üst" else "UNDER")
             return (float(x["od"]), None) if x else (None, f"Volkano'da {sec} {cz:g} yok")
+        for pid in ("16A", "16"):                     # 09.12: Volkano'da DNB = Asya handikabı 0.0 (iki yönlü, beraberlikte iade)
+            S = (P.get(pid) or {}).get("0.0")
+            if S and set(S) == {"1", "2"}:
+                return float(S[sec]["od"]), None
         for pid, cz_ in P.items():
             S = cz_.get("")
             if not S or set(S) != {"1", "2"}:
