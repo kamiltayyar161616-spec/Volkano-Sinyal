@@ -117,7 +117,7 @@
 {% set L = L0|rejectattr('basladi')|list %}
 {% set Bs = L0|selectattr('basladi')|list %}
 {% if L %}
-<div class="ar-h">🎯 OYNANACAKLAR · başlamamış {{ L|length }} maç · sadece kârlı sinyaller (⚡ para girişi · 💰 10.000 €+)</div>
+<div class="ar-h">🎯 OYNANACAKLAR · başlamamış {{ L|length }} maç · sadece 💰 10.000 €+ kapanış (karne %83 · ROI +52)</div>
 {% for g in L %}
 <div class="ar-card" style="border:2px solid var(--ar-gr)">
   <div class="ar-top">
@@ -130,7 +130,7 @@
     {% if b.etiket %}<div style="font-size:11px;font-weight:800;letter-spacing:.6px;color:#3ccf7a;margin-bottom:3px">{{ b.etiket }}</div>{% endif %}
     <div class="ar-bet-h"><span>🎯 {{ b.ne }}</span><b>{{ b.son_oran }}</b></div>
     <div class="ar-bet-g">
-      {% if b.giris %}<div><small>⚡ YENİ GİREN</small><b class="o">+{{ '{:,}'.format(b.giris).replace(',', '.') }} €</b><em>ilk alarmdan beri{{ ' · ' ~ b.n ~ ' alarm' if b.n > 1 else '' }}</em></div>{% endif %}
+      {% if False %}<div><small>⚡ YENİ GİREN</small><b class="o">+{{ '{:,}'.format(b.giris).replace(',', '.') }} €</b><em>ilk alarmdan beri{{ ' · ' ~ b.n ~ ' alarm' if b.n > 1 else '' }}</em></div>{% endif %}
       {% if b.durum %}<div><small>💶 BU TARAFTA</small><b class="g">{{ '{:,}'.format(b.durum.burada).replace(',', '.') }} €</b><em>pazar toplamı {{ '{:,}'.format(b.durum.top).replace(',', '.') }} €</em></div>
       <div><small>PARA / İHTİMAL</small><b class="{{ 'g' if b.durum.pay > b.durum.ih else '' }}">%{{ b.durum.pay }}</b><em>oranın ihtimali %{{ b.durum.ih }}</em></div>{% endif %}
     </div>
@@ -146,7 +146,7 @@
 <div class="ar-b" style="border-left-color:var(--chalk-faint)">
   <div><div class="m">{{ g.mac }}</div>
     <div class="s">{{ g.lig }} · başlama {{ g.ko[-5:] }}</div>
-    <div class="s" style="color:var(--chalk-dim);margin-top:3px">{% for b in g.B %}🎯 {{ b.ne }} @ {{ b.son_oran }}{{ ' · ⚡+' ~ '{:,}'.format(b.giris).replace(',', '.') ~ ' €' if b.giris else '' }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div></div>
+    <div class="s" style="color:var(--chalk-dim);margin-top:3px">{% for b in g.B %}🎯 {{ b.ne }} @ {{ b.son_oran }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div></div>
   <div class="x" style="font-size:11px;color:var(--chalk-faint)">maç bitince<br>✓ / ✗</div>
 </div>
 {% endfor %}

@@ -506,9 +506,8 @@ def sayfa():
             iyi = []
             for b_ in g["B"].values():
                 para = (b_.get("durum") or {}).get("burada") or 0
-                if b_["n"] >= 1:
-                    b_["etiket"] = "⚡ PARA GİRİŞİ"
-                elif para >= 10000 and (g["yakin"] or g["basladi"]):
+                # 09.12 kullanıcı: %35 altı kâr eden hiçbir şey istemiyor -> ⚡ para girişi (ROI +13) de kaldırıldı, sadece 💰 10.000 €+ (ROI +52)
+                if para >= 10000 and (g["yakin"] or g["basladi"]):
                     b_["etiket"] = "💰 10.000 €+ KAPANIŞ"
                 else:
                     continue
