@@ -828,6 +828,11 @@ def calis():
             except Exception as e:
                 print("Pattern90 hata", type(e).__name__, str(e)[:100], flush=True)
             try:
+                import btf_kayit                 # 09.12: BTFOdds Betfair 1X2 para akışı — maç öncesi + CANLI
+                btf_kayit.tur(c)
+            except Exception as e:
+                print("BTFOdds hata", type(e).__name__, str(e)[:100], flush=True)
+            try:
                 import sr_kayit                  # 09.12: soccer-rating günlük tahmin kaydı (saatte bir)
                 sr_kayit.tur(c)
             except Exception as e:
