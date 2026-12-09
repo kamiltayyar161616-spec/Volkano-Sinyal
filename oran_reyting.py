@@ -81,11 +81,20 @@ def main():
         x["ci"], x["ck"] = isaret * x["Li"], isaret * x["Lk"]          # ev sahibine verilen handikap (açılış / kapanış)
 
     guc, n_mac = defaultdict(float), defaultdict(int)
+    gecmis = defaultdict(list)          # takım -> [güç geçmişi] (dönüm noktası için)
+    sezon_n = defaultdict(int)          # (takım, sezon) -> o sezondaki maç sırası
     ev_av = -0.35                                                       # beklenen: ev sahibi ~0.35 gol verir (öğrenilir)
     S = []
     for x in L:
         e, d = x["ev"], x["dep"]
         bek = -(guc[e] - guc[d]) + ev_av                                # beklenen handikap (ev sahibine verilen)
+        sz = int(x["ko"][:4]) - (1 if int(x["ko"][5:7]) < 7 else 0)       # sezon: Temmuz başlar
+        x["hafta"] = max(sezon_n[(e, sz)], sezon_n[(d, sz)]) + 1
+        sezon_n[(e, sz)] += 1; sezon_n[(d, sz)] += 1
+        def trend(t):
+            g_ = gecmis[t]
+            return (g_[-1] - g_[-6]) if len(g_) >= 6 else 0.0          # son 5 maçta piyasa gücü değişimi (gol)
+        x["tr_ev"], x["tr_dep"] = trend(e), trend(d)
         if n_mac[e] >= MIN_MAC and n_mac[d] >= MIN_MAC:
             x["sapma"] = bek - x["ci"]                                  # >0: açılış ev'e beklenenden AZ handikap veriyor = ev daha güçlü fiyatlanmış
             x["hareket"] = x["ck"] - x["ci"]                            # <0: kapanışa doğru ev'e para (handikap ev aleyhine büyüdü)
@@ -94,6 +103,7 @@ def main():
         guc[e] += K * hata; guc[d] -= K * hata
         ev_av += 0.002 * ((x["ck"]) - ev_av)
         n_mac[e] += 1; n_mac[d] += 1
+        gecmis[e].append(guc[e]); gecmis[d].append(guc[d])
     print(f"reytingli (iki takım da {MIN_MAC}+ geçmiş maç): {len(S)} · öğrenilen ev avantajı {ev_av:+.2f} gol")
 
     def oyna(x, taraf):
@@ -132,6 +142,28 @@ def main():
                                                    if abs(x["sapma"]) >= 0.5 and abs(x["hareket"]) >= 0.25 and (x["hareket"] < 0) == (x["sapma"] < 0)])
         satir("ucuz taraf ama para karşıya aktı", [oyna(x, "ev" if x["sapma"] < 0 else "dep") for x in T
                                                   if abs(x["sapma"]) >= 0.5 and abs(x["hareket"]) >= 0.25 and (x["hareket"] < 0) == (x["sapma"] > 0)])
+    # 09.12 kullanıcı: Strategy Creator filtreleri (arşivde verisi olanlar) — büyükler, |sapma| ≥ 0.5, ucuz taraf
+    KUPA = re.compile(r"(?i)cup|kupa|pokal|copa|coupe|coppa|taça|beker|trophy|shield|super ?cup|play-?off|qualif")
+    B = [x for x in S if not x["gen"] and abs(x["sapma"]) >= 0.5]
+    U = lambda x: oyna(x, "ev" if x["sapma"] < 0 else "dep")
+    ucuz = lambda x: "ev" if x["sapma"] < 0 else "dep"
+    print(f"\n=== STRATEGY CREATOR filtreleri · büyükler · |sapma| ≥ 0.5 · ucuz taraf ({len(B)}) ===")
+    print("KUPA:")
+    satir("lig maçları (kupa hariç)", [U(x) for x in B if not KUPA.search(x["lig"])])
+    satir("kupa maçları", [U(x) for x in B if KUPA.search(x["lig"])])
+    print("ÇİZGİ (kapanış handikabı, favori ne kadar güçlü):")
+    for a_, b_ in ((0, 0.25), (0.5, 0.75), (1.0, 1.5), (1.75, 9)):
+        satir(f"|çizgi| {a_}–{b_}", [U(x) for x in B if a_ <= abs(x["ck"]) <= b_])
+    satir("ucuz taraf FAVORİ", [U(x) for x in B if (ucuz(x) == "ev") == (x["ck"] < 0) and x["ck"] != 0])
+    satir("ucuz taraf ALTTAKİ (handikap alan)", [U(x) for x in B if (ucuz(x) == "ev") == (x["ck"] > 0) and x["ck"] != 0])
+    print("SEZONUN HAFTASI:")
+    for a_, b_ in ((1, 5), (6, 15), (16, 30), (31, 99)):
+        satir(f"hafta {a_}–{b_}", [U(x) for x in B if a_ <= x["hafta"] <= b_])
+    print("DÖNÜM NOKTASI (ucuz takımın son 5 maçtaki piyasa gücü değişimi):")
+    tr_u = lambda x: x["tr_ev"] if ucuz(x) == "ev" else x["tr_dep"]
+    satir("ucuz takım son 5 maçta DEĞER KAYBETTİ (−0.25+) — dipten al", [U(x) for x in B if tr_u(x) <= -0.25])
+    satir("ucuz takım son 5 maçta sabit", [U(x) for x in B if -0.25 < tr_u(x) < 0.25])
+    satir("ucuz takım son 5 maçta DEĞER KAZANDI (+0.25)", [U(x) for x in B if tr_u(x) >= 0.25])
     # en çok sapan ligler (büyükler, ucuz taraf, sapma ≥ 0.5)
     G = defaultdict(list)
     for x in S:
