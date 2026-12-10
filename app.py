@@ -660,6 +660,12 @@ def para_skor_page():
     return render_template("para_skor.html", d=d, active_page="paraskor")
 
 
+@app.route("/noww")
+def noww_page():
+    import noww
+    return noww.sayfa()
+
+
 @app.route("/uzlasi")
 def uzlasi_page():
     """07.12 kullanıcı: 1xBet canlıda 10+ büronun (7M + Volkano) uzlaşısından ayrışınca sinyal (xb_sapma.py)"""
