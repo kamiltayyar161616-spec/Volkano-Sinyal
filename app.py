@@ -662,8 +662,11 @@ def para_skor_page():
 
 @app.route("/noww")
 def noww_page():
-    import noww
-    return noww.sayfa()
+    if request.args.get("json"):
+        import noww
+        return noww.sayfa()
+    import noww_ui
+    return render_template("noww.html", d=noww_ui.veri(request.args.get("g")), active_page="noww")
 
 
 @app.route("/uzlasi")
