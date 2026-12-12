@@ -1,5 +1,5 @@
 """SAHA - NOWW: Toto'nun Max First / Min Live farki yontemi, TUM burolar (goaloo ~370 buro) uzerinden.
-Maca ~3 dk kala okunur; en kucuk farkli taraf (1/X/2) tek secim, iddaa'nin o andaki MS oraniyla 50 TL'lik sanal kupon.
+Maca ~3 dk kala okunur; en kucuk farkli taraf tek secim (X cikarsa beraberlik yerine 1/2'den kucuk farkli olan), iddaa'nin o andaki MS oraniyla 50 TL'lik sanal kupon.
 iddaa buro havuzuna girmez (marji yuksek). Sadece mac sonucu, cifte sans / kapali yok. Kasa 5000 TL, vergi yok.
   python3 noww.py calis   (servis)
   python3 noww.py rapor   (ozet)"""
@@ -148,8 +148,10 @@ def _isle(IA, T, e, R):
         if not S:
             return {"lig": lig, "mid": mid, "neden": "büro oranı yok"}
         p = S["kucuk"]
+        if p == 1:  # beraberlik oynanmaz: 1 ve 2'den küçük farklı olana oyna
+            p = 0 if S["fark"][0] <= S["fark"][2] else 2
         return {"lig": lig, "mid": mid, "fark": S["fark"], "pick": p, "favori": S["favori"],
-                "ortak": 1 if S["birlikte"] is not None else 0, "ms": ms, "oran": ms[p],
+                "ortak": 1 if p == S["favori"] else 0, "ms": ms, "oran": ms[p],
                 "n_buro": P["t3"]["n"], "atilan": P["t3"]["atilan"]}
     except Exception as ex:
         return {"tekrar": True, "neden": f"{type(ex).__name__} {str(ex)[:80]}"}
