@@ -5,9 +5,9 @@ from collections import defaultdict
 DB = sys.argv[1] if len(sys.argv) > 1 else "/root/Volkano-Sinyal/data/basket.db"
 c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
 S = [dict(r) for r in c.execute("SELECT * FROM sinyal WHERE sonuc_t IS NOT NULL AND son_se IS NOT NULL ORDER BY t")]
-_k = sum(1 for s in S if s.get("kesin") == 1)
-print(f"skoru kesin (maç sonu detaydan teyitli) {_k} · teyitsiz {len(S) - _k} — teyitsizler analize ALINMAZ")
-S = [s for s in S if s.get("kesin") == 1]
+_k = sum(1 for s in S if s.get("kesin") in (1, 2))
+print(f"güvenilir sonuç {_k} · eski donmuş skorlu {len(S) - _k} — eskiler analize ALINMAZ")
+S = [s for s in S if s.get("kesin") in (1, 2)]
 _n = defaultdict(int)
 for s in S: _n[s["tip"] or "barem"] += 1
 print(f"sonuçlanan sinyal {len(S)} · " + ", ".join(f"{k} {v}" for k, v in sorted(_n.items())))

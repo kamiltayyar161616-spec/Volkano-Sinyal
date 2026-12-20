@@ -335,7 +335,7 @@ def tur(c):
         if iid in listede:
             continue                                     # hâlâ canlı listede (uzun ara) — bitmedi
         f = son_skor(iid)
-        kesin = int(bool(f))
+        kesin = 1 if f else 2                            # 2 = detay yok, her turda güncellenen SON GÖRÜLEN skor (pazar kapalıyken de takip edildi)
         if f:
             se, sd = max(se, f[0]), max(sd, f[1])
         c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (se, sd, iid))
@@ -375,7 +375,7 @@ def duzelt(c):
 
 def sonuc(s):
     """taraf yönünde tuttu mu: maç toplamı (140/64 maç toplamıyla değil — 64 yarı, sonuçta sayılmaz) / takım toplamı"""
-    if s["son_se"] is None or s.get("cizgi") is None or s.get("pazar") == 64 or s.get("kesin") == 0:
+    if s["son_se"] is None or s.get("cizgi") is None or s.get("pazar") == 64 or s.get("kesin") not in (1, 2):
         return None
     top = {140: s["son_se"] + s["son_sd"], 615: s["son_se"], 616: s["son_sd"]}.get(s.get("pazar") or 140)
     if top is None or top == s["cizgi"]:
