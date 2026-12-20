@@ -277,7 +277,8 @@ def tur(c):
                 y = "Üst" if m > M1[st] else "Alt"
                 k_ = PAZAR[st][2]
                 vm = VM.get(k_) if k_ else None
-                yonler.setdefault(y, []).append({"st": st, "pazar": PAZAR[st][0], "i_eski": M1[st], "i_yeni": m,
+                iL, ia, iu = min(P[st], key=lambda x: abs(x[0] - m))     # iddaa'da gerçek çizgiye en yakın barem ve o anki oranı
+                yonler.setdefault(y, []).append({"st": st, "pazar": PAZAR[st][0], "i_eski": M1[st], "i_yeni": m, "i_barem": iL, "i_oran": iu if y == "Üst" else ia,
                                                  "vk": vm, "fark": round(m - vm, 1) if vm is not None else None})
             for y, Lm in yonler.items():
                 if len(Lm) < 2:
@@ -301,7 +302,7 @@ def tur(c):
                 if k_ and ana["vk"] is not None:
                     TAKIP[cur.lastrowid] = (iid, now, k_, {"0": ana["vk"]})
                 log(f"🏀⚡ ANİ {mac} | {dk} {se}-{sd} | {len(Lm)} pazar {y} · " + " · ".join(
-                    f"{x['pazar']} iddaa {x['i_eski']}→{x['i_yeni']}" + (f" / Volkano {x['vk']} (fark {x['fark']:+})" if x['vk'] is not None else "") for x in Lm)
+                    f"{x['pazar']} iddaa {x['i_eski']}→{x['i_yeni']} ({y} {x['i_barem']} @{x['i_oran']})" + (f" / Volkano {x['vk']} (fark {x['fark']:+})" if x['vk'] is not None else "") for x in Lm)
                     + (f" · Volkano {y} {vL} @{od}" if od else "") + f" · turda {pp} sayı")
         # SİNYAL 2: barem hareketi
         eski = [x for x in Lh if 40 <= now - x[0] <= PENCERE] or [x for x in Lh if now - x[0] > PENCERE][-1:]
