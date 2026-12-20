@@ -5,15 +5,16 @@ Soru: güç 3 TEK TURDA mı oluşuyor (önceden görülemez) yoksa çizgiler bir
 import json, sqlite3, statistics, sys, zlib
 from collections import defaultdict
 sys.path.insert(0, "/root/Volkano-Sinyal"); import ucuz_bot as U
+HEDEF = int(sys.argv[1]) if len(sys.argv) > 1 else 3   # 2 = güç 2 anı (2. farklı çizgi), 3 = güç 3
 c = sqlite3.connect("file:/root/Volkano-Sinyal/data/ucuz_bot.db?mode=ro", uri=True)
 # güç 3+ anları
 G, T3 = defaultdict(list), {}
 for t, iid, g1, g2, sn in c.execute("SELECT t, iid, g1, g2, sinyal FROM iz WHERE sinyal LIKE 'Üst%' ORDER BY t"):
     a = (iid, g1, g2)
     G[a].append((t, sn))
-    if a not in T3 and len({x[1] for x in G[a]}) >= 3:
+    if a not in T3 and len({x[1] for x in G[a]}) >= HEDEF:
         T3[a] = t
-print("güç 3+ anı:", len(T3))
+print(f"güç {HEDEF}+ anı:", len(T3))
 ESIKLER = (0.50, 0.55, 0.60, 0.65)
 sonuc, ornek = defaultdict(list), []
 for iid, tk, z in c.execute("SELECT iid, t, z FROM kafes WHERE kaynak='ucuz' ORDER BY t"):
@@ -45,7 +46,7 @@ for iid, tk, z in c.execute("SELECT iid, t, z FROM kafes WHERE kaynak='ucuz' ORD
             n = {e: sum(r <= e for r in R) for e in ESIKLER}
             seri.append((x[0], n))
             for e in ESIKLER:
-                if n[e] >= 3 and e not in ilk:
+                if n[e] >= HEDEF and e not in ilk:
                     ilk[e] = t3 - x[0]
         for e in ESIKLER:
             sonuc[e].append(ilk.get(e))
@@ -53,11 +54,11 @@ for iid, tk, z in c.execute("SELECT iid, t, z FROM kafes WHERE kaynak='ucuz' ORD
             ornek.append((iid, g1, g2, t3, [(t3 - t_, n_[0.50], n_[0.55], n_[0.60]) for t_, n_ in seri[-8:]]))
         break
 N = len(sonuc[0.50])
-print(f"kafeste incelenebilen güç 3+ anı: {N}\n")
-print("eşik    ≥3 çizgi bu eşiğin altına güç-3'ten ÖNCE indi   ortanca kaç sn önce")
+print(f"kafeste incelenebilen güç {HEDEF}+ anı: {N}\n")
+print(f"eşik    ≥{HEDEF} çizgi bu eşiğin altına güç-3'ten ÖNCE indi   ortanca kaç sn önce")
 for e in ESIKLER:
     L = [x for x in sonuc[e] if x is not None]
-    once = [x for x in L if x >= 20]
+    once = [x for x in L if x >= 20]   # en az bir tur (20 sn) önce
     print(f"≤{e:.2f}   {len(once):>3}/{N}  (%{100*len(once)/max(N,1):.0f})                              {statistics.median(once) if once else 0:.0f} sn")
 print("\nörnek zaman çizgileri (güç-3'e kalan sn: ≤.50 / ≤.55 / ≤.60 çizgi sayısı):")
 for iid, g1, g2, t3, s in ornek:
