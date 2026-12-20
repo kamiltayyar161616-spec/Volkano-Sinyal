@@ -8,9 +8,9 @@ dosya = {}
 for j in ana:
     dosya[j] = requests.get(S + j.lstrip("/"), headers=H, timeout=30).text
 rt = next((t for j, t in dosya.items() if j.startswith("runtime")), "")
-parca = set(re.findall(r'(\d+):"([0-9a-f]{16,20})"', rt))
+parca = set(re.findall(r'"?([A-Za-z0-9_\-]+)"?:"([0-9a-f]{16})"', rt))
 print("ana", ana, "· parça", len(parca))
-for i, hs in parca:
+for i, hs in sorted(parca, key=lambda x: not any(k in x[0].lower() for k in ("ticket", "betslip", "sport", "slip"))):
     for ad in (f"{i}.{hs}.js",):
         try:
             r = requests.get(S + ad, headers=H, timeout=20)
