@@ -5,6 +5,9 @@ from collections import defaultdict
 DB = sys.argv[1] if len(sys.argv) > 1 else "/root/Volkano-Sinyal/data/basket.db"
 c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
 S = [dict(r) for r in c.execute("SELECT * FROM sinyal WHERE sonuc_t IS NOT NULL AND son_se IS NOT NULL ORDER BY t")]
+_k = sum(1 for s in S if s.get("kesin") == 1)
+print(f"skoru kesin (maç sonu detaydan teyitli) {_k} · teyitsiz {len(S) - _k} — teyitsizler analize ALINMAZ")
+S = [s for s in S if s.get("kesin") == 1]
 _n = defaultdict(int)
 for s in S: _n[s["tip"] or "barem"] += 1
 print(f"sonuçlanan sinyal {len(S)} · " + ", ".join(f"{k} {v}" for k, v in sorted(_n.items())))
@@ -33,7 +36,7 @@ def tablo(baslik, anahtar, alan="vk0"):
         if k is not None: G[k].append(r[alan])
     if not G: return
     print(f"\n== {baslik} ({'Volkano ana barem' if alan=='vk0' else alan}) ==")
-    print(f"{'grup':<28}{'n':>4}{'isabet':>8}{'ROI':>8}{'ort.oran':>9}")
+    print(f"{'grup':<28}{'n':>4}{'isabet':>8}{'ROI':>8}")
     for k in sorted(G, key=str):
         L = G[k]; n = len(L); w = sum(x[0] for x in L); roi = sum(x[1] for x in L) / n
         print(f"{str(k):<28}{n:>4}{100*w/n:>7.0f}%{100*roi:>7.0f}%")

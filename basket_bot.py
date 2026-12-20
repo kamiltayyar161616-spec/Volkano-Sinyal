@@ -63,7 +63,7 @@ def db():
                  se INTEGER, sd INTEGER, yon TEXT, guc INTEGER, ana_eski REAL, ana_yeni REAL, delta REAL, puan_pencere INTEGER, js TEXT,
                  son_se INTEGER, son_sd INTEGER, sonuc_t INTEGER)""")
     var = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
-    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL")):
+    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL"), ("kesin", "INTEGER")):
         if k not in var:
             c.execute(f"ALTER TABLE sinyal ADD COLUMN {k} {tip}")
     return c
@@ -194,6 +194,8 @@ def tur(c):
             continue
         if se + sd == 0:
             continue                                     # başlamamış maç
+        # skor HER turda güncellenir (pazarlar kapalı olsa bile — son dakikalarda iddaa toplamları kapatıyor)
+        c.execute("UPDATE olay SET son_t=?, se=MAX(se, ?), sd=MAX(sd, ?) WHERE iid=?", (now, se, sd, iid))
         P = iddaa_pazar(d)
         if not P:
             continue
@@ -209,7 +211,7 @@ def tur(c):
         esl += bool(vk)
         if lig:
             c.execute("UPDATE sinyal SET lig=? WHERE iid=? AND (lig IS NULL OR lig='' OR lig GLOB '[0-9]*')", (lig, iid))
-        c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, lig=excluded.lig, se=excluded.se, sd=excluded.sd, sc=excluded.sc, bitti=0",
+        c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, lig=excluded.lig, se=MAX(se, excluded.se), sd=MAX(sd, excluded.sd), sc=excluded.sc, bitti=0",
                   (iid, mac, lig, now, now, se, sd, json.dumps(sc, ensure_ascii=False)[:2000]))
         # değer: her iddaa Alt/Üst tarafı × Volkano adil ihtimali
         D, ucuz = {}, []
@@ -328,8 +330,16 @@ def tur(c):
                   (iid, now, mac, lig, dk, se, sd, yon, len(hareket), m["eski"], m["yeni"], m["delta"], pp, json.dumps(hareket, ensure_ascii=False),
                    "barem", 140, taraf, m["yeni"], json.dumps(vk_oranlar(vk.get("t"), m["yeni"], taraf) if m["yeni"] is not None else {})))
         log(f"🏀 BAREM {mac} | {dk} {se}-{sd} | {yon} · güç {len(hareket)} · toplam {m['eski']}→{m['yeni']} · pencerede {pp} sayı")
+    listede = {e.get("i") for e in E}
     for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=0 AND son_t < ?", (now - BITTI_SN,)).fetchall():
-        c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=? WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
+        if iid in listede:
+            continue                                     # hâlâ canlı listede (uzun ara) — bitmedi
+        f = son_skor(iid)
+        kesin = int(bool(f))
+        if f:
+            se, sd = max(se, f[0]), max(sd, f[1])
+        c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (se, sd, iid))
+        c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=?, kesin=? WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, kesin, iid))
         c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))
         H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None); ONCEKI.pop(iid, None)
         for sid in [k for k, v in TAKIP.items() if v[0] == iid]:
@@ -338,9 +348,34 @@ def tur(c):
     return len(E), canli, esl
 
 
+def son_skor(iid):
+    """maç canlı listeden düştükten sonra detaydan son skor (yoksa None)"""
+    try:
+        sc = (U.SI.get(DETAY.format(iid), timeout=10).json().get("data") or {}).get("sc") or {}
+        return int(sc["ht"]["c"]), int(sc["at"]["c"])
+    except Exception:
+        return None
+
+
+def duzelt(c):
+    """20.12: eski sonuçlar son dakikalarda donmuş skorla kapanmıştı -> biten maçların skorunu detaydan yeniden al"""
+    n = d = 0
+    for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=1 AND son_t > ?", (time.time() - 3 * 86400,)).fetchall():
+        f = son_skor(iid); n += 1
+        if f and f[0] + f[1] > se + sd:
+            c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (f[0], f[1], iid))
+            c.execute("UPDATE sinyal SET son_se=?, son_sd=?, kesin=1 WHERE iid=?", (f[0], f[1], iid)); d += 1
+        elif f:
+            c.execute("UPDATE sinyal SET kesin=1 WHERE iid=?", (iid,))
+        else:
+            c.execute("UPDATE sinyal SET kesin=0 WHERE iid=? AND kesin IS NULL", (iid,))
+    c.commit()
+    log(f"eski sonuç düzeltme: {n} maç kontrol · {d} maçın skoru güncellendi")
+
+
 def sonuc(s):
     """taraf yönünde tuttu mu: maç toplamı (140/64 maç toplamıyla değil — 64 yarı, sonuçta sayılmaz) / takım toplamı"""
-    if s["son_se"] is None or s.get("cizgi") is None or s.get("pazar") == 64:
+    if s["son_se"] is None or s.get("cizgi") is None or s.get("pazar") == 64 or s.get("kesin") == 0:
         return None
     top = {140: s["son_se"] + s["son_sd"], 615: s["son_se"], 616: s["son_sd"]}.get(s.get("pazar") or 140)
     if top is None or top == s["cizgi"]:
@@ -378,6 +413,10 @@ def ozet(c, n_ev, n_canli, n_vk):
 
 def calis():
     c = db()
+    try:
+        duzelt(c)
+    except Exception as ex:
+        log("düzeltme hatası", repr(ex)[:150])
     log("BASKET v2.1 başladı · ucuz ≤", ESIK_D, "· skor ≥", SABIT_SN, "sn sabit + 2 tur teyit", "· barem hareketi · tur", TUR_SN, "sn · bahis yok")
     n = 0
     while True:
