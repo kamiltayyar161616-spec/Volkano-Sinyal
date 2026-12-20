@@ -186,6 +186,7 @@ def vk_oranlar(mer, L, taraf):
 KURAL = {("ucuz", "Alt", "mola"): {3, 4}, ("ucuz", "Alt", "arasi"): {3, 4},     # 20.12 kullanıcı: SADECE Ucuz, SADECE Ç3 + Ç4
          ("ucuz", "Üst", "mola"): {3, 4}, ("ucuz", "Üst", "arasi"): {3, 4}}
 B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.75, 3
+B_SABIR = 180        # 21.12 kullanıcı: onaylanmayan / pazar kapalı bahis, skor değişmediği sürece 3 dk boyunca 4 sn'de bir tekrar
 B_DEGER_ALT = 0.50   # 20.12: değer bunun altı/eşiti oynanmaz
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
@@ -244,7 +245,8 @@ def _bahis_kol(iid, bri, tip, taraf, st, L, ceyrek, d, mac, se, sd):
     durum, neden, od, kabul, tk = "atla", "", None, None, None
     try:
         import vk_canli as K
-        for deneme in range(B_DENEME):
+        t0 = time.time()
+        while time.time() - t0 < B_SABIR and (SKOR.get(iid) or (se, sd))[:2] == (se, sd):   # 21.12: skor aynı kaldıkça pazar açılınca / oran gelince tekrar
             bet, x = _vk_bet(bri, st, L, taraf)
             if not bet:
                 neden = x
@@ -266,6 +268,8 @@ def _bahis_kol(iid, bri, tip, taraf, st, L, ceyrek, d, mac, se, sd):
             time.sleep(4)
     except Exception as ex:
         durum, neden = "hata", repr(ex)[:150]
+    if durum not in ("oynandi", "kuru") and (SKOR.get(iid) or (se, sd))[:2] != (se, sd):
+        neden = f"skor değişti · {neden}"
     c.execute("INSERT INTO bahis (t, iid, mac, tip, taraf, pazar, cizgi, ceyrek, durus, se, sd, oran, kabul, durum, neden, ticket) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (kay["t"], iid, mac, tip, taraf, st, L, ceyrek, d, se, sd, od, kabul, durum, neden, tk))
     c.commit(); c.close()

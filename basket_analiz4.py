@@ -42,3 +42,8 @@ tablo("DEĞER × TARAF · Ç3+Ç4 mola/arası", lambda r: r["c34"] and r["d"] in
 tablo("DEĞER × ÇEYREK GRUBU", lambda r: True, lambda r: ("Ç3-4" if r["c34"] else "Ç1-2", r["a"]))
 tablo("GÜÇ (aynı anda ucuzlayan pazar) · Ç3+Ç4 mola/arası", lambda r: r["c34"] and r["d"] in ("mola", "arasi"), lambda r: (r["guc"], r["s"]["taraf"]))
 tablo("PAZAR · Ç3+Ç4 mola/arası", lambda r: r["c34"] and r["d"] in ("mola", "arasi"), lambda r: ({140: "maç", 615: "ev", 616: "dep"}.get(r["s"]["pazar"]), r["s"]["taraf"]))
+
+def ob(o): return "a <1.60" if o < 1.60 else "b 1.60-1.75" if o < 1.75 else "c 1.75-2.00" if o < 2.0 else "d 2.00-2.50" if o < 2.5 else "e 2.50+"
+tablo("VOLKANO ORANI · Ç3+Ç4 mola/arası (bot sınırı 1.75)", lambda r: r["c34"] and r["d"] in ("mola", "arasi"), lambda r: ob(r["k"][2]))
+tablo("VOLKANO ORANI × TARAF · Ç3+Ç4 mola/arası", lambda r: r["c34"] and r["d"] in ("mola", "arasi"), lambda r: (r["s"]["taraf"], ob(r["k"][2])))
+tablo("VOLKANO ORANI · tümü", lambda r: True, lambda r: ob(r["k"][2]))
