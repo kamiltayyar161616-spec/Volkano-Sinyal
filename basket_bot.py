@@ -398,17 +398,20 @@ def _benz(a, b):
     return r
 
 
-def gl_bul(mac, ilk_t, se, sd, M):
-    """iddaa maçı -> Goaloo'daki BİTMİŞ maç: başlama saati iddaa'da ilk görüldüğü andan önce (≤3.5 sa), son görülen skor ≤ maç sonu, isim benzer"""
+def gl_bul(mac, son_t, se, sd, M):
+    """iddaa maçı -> Goaloo'daki BİTMİŞ maç: başlama saati iddaa'da SON görüldüğü andan önceki 4 saat içinde, isim benzer.
+    İsim çok benzerse (≥1.6) skor kontrolü yok; değilse son görülen skor maç sonunu aşamaz (±3 tolerans)."""
     ev, _, dep = mac.partition(" - ")
     en = None
     for m in M:
-        if m["st"] != -1 or not (ilk_t - 3.5 * 3600 <= m["ko"] <= ilk_t + 900):
-            continue
-        if m["h"] < se or m["a"] < sd or (m["h"] + m["a"]) - (se + sd) > 120:
+        if m["st"] != -1 or not (son_t - 4 * 3600 <= m["ko"] <= son_t):
             continue
         s1, s2 = _benz(ev, m["ev"]), _benz(dep, m["dep"])
-        if min(s1, s2) >= 0.3 and s1 + s2 >= 0.9 and (en is None or s1 + s2 > en[0]):
+        if min(s1, s2) < 0.3 or s1 + s2 < 0.9:
+            continue
+        if s1 + s2 < 1.6 and (m["h"] < se - 3 or m["a"] < sd - 3 or (m["h"] + m["a"]) - (se + sd) > 120):
+            continue
+        if en is None or s1 + s2 > en[0]:
             en = (s1 + s2, m)
     return en[1] if en else None
 
@@ -425,7 +428,7 @@ def teyit(c, now):
     M = gl_liste()
     n1 = n2 = 0
     for iid, mac, ilk_t, son_t, se, sd in R:
-        m = gl_bul(mac, ilk_t, se, sd, M) if M else None
+        m = gl_bul(mac, son_t, se, sd, M) if M else None
         if m:
             c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (m["h"], m["a"], iid))
             c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=COALESCE(sonuc_t, ?), kesin=1 WHERE iid=?", (m["h"], m["a"], now, iid))
