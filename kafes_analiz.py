@@ -16,7 +16,18 @@ def f(x):
         return None
 
 
+try:                                                  # 20.12: değer = ucuz_bot'un KENDİ adil oran fonksiyonuyla (sinyal ile aynı hesap)
+    sys.path.insert(0, "/root/Volkano-Sinyal")
+    import ucuz_bot as _U
+    _PC = _U.PC
+    YONTEM = "ucuz_bot PC._ust_adil"
+except Exception as _e:
+    _PC, YONTEM = None, f"Poisson (ucuz_bot yüklenemedi: {_e!r:.60})"
+
+
 def p_ust(L, g, lam):
+    if _PC:
+        return 1 / _PC._ust_adil(L, g, lam)
     k = int(round(L - g + 0.5))
     return 1 - sum(math.exp(-lam) * lam ** i / math.factorial(i) for i in range(k))
 
@@ -27,7 +38,7 @@ def incele(S, T0, cz=None):
     g1, g2 = S[-1][2], S[-1][3]
     g = g1 + g2
     seg = [x for x in S if (x[2], x[3]) == (g1, g2) and x[0] <= T0 + 5]
-    if len(seg) < 4:
+    if len(seg) < 4 or T0 - seg[-1][0] > 60:            # 20.12: eski (taranmayan maç) kayıtları at
         return None
     L = cz if cz is not None else g + 1.5
     key = f"14|{L:g}" if float(L).is_integer() is False else f"14|{L}"
@@ -86,6 +97,7 @@ def oz(L, k, sinir):
 
 
 print(f"kafes: ucuz {len(R['ucuz'])} · iddaa_sinyal {len(R['iddaa_sinyal'])} · kontrol {len(R['kontrol'])} (λ'lı: {sum(x['lam'] for L in R.values() for x in L)})")
+print("değer yöntemi:", YONTEM)
 print(f"pencere ortanca: {statistics.median([x['pencere'] for L in R.values() for x in L] or [0]):.0f} sn")
 print(f"\n{'işaret (sinyalden önce)':38} {'UCUZ':>20} {'İDDAA SİNYAL':>20} {'KONTROL':>20}")
 for ad, k, s in (("oran zirveden %3 düştü · 60 sn içinde", "dus3", 60), ("oran zirveden %3 düştü · 120 sn", "dus3", 120),
