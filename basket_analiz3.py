@@ -4,11 +4,13 @@ Duruş (skor sabit süre, kartta ⏸): oyun (akarken) · ⏸60-100 sn (mola) · 
 ROI: Volkano ana barem oranı, vergi %12 kârdan · kesin (Goaloo) + son görülen skorla kapanmış sinyaller."""
 import json, re, sqlite3, sys
 from collections import defaultdict
-DB = sys.argv[1] if len(sys.argv) > 1 else "/root/Volkano-Sinyal/data/basket.db"
+TAZE = "snapshot" not in sys.argv
+DB = next((a for a in sys.argv[1:] if a.endswith(".db")), "/root/Volkano-Sinyal/data/basket.db")
+print("oran kaynağı:", "TAZE (maç sayfası, gerçek)" if TAZE else "SNAPSHOT (şişik, eski)")
 c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True); c.row_factory = sqlite3.Row
 S = [dict(r) for r in c.execute("SELECT * FROM sinyal WHERE sonuc_t IS NOT NULL AND son_se IS NOT NULL AND kesin IN (1,2) AND tip IN ('ucuz','ani') ORDER BY t")]
 def sonuc(s):
-    vk = json.loads(s["vk"] or "{}")
+    vk = json.loads((s.get("vk_taze") if TAZE else s["vk"]) or "{}")       # 21.12: varsayılan GERÇEK (taze) Volkano oranı; "snapshot" argümanı eski şişik oranlar
     if "+0" not in vk or s["pazar"] == 64: return None
     L, od = vk["+0"]; t = {140: s["son_se"] + s["son_sd"], 615: s["son_se"], 616: s["son_sd"]}.get(s["pazar"] or 140)
     if t is None or t == L: return None

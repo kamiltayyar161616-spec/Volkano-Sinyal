@@ -66,7 +66,7 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS bahis (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, iid INTEGER, mac TEXT, tip TEXT, taraf TEXT,
                  pazar INTEGER, cizgi REAL, ceyrek INTEGER, durus TEXT, se INTEGER, sd INTEGER, oran REAL, kabul REAL, durum TEXT, neden TEXT, ticket TEXT)""")
     var = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
-    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL"), ("kesin", "INTEGER")):
+    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL"), ("kesin", "INTEGER"), ("vk_taze", "TEXT")):
         if k not in var:
             c.execute(f"ALTER TABLE sinyal ADD COLUMN {k} {tip}")
     return c
@@ -187,7 +187,8 @@ KURAL = {("ucuz", "Alt", "mola"): {3, 4}, ("ucuz", "Alt", "arasi"): {3, 4},     
          ("ucuz", "Üst", "mola"): {3, 4}, ("ucuz", "Üst", "arasi"): {3, 4}}
 B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.75, 3
 B_SABIR = 180        # 21.12 kullanıcı: onaylanmayan / pazar kapalı bahis, skor değişmediği sürece 3 dk boyunca 4 sn'de bir tekrar
-B_DEGER_ALT = 0.50   # 20.12: değer bunun altı/eşiti oynanmaz
+B_DEGER_ALT = 0.50
+BAHIS_AKTIF = False   # 21.12 kullanıcı: basket bahsi DURDU (snapshot oranları şişik çıktı) — sadece kayıt   # 20.12: değer bunun altı/eşiti oynanmaz
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
 _BOYNANAN = set()
@@ -197,7 +198,41 @@ def durus(sabit):
     return "oyun" if sabit < SABIT_SN else "mola" if sabit < 100 else "arasi" if sabit < 300 else "devre"
 
 
+TAZE = {}
+
+
+def taze_al(sid, bri, st, L, taraf):
+    """21.12: sinyal anında Volkano maç sayfasından (GetEventMarkets) aynı taraf için barem ve ±1/±2 GERÇEK oranları -> sinyal.vk_taze"""
+    def kol():
+        try:
+            import iyms_kars as IK
+            f = (VK.get("fx") or {}).get(bri)
+            if not f:
+                return
+            v, _ = IK._vk_fx()
+            d = v.get("Offer/GetEventMarkets", [("eventIds", f.get("ai")), ("dpId", v.DP_ID)])
+            e = d[0] if isinstance(d, list) and d else (d or {})
+            yid = "over" if taraf == "Üst" else "under"
+            z = {}
+            for mid in VK_MID.get(st, ()):
+                for pz in e.get("m", []) or []:
+                    if str(pz.get("id")) != mid:
+                        continue
+                    for b in pz.get("b", []) or []:
+                        bl, od = num(b.get("bl")), num(b.get("od"))
+                        if bl is not None and od and str(b.get("id")).lower() == yid and abs(bl - L) <= 2:
+                            z.setdefault(f"{bl - L:+.0f}" if bl != L else "+0", [bl, od])
+            z["t"] = int(time.time())
+            TAZE[sid] = z
+        except Exception:
+            pass
+    import threading
+    threading.Thread(target=kol, daemon=True).start()
+
+
 def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd, deger=None):
+    if not BAHIS_AKTIF:
+        return
     d = durus(sabit)
     if ceyrek not in KURAL.get((tip, taraf, d), ()):
         return
@@ -350,12 +385,13 @@ def tur(c):
             if not (ss and ss[1] == yon and now - ss[0] < TEKRAR):
                 SON_SIN[(iid, "ucuz")] = (now, yon)
                 st, L, taraf, od, dv, mer = min(ayni, key=lambda x: x[4])
-                c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, oran, deger, vk)
+                cur_u = c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, oran, deger, vk)
                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                           (iid, now, mac, lig, dk, se, sd, yon, guc, None, L, None, None,
                            json.dumps([{"pazar": PAZAR[x[0]][0], "barem": x[1], "taraf": x[2], "oran": x[3], "deger": x[4]} for x in ayni], ensure_ascii=False),
                            "ucuz", st, taraf, L, od, dv, json.dumps(vk_oranlar(mer, L, taraf))))
                 log(f"🏀💰 UCUZ {mac} | {dk} {se}-{sd} | {PAZAR[st][0]} {taraf} {L} iddaa {od} · değer {dv} · güç {guc}")
+                taze_al(cur_u.lastrowid, str(e.get("bri")), st, L, taraf)          # 21.12: Volkano GERÇEK oranı (maç sayfası; snapshot şişik)
                 bahis_dene(c, iid, str(e.get("bri")), "ucuz", taraf, st, L, len(q), sabit, mac, se, sd, dv)
         # SİNYAL 0: ANİ — iddaa'nın (Betradar modelinin) GERÇEK çizgisi tek turda ≥2 pazarda aynı yöne oynadı.
         #   Fırsat: o an Volkano çizgisi ne kadar geride (fark) ve sonraki 15/30/60/120 sn'de Volkano takip ediyor mu
@@ -443,6 +479,8 @@ def tur(c):
         H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None); ONCEKI.pop(iid, None)
         for sid in [k for k, v in TAKIP.items() if v[0] == iid]:
             c.execute("UPDATE sinyal SET takip=? WHERE id=?", (json.dumps(TAKIP.pop(sid)[3]), sid))
+    for sid, z in list(TAZE.items()):                    # 21.12: arka planda okunan taze Volkano oranları
+        c.execute("UPDATE sinyal SET vk_taze=? WHERE id=?", (json.dumps(z), sid)); TAZE.pop(sid, None)
     teyit(c, now)
     c.commit()
     return len(E), canli, esl
