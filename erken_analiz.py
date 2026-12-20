@@ -4,7 +4,7 @@ o anki Volkano oranıyla oynasaydık isabet/ROI (vergi %12 kârdan) · sinyal an
 import json, sqlite3, statistics, sys
 from collections import defaultdict
 c = sqlite3.connect("file:/root/Volkano-Sinyal/data/ucuz_bot.db?mode=ro", uri=True)
-R = c.execute("SELECT iid, t, t0, dk, g1, g2, L, oran, deger, vk, sinyal_t, gol_t FROM erken WHERE cozuldu=1").fetchall()
+R = c.execute("SELECT iid, t, t0, dk, g1, g2, L, oran, deger, vk, sinyal_t, gol_t FROM erken WHERE cozuldu=1 AND tip='yak'").fetchall()
 son = {iid: tp for iid, tp in c.execute("SELECT iid, MAX(g1 + g2) FROM skor GROUP BY iid")}
 sonT = {iid: t for iid, t in c.execute("SELECT iid, MAX(t) FROM skor GROUP BY iid")}
 oyn = {}
@@ -15,16 +15,16 @@ try:
             oyn[(int(j["iid"]), j.get("skor"))] = j.get("kabul_oran") or j.get("o")
 except FileNotFoundError:
     pass
-print(f"çözülen erken uyarı {len(R)} · farklı maç {len({r[0] for r in R})}")
+print(f"[YAMA-ERKEN2 · güç 3+ yaklaşma] çözülen erken uyarı {len(R)} · farklı maç {len({r[0] for r in R})}")
 G = defaultdict(list)
 for iid, t, t0, dk, g1, g2, L, oran, deger, vk, st, gt in R:
     g = g1 + g2
     biten = son.get(iid) is not None
     tut = (son[iid] > L) if biten else None
     k = ("+0.5" if L - g < 1 else "+1.5", "dk<45" if (dk or 0) < 45 else "dk 45-70" if dk < 70 else "dk 70+")
-    G[k].append(dict(sin=st is not None and st >= t - 120, once=(st - t) if st else None, gol10=gt is not None and gt - t <= 600,
+    G[k].append(dict(sin=st is not None and st >= t, once=(st - t) if st else None, gol10=gt is not None and gt - t <= 600,
                      golsn=(gt - t) if gt else None, tut=tut, vk=vk, bot=oyn.get((iid, f"{g1}-{g2}")), deger=deger))
-print(f"\n{'çizgi · dakika':<22}{'n':>4}{'sinyal geldi':>14}{'ort önde sn':>12}{'gol 10dk':>10}{'tuttu':>8}{'ROI@Volkano':>13}{'ort VK':>8}")
+print(f"\n{'çizgi · dakika':<22}{'n':>4}{'güç3 geldi':>14}{'ort önde sn':>12}{'gol 10dk':>10}{'tuttu':>8}{'ROI@Volkano':>13}{'ort VK':>8}")
 for k in sorted(G):
     L = G[k]; n = len(L)
     s = [x for x in L if x["sin"]]; on = [x["once"] for x in s if x["once"] is not None and x["once"] >= 0]
