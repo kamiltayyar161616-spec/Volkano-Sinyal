@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — Basket{% endblock %}
 {% block page_tag %}BASKET{% endblock %}
-{% block subtitle %}iddaa'daki bütün canlı basket maçlarında Alt/Üst baremleri izlenir: maç toplamı, ev/deplasman takım toplamı, yarı/çeyrek toplamı. Her pazarın ANA baremi (Alt ve Üst oranı birbirine en yakın çizgi) 75 sn içinde eşikten fazla oynarsa SİNYAL: maç toplamı ≥4 sayı, takım/yarı toplamı ≥3 sayı. Güç = aynı anda oynayan pazar sayısı (futboldaki 3+ sinyal gibi). Bahis yok, sadece kayıt; maç bitince barem yönünde (düşüş → toplam yeni baremin altında, çıkış → üstünde) tuttu mu bakılır. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block subtitle %}iddaa'daki bütün canlı basket maçlarında Alt/Üst baremleri izlenir: maç toplamı, ev/deplasman takım toplamı, yarı/çeyrek toplamı. Aynı maç Volkano'da (Betradar kimliğiyle) bulunur; Volkano'nun barem merdiveninden marjsız ADİL ihtimal çıkar. 💰 UCUZ: iddaa bir Alt/Üst tarafını değer ≤ 0.66 verirse (iddaa oranı × Volkano adil ihtimali; iddaa'nın normal payıyla ~0.78) — futboldaki Ucuz A/Ü gibi, güç = aynı anda ucuzlayan pazar sayısı. 📉 BAREM: ana barem 75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynarsa. Her sinyalde Volkano'nun aynı taraf barem ve ±1/±2 oranları görünür. Bahis yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -29,28 +29,28 @@
 </style>
 {% endblock %}
 {% block content %}
-<div class="bk-m">Son güncelleme {{ d.yas }} sn önce{% if d.yas > 120 %} · <span style="color:#ff5a4f">basket botu çalışmıyor olabilir</span>{% endif %} · iddaa canlı basket {{ d.iddaa_basket or 0 }} · izlenen {{ d.canli_mac or 0 }}{% if d.toplam %} · toplam sinyal {{ d.toplam.sinyal }} · biten {{ d.toplam.biten }}{% endif %}</div>
-
+<div class="bk-m">Son güncelleme {{ d.yas }} sn önce{% if d.yas > 120 %} · <span style="color:#ff5a4f">basket botu çalışmıyor olabilir</span>{% endif %} · iddaa canlı basket {{ d.iddaa_basket or 0 }} · oynanan {{ d.canli_mac or 0 }} · Volkano eşleşen {{ d.vk_mac or 0 }}{% if d.toplam %} · sinyal {{ d.toplam.sinyal }} (ucuz {{ d.toplam.ucuz }}) · biten {{ d.toplam.biten }}{% endif %}</div>
+{% macro kart(s) %}
+<div class="bk-card {{ 'cik' if s.taraf == 'Üst' else 'dus' }}"><div class="bk-t">{{ s.mac }}</div>{% if s.lig %}<div class="bk-l">{{ s.lig }}</div>{% endif %}
+<div class="bk-m" style="margin:3px 0 0">{{ s.saat }} · {{ s.dk }} · skor {{ s.se }}-{{ s.sd }}{% if s.tip == 'barem' %} · pencerede {{ s.puan_pencere }} sayı{% endif %}</div>
+{% if s.tip == 'ucuz' %}
+<div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">💰 UCUZ · {{ s.pazar_ad }} {{ s.taraf }} {{ s.cizgi }} · iddaa {{ s.oran }} · değer {{ s.deger }} · güç {{ s.guc }}</div>
+{% else %}
+<div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">📉 BAREM {{ s.yon|upper }} · güç {{ s.guc }}{% if s.ana_eski is not none %} · toplam {{ s.ana_eski }} → {{ s.ana_yeni }}{% endif %}</div>
+{% endif %}
+{% if s.vk %}<div class="bk-ch"><span>Volkano {{ s.taraf }}:</span>{% for k, v in s.vk|dictsort %}<span{% if k == '+0' %} style="color:#fff;border:1px solid #ff8c1a"{% endif %}>{{ v[0] }} @{{ v[1] }}</span>{% endfor %}</div>{% endif %}
+{% if s.tut is not none %}<div style="margin-top:6px"><span class="bk-r {{ 'ok' if s.tut else 'no' }}">{{ '✓ tuttu' if s.tut else '✗ yattı' }} · son {{ s.son_se }}-{{ s.son_sd }} = {{ s.son_se + s.son_sd }}</span></div>{% endif %}
+</div>
+{% endmacro %}
 <div class="bk-h">🏀 CANLI SİNYALLER — son 30 dk ({{ (d.canli or [])|length }})</div>
 {% if not d.canli %}<div class="bk-card bk-m" style="margin:0 16px 10px">Şu an sinyal yok.</div>{% endif %}
-{% for s in (d.canli or []) %}
-<div class="bk-card {{ 'dus' if s.yon == 'düşüş' else 'cik' }}"><div class="bk-t">{{ s.mac }}</div>{% if s.lig %}<div class="bk-l">{{ s.lig }}</div>{% endif %}
-<div class="bk-m" style="margin:3px 0 0">{{ s.saat }} · {{ s.dk }} · skor {{ s.se }}-{{ s.sd }} · pencerede {{ s.puan_pencere }} sayı</div>
-<div class="bk-s {{ 'dus' if s.yon == 'düşüş' else 'cik' }}">{{ '⬇' if s.yon == 'düşüş' else '⬆' }} BAREM {{ s.yon|upper }} · güç {{ s.guc }}{% if s.ana_eski is not none and s.ana_yeni is not none %} · toplam {{ s.ana_eski }} → {{ s.ana_yeni }}{% endif %}</div>
-<div class="bk-ch">{% for k, v in s.hareket.items() %}<span>{{ v.ad }}: {{ v.eski }} → {{ v.yeni }} ({{ '%+.1f'|format(v.delta) }})</span>{% endfor %}</div>
-</div>
-{% endfor %}
+{% for s in (d.canli or []) %}{{ kart(s) }}{% endfor %}
 
-<div class="bk-h">📊 BAŞARI — barem yönünde tuttu mu (biten maçlar)</div>
-{% if d.basari %}<div class="bk-w"><table class="bk-tt"><tr><th>güç</th><th>yön</th><th>biten</th><th>yeni barem yönünde</th><th>eski barem yönünde</th></tr>
-{% for z in d.basari %}<tr><td>{{ z.guc }}</td><td>{{ '⬇ düşüş' if z.yon == 'düşüş' else '⬆ çıkış' }}</td><td>{{ z.n }}</td><td>{{ z.yeni }} (%{{ (100 * z.yeni / z.n)|round|int }})</td><td>{{ z.eski }} (%{{ (100 * z.eski / z.n)|round|int }})</td></tr>{% endfor %}
+<div class="bk-h">📊 BAŞARI — sinyal yönünde tuttu mu (biten maçlar, iddaa baremi)</div>
+{% if d.basari %}<div class="bk-w"><table class="bk-tt"><tr><th>tür</th><th>güç</th><th>taraf</th><th>biten</th><th>tuttu</th></tr>
+{% for z in d.basari %}<tr><td>{{ '💰 ucuz' if z.tip == 'ucuz' else '📉 barem' }}</td><td>{{ z.guc }}</td><td>{{ z.taraf }}</td><td>{{ z.n }}</td><td>{{ z.tut }} (%{{ (100 * z.tut / z.n)|round|int }})</td></tr>{% endfor %}
 </table></div>{% else %}<div class="bk-m">Henüz sonuçlanan sinyal yok — maçlar bittikçe dolacak.</div>{% endif %}
 
 <div class="bk-h">🏁 SONUÇLANAN SİNYALLER ({{ (d.gecmis or [])|length }})</div>
-{% for s in (d.gecmis or []) %}
-<div class="bk-card {{ 'dus' if s.yon == 'düşüş' else 'cik' }}"><div class="bk-t">{{ s.mac }}</div>
-<div class="bk-m" style="margin:3px 0 0">{{ s.saat }} · {{ s.dk }} · sinyal anı {{ s.se }}-{{ s.sd }} · {{ s.yon }} · güç {{ s.guc }} · toplam {{ s.ana_eski }} → {{ s.ana_yeni }}</div>
-<div style="margin-top:6px">{% if s.tut_yeni is not none %}<span class="bk-r {{ 'ok' if s.tut_yeni else 'no' }}">{{ '✓' if s.tut_yeni else '✗' }} son {{ s.son_se }}-{{ s.son_sd }} = {{ s.son_se + s.son_sd }}</span>{% endif %}</div>
-</div>
-{% endfor %}
+{% for s in (d.gecmis or []) %}{{ kart(s) }}{% endfor %}
 {% endblock %}

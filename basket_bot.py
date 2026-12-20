@@ -1,8 +1,12 @@
-"""SAHA BASKET (20.12 kullanıcı): iddaa'daki BÜTÜN canlı basket maçlarında Alt/Üst baremlerini izler — SADECE KAYIT (bahis yok).
-Her ~25 sn: maç sonu toplam (st 114), ev/dep takım toplamı (619/620), yarı/çeyrek toplamı (869/870) — her pazarın ANA baremi
-(Alt/Üst oranları birbirine en yakın çizgi). Kısa sürede (≤75 sn) ana barem eşikten fazla oynarsa SİNYAL:
-  maç toplamı ≥4 sayı · takım/yarı toplamı ≥3 sayı · güç = aynı anda oynayan pazar sayısı (futboldaki 3+ sinyal gibi) · yön düşüş/çıkış.
-Maç canlı listeden çıkınca son görülen skorla sonuçlandırılır. Veri: data/basket.db · özet: data/basket_ozet.json (SAHA /basket okur)."""
+"""SAHA BASKET v2 (20.12 kullanıcı): iddaa'daki CANLI basket maçları — SADECE KAYIT (bahis yok).
+Canlı iddaa pazarları: 140 maç toplamı · 615 ev toplamı · 616 dep toplamı · 64 yarı toplamı (Alt/Üst).
+Volkano aynı maç (Betradar kimliği: iddaa bri = Volkano ed) · Volkano toplam merdiveni (225 + 18) ve takım toplamları (227/228) -> marjı
+ayıklanmış ADİL ihtimal. Değer = iddaa oranı × Volkano adil ihtimali (iddaa'nın normal ~%28 payıyla ~0.78).
+SİNYAL türleri:
+  ucuz   : iddaa bir Alt/Üst tarafını değer ≤ 0.66 verir (futboldaki Ucuz A/Ü gibi) · güç = aynı anda ucuzlayan pazar sayısı
+  barem  : ana barem ≤75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynar · güç = birlikte oynayan pazar sayısı
+Her sinyalde Volkano'nun aynı taraf için barem ve ±1/±2 barem oranları saklanır (Volkano'da hangisi kazandırırdı).
+Maç canlı listeden çıkınca son görülen skorla sonuçlanır. Veri data/basket.db · özet data/basket_ozet.json (SAHA /basket)."""
 import json
 import os
 import sqlite3
@@ -12,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 KOK = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, KOK)
-import ucuz_bot as U  # noqa: E402  (iddaa oturumu: U.SI)
+import ucuz_bot as U  # noqa: E402  iddaa oturumu (U.SI)
 
 DB = os.path.join(KOK, "data", "basket.db")
 OZET = os.path.join(KOK, "data", "basket_ozet.json")
@@ -20,12 +24,11 @@ EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
 TR = timezone(timedelta(hours=3))
 TUR_SN = 25
-PAZAR = {114: ("Maç toplamı", 4.0), 619: ("Ev toplamı", 3.0), 620: ("Dep toplamı", 3.0), 869: ("Yarı/çeyrek toplamı", 3.0),
-         870: ("Yarı/çeyrek toplamı 2", 3.0)}
-PENCERE = 75          # sn: bu kadar önceki ana baremle karşılaştır
-TEKRAR = 120          # sn: aynı maçta aynı yönde yeni sinyal için bekleme
-BITTI_SN = 600        # sn: canlı listeden bu kadar süre kaybolan maç biter
-H, SON_SIN = {}, {}
+PAZAR = {140: ("Maç toplamı", 4.0, "t"), 615: ("Ev toplamı", 3.0, "1"), 616: ("Dep toplamı", 3.0, "2"), 64: ("Yarı toplamı", 3.0, None)}
+VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
+ESIK_D = 0.66
+PENCERE, TEKRAR, BITTI_SN = 75, 120, 600
+H, SON_SIN, VK = {}, {}, {"t": 0, "ed": {}}
 
 
 def log(*a):
@@ -40,6 +43,10 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS sinyal (id INTEGER PRIMARY KEY AUTOINCREMENT, iid INTEGER, t INTEGER, mac TEXT, lig TEXT, dk TEXT,
                  se INTEGER, sd INTEGER, yon TEXT, guc INTEGER, ana_eski REAL, ana_yeni REAL, delta REAL, puan_pencere INTEGER, js TEXT,
                  son_se INTEGER, son_sd INTEGER, sonuc_t INTEGER)""")
+    var = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
+    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT")):
+        if k not in var:
+            c.execute(f"ALTER TABLE sinyal ADD COLUMN {k} {tip}")
     return c
 
 
@@ -50,35 +57,86 @@ def num(x):
         return None
 
 
-def skor(sc):
-    try:
-        return int((sc.get("ht") or {}).get("c") or 0), int((sc.get("at") or {}).get("c") or 0)
-    except Exception:
-        return None, None
-
-
-def ana_baremler(d):
-    """{st: (ana barem, Alt, Üst)} + maç toplamı merdiveni {barem: [Alt, Üst]}"""
-    G, mer = {}, {}
+def iddaa_pazar(d):
+    """{st: [(barem, Alt, Üst), ...]} sadece açık (s=1) Alt/Üst pazarları"""
+    P = {}
     for m in d.get("m", []) or []:
         st = m.get("st")
         if st not in PAZAR or m.get("s") != 1:
             continue
         L = num(m.get("sov"))
         o = {str(x.get("n")).strip(): num(x.get("odd")) for x in (m.get("o") or [])}
-        a, u = o.get("Alt"), o.get("Üst")
-        if L is None or not a or not u:
-            continue
-        G.setdefault(st, []).append((abs(a - u), L, a, u))
-        if st == 114:
-            mer[str(L)] = [a, u]
-    return {st: min(v)[1:] for st, v in G.items()}, mer
+        if L is not None and o.get("Alt") and o.get("Üst"):
+            P.setdefault(st, []).append((L, o["Alt"], o["Üst"]))
+    return P
+
+
+def vk_yukle():
+    """Volkano canlı basket: Betradar ed -> {'t'|'1'|'2': {barem: (under, over)}}  (60 sn önbellek)"""
+    if time.time() - VK["t"] < 50:
+        return VK["ed"]
+    try:
+        import iyms_kars as IK
+        v, _ = IK._vk_fx()
+        F = (v.get("Offer/GetFixtures", [("sportId", 3), ("phaseFilter", "L"), ("dpId", v.DP_ID)]) or {}).get("f") or []
+        ai2ed = {}
+        for f in F:
+            for x in f.get("v") or []:
+                if str(x.get("pn")).lower() == "betradar":
+                    ai2ed[f.get("ai")] = str(x.get("ed"))
+        S = v.get("Offer/GetSnapshotEventMarkets", [("sportId", 3), ("phaseFilter", "L"), ("dpId", v.DP_ID)]) or []
+        out = {}
+        for x in S if isinstance(S, list) else []:
+            ed = ai2ed.get(x.get("e"))
+            if not ed:
+                continue
+            Z = {}
+            for m in x.get("m") or []:
+                for k, ids in VK_PAZAR.items():
+                    if str(m.get("id")) in ids:
+                        for b in m.get("b") or []:
+                            L, od = num(b.get("bl")), num(b.get("od"))
+                            yid = str(b.get("id")).lower()
+                            if L is None or not od or yid not in ("under", "over"):
+                                continue
+                            z = Z.setdefault(k, {}).setdefault(L, [None, None])
+                            z[0 if yid == "under" else 1] = od
+            out[ed] = {k: {L: tuple(v_) for L, v_ in z.items() if v_[0] and v_[1]} for k, z in Z.items()}
+        VK.update(t=time.time(), ed=out)
+    except Exception as ex:
+        log("Volkano basket okunamadı", repr(ex)[:150])
+        VK["t"] = time.time()
+    return VK["ed"]
+
+
+def p_ust(mer, L):
+    """Volkano merdiveninden L baremi için marjsız Üst ihtimali (yoksa en yakın iki baremden doğrusal)"""
+    if not mer:
+        return None
+    def pu(x):
+        u, o = mer[x]
+        return (1 / o) / (1 / o + 1 / u)
+    if L in mer:
+        return pu(L)
+    alt = [x for x in mer if x < L]
+    ust = [x for x in mer if x > L]
+    if alt and ust:
+        a, b = max(alt), min(ust)
+        if b - a <= 4:
+            return pu(a) + (pu(b) - pu(a)) * (L - a) / (b - a)
+    return None
+
+
+def vk_oranlar(mer, L, taraf):
+    """Volkano'da aynı taraf için barem, ±1, ±2 oranları"""
+    i = 1 if taraf == "Üst" else 0
+    return {f"{d:+d}": [L + d, mer[L + d][i]] for d in (-2, -1, 0, 1, 2) if mer and (L + d) in mer}
 
 
 def tur(c):
     now = int(time.time())
-    E = U.SI.get(EVENTS, timeout=15).json().get("data", {}).get("events", []) or []
-    E = [e for e in E if e.get("il")]
+    E = [e for e in (U.SI.get(EVENTS, timeout=15).json().get("data", {}).get("events", []) or []) if e.get("il")]
+    VKD = vk_yukle()
     canli = 0
     for e in E:
         iid = e.get("i")
@@ -87,99 +145,139 @@ def tur(c):
         except Exception:
             continue
         sc = d.get("sc") or {}
-        se, sd = skor(sc)
-        if se is None:
+        try:
+            se, sd = int((sc.get("ht") or {}).get("c")), int((sc.get("at") or {}).get("c"))
+        except (TypeError, ValueError):
             continue
-        A, mer = ana_baremler(d)
-        if not A:
+        if se + sd == 0:
+            continue                                     # başlamamış maç
+        P = iddaa_pazar(d)
+        if not P:
             continue
         canli += 1
-        mac, lig = f"{e.get('hn')} - {e.get('an')}", str(e.get("ci") or e.get("cn") or "")
-        dk = str(sc.get("min") or sc.get("t") or sc.get("p") or "")
+        mac, lig = f"{e.get('hn')} - {e.get('an')}", str(d.get("ci") or "")
+        q = (sc.get("ht") or {}).get("qs") or []
+        dk = f"Ç{len(q)}" if q else ""
+        vk = VKD.get(str(e.get("bri"))) or {}
         c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, se=excluded.se, sd=excluded.sd, sc=excluded.sc, bitti=0",
                   (iid, mac, lig, now, now, se, sd, json.dumps(sc, ensure_ascii=False)[:2000]))
-        L = H.setdefault(iid, [])
-        if not L or L[-1][3] != A:
-            c.execute("INSERT INTO an VALUES (?,?,?,?,?,?,?)", (iid, now, se, sd, dk, json.dumps({str(k): v for k, v in A.items()}), json.dumps(mer)))
-        L.append((now, se, sd, A))
-        while L and now - L[0][0] > 300:
-            L.pop(0)
-        eski = [x for x in L if 40 <= now - x[0] <= PENCERE] or [x for x in L if now - x[0] > PENCERE][-1:]
+        # değer: her iddaa Alt/Üst tarafı × Volkano adil ihtimali
+        D, ucuz = {}, []
+        for st, L_ in P.items():
+            k = PAZAR[st][2]
+            mer = vk.get(k) if k else None
+            for L, a, u in L_:
+                pu = p_ust(mer, L)
+                if pu is None:
+                    continue
+                da, du = round(a * (1 - pu), 3), round(u * pu, 3)
+                D[f"{st}|{L}"] = [a, u, round(pu, 3), da, du]
+                for taraf, od, dv in (("Alt", a, da), ("Üst", u, du)):
+                    if dv <= ESIK_D:
+                        ucuz.append((st, L, taraf, od, dv, mer))
+        A = {st: min(((abs(a - u), L, a, u) for L, a, u in L_))[1:] for st, L_ in P.items()}
+        Lh = H.setdefault(iid, [])
+        if not Lh or Lh[-1][3] != A:
+            c.execute("INSERT INTO an VALUES (?,?,?,?,?,?,?)", (iid, now, se, sd, dk, json.dumps({str(k): v for k, v in A.items()}),
+                                                              json.dumps({"deger": D, "vk": {k: {str(L): v for L, v in z.items()} for k, z in vk.items()}})))
+        Lh.append((now, se, sd, A))
+        while Lh and now - Lh[0][0] > 300:
+            Lh.pop(0)
+        # SİNYAL 1: ucuz (değer)
+        if ucuz:
+            yon = "Üst" if sum(1 if x[2] == "Üst" else -1 for x in ucuz) >= 0 else "Alt"
+            ayni = [x for x in ucuz if x[2] == yon]
+            guc = len({x[0] for x in ayni})
+            ss = SON_SIN.get((iid, "ucuz"))
+            if not (ss and ss[1] == yon and now - ss[0] < TEKRAR):
+                SON_SIN[(iid, "ucuz")] = (now, yon)
+                st, L, taraf, od, dv, mer = min(ayni, key=lambda x: x[4])
+                c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, oran, deger, vk)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (iid, now, mac, lig, dk, se, sd, yon, guc, None, L, None, None,
+                           json.dumps([{"pazar": PAZAR[x[0]][0], "barem": x[1], "taraf": x[2], "oran": x[3], "deger": x[4]} for x in ayni], ensure_ascii=False),
+                           "ucuz", st, taraf, L, od, dv, json.dumps(vk_oranlar(mer, L, taraf))))
+                log(f"🏀💰 UCUZ {mac} | {dk} {se}-{sd} | {PAZAR[st][0]} {taraf} {L} iddaa {od} · değer {dv} · güç {guc}")
+        # SİNYAL 2: barem hareketi
+        eski = [x for x in Lh if 40 <= now - x[0] <= PENCERE] or [x for x in Lh if now - x[0] > PENCERE][-1:]
         if not eski:
             continue
         t0, se0, sd0, A0 = eski[0]
         hareket = {}
-        for st, (lam, esik) in PAZAR.items():
-            if st in A and st in A0:
-                dl = A[st][0] - A0[st][0]
-                if abs(dl) >= esik:
-                    hareket[str(st)] = {"ad": lam, "eski": A0[st][0], "yeni": A[st][0], "delta": round(dl, 1)}
-        if not hareket or ("114" not in hareket and len(hareket) < 2):
+        for st, (ad, esik, _k) in PAZAR.items():
+            if st in A and st in A0 and abs(A[st][0] - A0[st][0]) >= esik:
+                hareket[str(st)] = {"ad": ad, "eski": A0[st][0], "yeni": A[st][0], "delta": round(A[st][0] - A0[st][0], 1)}
+        if not hareket or ("140" not in hareket and len(hareket) < 2):
             continue
         yon = "çıkış" if sum(1 if v["delta"] > 0 else -1 for v in hareket.values()) > 0 else "düşüş"
-        ss = SON_SIN.get(iid)
+        ss = SON_SIN.get((iid, "barem"))
         if ss and ss[1] == yon and now - ss[0] < TEKRAR:
             continue
-        SON_SIN[iid] = (now, yon)
-        m114 = hareket.get("114") or {"eski": (A0.get(114) or [None])[0], "yeni": (A.get(114) or [None])[0], "delta": None}
+        SON_SIN[(iid, "barem")] = (now, yon)
+        m = hareket.get("140") or {"eski": (A0.get(140) or [None])[0], "yeni": (A.get(140) or [None])[0], "delta": None}
         pp = (se + sd) - (se0 + sd0)
-        c.execute("INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (iid, now, mac, lig, dk, se, sd, yon, len(hareket), m114["eski"], m114["yeni"], m114["delta"], pp, json.dumps(hareket, ensure_ascii=False)))
-        log(f"🏀 SİNYAL {mac} | {dk} {se}-{sd} | {yon} · güç {len(hareket)} · toplam {m114['eski']}→{m114['yeni']} · pencerede {pp} sayı")
-        time.sleep(0.05)
-    # biten maçlar: canlı listeden BITTI_SN kaybolan -> son görülen skorla sinyalleri sonuçlandır
+        taraf = "Alt" if yon == "düşüş" else "Üst"
+        c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, vk)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  (iid, now, mac, lig, dk, se, sd, yon, len(hareket), m["eski"], m["yeni"], m["delta"], pp, json.dumps(hareket, ensure_ascii=False),
+                   "barem", 140, taraf, m["yeni"], json.dumps(vk_oranlar(vk.get("t"), m["yeni"], taraf) if m["yeni"] is not None else {})))
+        log(f"🏀 BAREM {mac} | {dk} {se}-{sd} | {yon} · güç {len(hareket)} · toplam {m['eski']}→{m['yeni']} · pencerede {pp} sayı")
     for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=0 AND son_t < ?", (now - BITTI_SN,)).fetchall():
         c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=? WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
         c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))
-        H.pop(iid, None); SON_SIN.pop(iid, None)
+        H.pop(iid, None)
     c.commit()
-    return len(E), canli
+    return len(E), canli, len(VKD)
 
 
-def tut(s):
-    if s["son_se"] is None or s["ana_yeni"] is None:
-        return None, None
-    top = s["son_se"] + s["son_sd"]
-    if s["yon"] == "düşüş":
-        return top < s["ana_yeni"], (top < s["ana_eski"] if s["ana_eski"] is not None else None)
-    return top > s["ana_yeni"], (top > s["ana_eski"] if s["ana_eski"] is not None else None)
+def sonuc(s):
+    """taraf yönünde tuttu mu: maç toplamı (140/64 maç toplamıyla değil — 64 yarı, sonuçta sayılmaz) / takım toplamı"""
+    if s["son_se"] is None or s.get("cizgi") is None or s.get("pazar") == 64:
+        return None
+    top = {140: s["son_se"] + s["son_sd"], 615: s["son_se"], 616: s["son_sd"]}.get(s.get("pazar") or 140)
+    if top is None or top == s["cizgi"]:
+        return None
+    return top > s["cizgi"] if s.get("taraf") == "Üst" else top < s["cizgi"]
 
 
-def ozet(c, n_ev, n_canli):
+def ozet(c, n_ev, n_canli, n_vk):
     c.row_factory = sqlite3.Row
-    S = [dict(r) for r in c.execute("SELECT * FROM sinyal ORDER BY t DESC LIMIT 2000")]
+    S = [dict(r) for r in c.execute("SELECT * FROM sinyal ORDER BY t DESC LIMIT 3000")]
     c.row_factory = None
     now = time.time()
     for s in S:
+        s["tip"] = s.get("tip") or "barem"
         s["saat"] = datetime.fromtimestamp(s["t"], TR).strftime("%d.%m %H:%M")
-        s["tut_yeni"], s["tut_eski"] = tut(s)
-        s["hareket"] = json.loads(s.pop("js") or "{}")
+        s["tut"] = sonuc(s)
+        s["hareket"] = json.loads(s.pop("js") or "[]")
+        s["vk"] = json.loads(s.get("vk") or "{}")
+        s["pazar_ad"] = (PAZAR.get(s.get("pazar") or 140) or ("",))[0]
     G = {}
     for s in S:
-        if s["tut_yeni"] is None:
+        if s["tut"] is None:
             continue
-        k = (("3+" if s["guc"] >= 3 else str(s["guc"])), s["yon"])
-        z = G.setdefault(k, {"guc": k[0], "yon": k[1], "n": 0, "yeni": 0, "eski": 0})
-        z["n"] += 1; z["yeni"] += bool(s["tut_yeni"]); z["eski"] += bool(s["tut_eski"])
-    out = {"at": int(now), "canli_mac": n_canli, "iddaa_basket": n_ev,
-           "canli": [s for s in S if now - s["t"] <= 1800 and s["sonuc_t"] is None][:40],
+        k = (s["tip"], "3+" if s["guc"] >= 3 else str(s["guc"]), s["taraf"] or s["yon"])
+        z = G.setdefault(k, {"tip": k[0], "guc": k[1], "taraf": k[2], "n": 0, "tut": 0})
+        z["n"] += 1; z["tut"] += bool(s["tut"])
+    out = {"at": int(now), "canli_mac": n_canli, "iddaa_basket": n_ev, "vk_mac": n_vk, "esik": ESIK_D,
+           "canli": [s for s in S if now - s["t"] <= 1800 and s["sonuc_t"] is None][:50],
            "gecmis": [s for s in S if s["sonuc_t"] is not None][:60],
-           "basari": sorted(G.values(), key=lambda z: (z["guc"], z["yon"]), reverse=True),
-           "toplam": {"sinyal": len(S), "biten": sum(1 for s in S if s["sonuc_t"])}}
+           "basari": sorted(G.values(), key=lambda z: (z["tip"] != "ucuz", z["guc"], z["taraf"]), reverse=False),
+           "toplam": {"sinyal": len(S), "biten": sum(1 for s in S if s["sonuc_t"]), "ucuz": sum(1 for s in S if s["tip"] == "ucuz")}}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
 
 
 def calis():
     c = db()
-    log("BASKET başladı · iddaa canlı basket · ana barem hareketi · tur", TUR_SN, "sn · bahis yok")
+    log("BASKET v2 başladı · iddaa canlı basket × Volkano adil · ucuz ≤", ESIK_D, "· barem hareketi · tur", TUR_SN, "sn · bahis yok")
     n = 0
     while True:
         t0 = time.time()
         try:
-            a, b = tur(c); n += 1
-            ozet(c, a, b)
+            a, b, v = tur(c); n += 1
+            ozet(c, a, b, v)
             if n % 20 == 1:
-                log(f"iddaa canlı basket {a} · izlenen {b} · tur {time.time() - t0:.0f} sn")
+                log(f"iddaa canlı basket {a} · oynanan {b} · Volkano eşleşen {v} · tur {time.time() - t0:.0f} sn")
         except Exception as ex:
             log("HATA", type(ex).__name__, str(ex)[:200]); time.sleep(10)
         time.sleep(max(3, TUR_SN - (time.time() - t0)))
