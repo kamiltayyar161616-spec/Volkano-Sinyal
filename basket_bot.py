@@ -28,6 +28,7 @@ TUR_SN = 15
 PAZAR = {140: ("Maç toplamı", 4.0, "t"), 615: ("Ev toplamı", 3.0, "1"), 616: ("Dep toplamı", 3.0, "2"), 64: ("Yarı toplamı", 3.0, None)}
 VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ESIK_D = 0.66
+BAREM_AKTIF = False   # 20.12 kullanıcı: barem sinyali kapalı (95 sinyal %40, ROI -%21)
 SABIT_SN = 60      # skor en az bu kadar değişmemiş olmalı (çeyrek/devre arası, mola, serbest atış dışı duraklama)
 SKOR, ONCE, ONCEKI = {}, {}, {}  # ONCEKI: iid -> (se, sd, {st: (barem, Alt, Üst)}) bir önceki tur
 ANI_ESIK = {140: 1.5, 615: 1.0, 616: 1.0, 64: 1.0}   # iddaa GERÇEK çizgisi tek turda bu kadar oynarsa
@@ -306,7 +307,9 @@ def tur(c):
                 log(f"🏀⚡ ANİ {mac} | {dk} {se}-{sd} | {len(Lm)} pazar {y} · " + " · ".join(
                     f"{x['pazar']} iddaa {x['i_eski']}→{x['i_yeni']} ({y} {x['i_barem']} @{x['i_oran']})" + (f" / Volkano {x['vk']} (fark {x['fark']:+})" if x['vk'] is not None else "") for x in Lm)
                     + (f" · Volkano {y} {vL} @{od}" if od else "") + f" · turda {pp} sayı")
-        # SİNYAL 2: barem hareketi
+        # SİNYAL 2: barem hareketi (20.12 kapalı)
+        if not BAREM_AKTIF:
+            continue
         eski = [x for x in Lh if 40 <= now - x[0] <= PENCERE] or [x for x in Lh if now - x[0] > PENCERE][-1:]
         if not eski:
             continue
