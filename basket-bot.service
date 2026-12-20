@@ -1,0 +1,12 @@
+[Unit]
+Description=SAHA Basket - iddaa canli basket barem izleyici (bahis yok)
+After=network.target
+
+[Service]
+WorkingDirectory=/root/Volkano-Sinyal
+ExecStart=/usr/bin/python3 /root/Volkano-Sinyal/basket_bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
