@@ -63,6 +63,8 @@ def db():
     c.execute("""CREATE TABLE IF NOT EXISTS sinyal (id INTEGER PRIMARY KEY AUTOINCREMENT, iid INTEGER, t INTEGER, mac TEXT, lig TEXT, dk TEXT,
                  se INTEGER, sd INTEGER, yon TEXT, guc INTEGER, ana_eski REAL, ana_yeni REAL, delta REAL, puan_pencere INTEGER, js TEXT,
                  son_se INTEGER, son_sd INTEGER, sonuc_t INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS bahis (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, iid INTEGER, mac TEXT, tip TEXT, taraf TEXT,
+                 pazar INTEGER, cizgi REAL, ceyrek INTEGER, durus TEXT, se INTEGER, sd INTEGER, oran REAL, kabul REAL, durum TEXT, neden TEXT, ticket TEXT)""")
     var = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
     for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL"), ("kesin", "INTEGER")):
         if k not in var:
@@ -104,6 +106,7 @@ def vk_yukle():
             for x in f.get("v") or []:
                 if str(x.get("pn")).lower() == "betradar":
                     ai2ed[f.get("ai")] = str(x.get("ed"))
+                    VK.setdefault("fx", {})[str(x.get("ed"))] = f
         S = v.get("Offer/GetSnapshotEventMarkets", [("sportId", 3), ("phaseFilter", "L"), ("dpId", v.DP_ID)]) or []
         out = {}
         for x in S if isinstance(S, list) else []:
@@ -175,6 +178,93 @@ def vk_oranlar(mer, L, taraf):
     """Volkano'da aynı taraf için barem, ±1, ±2 oranları"""
     i = 1 if taraf == "Üst" else 0
     return {f"{d:+d}": [L + d, mer[L + d][i]] for d in (-2, -1, 0, 1, 2) if mer and (L + d) in mer}
+
+
+# ───────────── BAHİS (20.12 kullanıcı: "sadece + olanlarla başlayalım, yarına kadar deneyelim") ─────────────
+# Zamanlama analizi (42 maç): ROI ≥ +%5 ve n ≥ 5 olan hücreler. Devre arası (⏸300+) hiç oynanmaz. Volkano'da: aynı barem, aynı taraf.
+# Gerçek para YALNIZ /root/volkano-bot/CANLI_BASKET dosyası varsa; yoksa KURU (log + kayıt, gönderim yok).
+KURAL = {("ucuz", "Alt", "mola"): {2, 3, 4}, ("ucuz", "Alt", "arasi"): {1, 3, 4}, ("ucuz", "Üst", "mola"): {1, 3, 4},
+         ("ucuz", "Üst", "arasi"): {3}, ("ani", "Alt", "mola"): {1, 3, 4}, ("ani", "Alt", "arasi"): {2, 4}, ("ani", "Alt", "oyun"): {4}}
+B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.75, 3
+B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
+VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
+_BOYNANAN = set()
+
+
+def durus(sabit):
+    return "oyun" if sabit < SABIT_SN else "mola" if sabit < 100 else "arasi" if sabit < 300 else "devre"
+
+
+def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd):
+    d = durus(sabit)
+    if ceyrek not in KURAL.get((tip, taraf, d), ()):
+        return
+    a = (iid, tip, taraf, ceyrek)
+    if a in _BOYNANAN or sum(1 for x in _BOYNANAN if x[0] == iid) >= 3:
+        return
+    _BOYNANAN.add(a)
+    import threading
+    threading.Thread(target=_bahis_kol, args=(iid, bri, tip, taraf, st, L, ceyrek, d, mac, se, sd), daemon=True).start()
+
+
+def _vk_bet(bri, st, L, taraf):
+    """Volkano'da taze oran + kupon satırı -> (bet, oran) ya da (None, neden)"""
+    import iyms_kars as IK
+    f = (VK.get("fx") or {}).get(bri)
+    if not f:
+        return None, "Volkano'da maç yok"
+    v, _ = IK._vk_fx()
+    d = v.get("Offer/GetEventMarkets", [("eventIds", f.get("ai")), ("dpId", v.DP_ID)])
+    e = d[0] if isinstance(d, list) and d else (d or {})
+    yid = "over" if taraf == "Üst" else "under"
+    for mid in VK_MID.get(st, ()):
+        for pz in e.get("m", []) or []:
+            if str(pz.get("id")) != mid:
+                continue
+            for b in pz.get("b", []) or []:
+                if num(b.get("bl")) == L and str(b.get("id")).lower() == yid:
+                    od = num(b.get("od"))
+                    bet = {"BetCode": b.get("bc") or pz.get("bc") or e.get("bc"), "EventId": f.get("ai"), "EventStartTime": e.get("sd") or f.get("sd"),
+                           "EventMarketBetBaseline": b.get("bl"), "EventMarketBetId": b.get("id"), "EventMarketBetName": b.get("n"),
+                           "EventMarketBetPrice": od, "ParticipantId": None, "LeagueId": e.get("lei") or f.get("lei"), "MarketId": mid,
+                           "IsFixed": False, "SportId": 3, "IsLive": True, "MarketName": pz.get("n") or "Total"}
+                    eksik = [k for k in ("BetCode", "EventId", "EventStartTime", "EventMarketBetId", "LeagueId") if not bet.get(k)]
+                    return (bet, od) if not eksik else (None, f"kupon alanı eksik {eksik}")
+    return None, f"Volkano {taraf} {L} pazarı yok/kapalı"
+
+
+def _bahis_kol(iid, bri, tip, taraf, st, L, ceyrek, d, mac, se, sd):
+    c = db()
+    kay = dict(t=int(time.time()), iid=iid, mac=mac, tip=tip, taraf=taraf, pazar=st, cizgi=L, ceyrek=ceyrek, durus=d, se=se, sd=sd)
+    durum, neden, od, kabul, tk = "atla", "", None, None, None
+    try:
+        import vk_canli as K
+        for deneme in range(B_DENEME):
+            bet, x = _vk_bet(bri, st, L, taraf)
+            if not bet:
+                neden = x
+            elif x < B_MIN_ORAN:
+                neden, od = f"oran {x} < {B_MIN_ORAN}", x
+            elif not os.path.exists(B_ANAHTAR):
+                durum, od, neden = "kuru", x, "CANLI_BASKET yok"
+                break
+            else:
+                od = x
+                g = {"ActionCreatedDatetime": None, "ActionId": None, "AcceptPriceChanges": False, "ClientFingerprint": None, "Systems": None,
+                     "Amount": B_TUTAR, "TicketBets": [bet], "Currency3LetterId": "EUR", "Context": "Sport", "SplitTicket": False}
+                ok, r = K._gonder(g)
+                tk, kabul, neden = r.get("ticket"), r.get("kabul_oran"), str(r.get("son_durum") or r.get("payin"))[:120]
+                if ok:
+                    durum = "oynandi"
+                    break
+                durum = "ret"
+            time.sleep(4)
+    except Exception as ex:
+        durum, neden = "hata", repr(ex)[:150]
+    c.execute("INSERT INTO bahis (t, iid, mac, tip, taraf, pazar, cizgi, ceyrek, durus, se, sd, oran, kabul, durum, neden, ticket) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (kay["t"], iid, mac, tip, taraf, st, L, ceyrek, d, se, sd, od, kabul, durum, neden, tk))
+    c.commit(); c.close()
+    log(f"🎫 BAHİS {durum.upper()} [{tip} {taraf} Ç{ceyrek} {d}] {mac} | {PAZAR[st][0]} {taraf} {L} @{od} kabul {kabul} · {neden}")
 
 
 def tur(c):
@@ -257,6 +347,7 @@ def tur(c):
                            json.dumps([{"pazar": PAZAR[x[0]][0], "barem": x[1], "taraf": x[2], "oran": x[3], "deger": x[4]} for x in ayni], ensure_ascii=False),
                            "ucuz", st, taraf, L, od, dv, json.dumps(vk_oranlar(mer, L, taraf))))
                 log(f"🏀💰 UCUZ {mac} | {dk} {se}-{sd} | {PAZAR[st][0]} {taraf} {L} iddaa {od} · değer {dv} · güç {guc}")
+                bahis_dene(c, iid, str(e.get("bri")), "ucuz", taraf, st, L, len(q), sabit, mac, se, sd)
         # SİNYAL 0: ANİ — iddaa'nın (Betradar modelinin) GERÇEK çizgisi tek turda ≥2 pazarda aynı yöne oynadı.
         #   Fırsat: o an Volkano çizgisi ne kadar geride (fark) ve sonraki 15/30/60/120 sn'de Volkano takip ediyor mu
         M = {st: medyan(L_, PAZAR[st][2]) for st, L_ in P.items()}
@@ -307,6 +398,8 @@ def tur(c):
                 log(f"🏀⚡ ANİ {mac} | {dk} {se}-{sd} | {len(Lm)} pazar {y} · " + " · ".join(
                     f"{x['pazar']} iddaa {x['i_eski']}→{x['i_yeni']} ({y} {x['i_barem']} @{x['i_oran']})" + (f" / Volkano {x['vk']} (fark {x['fark']:+})" if x['vk'] is not None else "") for x in Lm)
                     + (f" · Volkano {y} {vL} @{od}" if od else "") + f" · turda {pp} sayı")
+                if vL is not None and k_ in ("t", "1", "2"):
+                    bahis_dene(c, iid, str(e.get("bri")), "ani", y, ana["st"], vL, len(q), sabit, mac, se, sd)
         # SİNYAL 2: barem hareketi (20.12 kapalı)
         if not BAREM_AKTIF:
             continue
