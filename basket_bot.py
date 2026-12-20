@@ -5,6 +5,7 @@ ayıklanmış ADİL ihtimal. Değer = iddaa oranı × Volkano adil ihtimali (idd
 SİNYAL türleri:
   ucuz   : iddaa bir Alt/Üst tarafını değer ≤ 0.66 verir (futboldaki Ucuz A/Ü gibi) · güç = aynı anda ucuzlayan pazar sayısı
   barem  : ana barem ≤75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynar · güç = birlikte oynayan pazar sayısı
+ucuz sinyal SADECE skor ≥60 sn dururken (çeyrek/devre arası, mola) ve 2 tur üst üste ucuzsa verilir.
 Her sinyalde Volkano'nun aynı taraf için barem ve ±1/±2 barem oranları saklanır (Volkano'da hangisi kazandırırdı).
 Maç canlı listeden çıkınca son görülen skorla sonuçlanır. Veri data/basket.db · özet data/basket_ozet.json (SAHA /basket)."""
 import json
@@ -27,6 +28,8 @@ TUR_SN = 25
 PAZAR = {140: ("Maç toplamı", 4.0, "t"), 615: ("Ev toplamı", 3.0, "1"), 616: ("Dep toplamı", 3.0, "2"), 64: ("Yarı toplamı", 3.0, None)}
 VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ESIK_D = 0.66
+SABIT_SN = 60      # skor en az bu kadar değişmemiş olmalı (çeyrek/devre arası, mola, serbest atış dışı duraklama)
+SKOR, ONCE = {}, {}  # iid -> (se, sd, değişme anı) · iid -> önceki turda ucuz olan {(st, L, taraf)}
 PENCERE, TEKRAR, BITTI_SN = 75, 120, 600
 H, SON_SIN, VK = {}, {}, {"t": 0, "ed": {}}
 LIG = {"t": 0, "ad": {}}
@@ -86,7 +89,7 @@ def iddaa_pazar(d):
 
 def vk_yukle():
     """Volkano canlı basket: Betradar ed -> {'t'|'1'|'2': {barem: (under, over)}}  (60 sn önbellek)"""
-    if time.time() - VK["t"] < 50:
+    if time.time() - VK["t"] < 15:
         return VK["ed"]
     try:
         import iyms_kars as IK
@@ -170,7 +173,11 @@ def tur(c):
         canli += 1
         mac, lig = f"{e.get('hn')} - {e.get('an')}", lig_ad(e.get("ci"))
         q = (sc.get("ht") or {}).get("qs") or []
-        dk = f"Ç{len(q)}" if q else ""
+        sk = SKOR.get(iid)
+        if not sk or sk[:2] != (se, sd):
+            SKOR[iid] = sk = (se, sd, now)
+        sabit = now - sk[2]
+        dk = (f"Ç{len(q)}" if q else "") + (f" ⏸{sabit}sn" if sabit >= SABIT_SN else "")
         vk = VKD.get(str(e.get("bri"))) or {}
         esl += bool(vk)
         if lig:
@@ -199,7 +206,13 @@ def tur(c):
         Lh.append((now, se, sd, A))
         while Lh and now - Lh[0][0] > 300:
             Lh.pop(0)
-        # SİNYAL 1: ucuz (değer)
+        # SİNYAL 1: ucuz (değer) — sadece skor ≥SABIT_SN duruyorken (ara/mola), Volkano skor durduktan SONRA okunmuşsa
+        #           ve aynı taraf üst üste iki turda ucuzsa (anlık oran gecikmesi sinyal sayılmaz)
+        simdi = {(x[0], x[1], x[2]) for x in ucuz}
+        onceki = ONCE.get(iid, set())
+        ONCE[iid] = simdi
+        guvenli = sabit >= SABIT_SN and VK["t"] > sk[2] + 5
+        ucuz = [x for x in ucuz if (x[0], x[1], x[2]) in onceki] if guvenli else []
         if ucuz:
             yon = "Üst" if sum(1 if x[2] == "Üst" else -1 for x in ucuz) >= 0 else "Alt"
             ayni = [x for x in ucuz if x[2] == yon]
@@ -241,7 +254,7 @@ def tur(c):
     for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=0 AND son_t < ?", (now - BITTI_SN,)).fetchall():
         c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=? WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
         c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))
-        H.pop(iid, None)
+        H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None)
     c.commit()
     return len(E), canli, esl
 
@@ -285,7 +298,7 @@ def ozet(c, n_ev, n_canli, n_vk):
 
 def calis():
     c = db()
-    log("BASKET v2 başladı · iddaa canlı basket × Volkano adil · ucuz ≤", ESIK_D, "· barem hareketi · tur", TUR_SN, "sn · bahis yok")
+    log("BASKET v2.1 başladı · ucuz ≤", ESIK_D, "· skor ≥", SABIT_SN, "sn sabit + 2 tur teyit", "· barem hareketi · tur", TUR_SN, "sn · bahis yok")
     n = 0
     while True:
         t0 = time.time()
