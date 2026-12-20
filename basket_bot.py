@@ -628,6 +628,111 @@ def ozet(c, n_ev, n_canli, n_vk):
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
 
 
+# ───────────── MAÇ ÖNCESİ (21.12 kullanıcı): iddaa + Volkano maç önü toplam oranları, maç önü UCUZ sinyalleri ─────────────
+# iddaa maç önü pazarları: 114 maç toplamı · 619 ev · 620 dep (Alt/Üst). Volkano: aynı maç (Betradar) maç sayfası (GetEventMarkets — TAZE, snapshot değil)
+# 225/18 maç toplamı · 227/228 takım toplamları -> marjsız adil ihtimal. Değer = iddaa oranı × Volkano adil ihtimali; ≤ ON_ESIK -> maç önü sinyal.
+# Her 10 dk bir tur (ayrı iş parçacığı, canlı kaydı yavaşlatmaz). Sonuç: maç canlıya geçince olay tablosu + Goaloo teyidiyle (aynı iid).
+ON_PAZAR = {114: ("Maç toplamı", "t", 140), 619: ("Ev toplamı", "1", 615), 620: ("Dep toplamı", "2", 616)}
+ON_VK = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
+ON_ESIK, ON_SN = 0.66, 600
+
+
+def on_db(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS on_kayit (iid INTEGER, t INTEGER, ko INTEGER, mac TEXT, lig TEXT, bri TEXT, idd TEXT, vk TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS on_kayit_i ON on_kayit (iid, t)")
+    c.execute("""CREATE TABLE IF NOT EXISTS on_sinyal (id INTEGER PRIMARY KEY AUTOINCREMENT, iid INTEGER, t INTEGER, ko INTEGER, mac TEXT, lig TEXT,
+                 pazar INTEGER, taraf TEXT, cizgi REAL, oran REAL, deger REAL, vk_oran REAL, vk TEXT, UNIQUE (iid, pazar, taraf, cizgi))""")
+
+
+def _vk_mer(e, k):
+    Z = {}
+    for pz in e.get("m", []) or []:
+        if str(pz.get("id")) not in ON_VK[k]:
+            continue
+        for b in pz.get("b", []) or []:
+            L, od, yid = num(b.get("bl")), num(b.get("od")), str(b.get("id")).lower()
+            if L is None or not od or yid not in ("under", "over"):
+                continue
+            z = Z.setdefault(L, [None, None]); z[0 if yid == "under" else 1] = od
+    return {L: tuple(v) for L, v in Z.items() if v[0] and v[1]}
+
+
+def on_tur():
+    import iyms_kars as IK
+    c = db(); on_db(c)
+    now = int(time.time())
+    E = U.SI.get("https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0", timeout=20).json().get("data", {}).get("events", []) or []
+    E = [e for e in E if not e.get("il") and e.get("bri") and (e.get("d") or 0) > now and (e.get("d") or 0) - now < 36 * 3600]
+    v, _ = IK._vk_fx()
+    F = []
+    for pf in ("P", ""):
+        try:
+            F = (v.get("Offer/GetFixtures", [("sportId", 3)] + ([("phaseFilter", pf)] if pf else []) + [("dpId", v.DP_ID)]) or {}).get("f") or []
+        except Exception:
+            F = []
+        if F:
+            break
+    ed = {}
+    for f in F:
+        for x in f.get("v") or []:
+            if str(x.get("pn")).lower() == "betradar" and x.get("ed"):
+                ed[str(x.get("ed"))] = f
+    n_esl = n_sin = 0
+    for e in E:
+        f = ed.get(str(e.get("bri")))
+        if not f:
+            continue
+        try:
+            d = U.SI.get(DETAY.format(e["i"]), timeout=10).json().get("data") or {}
+            vd = v.get("Offer/GetEventMarkets", [("eventIds", f.get("ai")), ("dpId", v.DP_ID)])
+        except Exception:
+            continue
+        ve = vd[0] if isinstance(vd, list) and vd else (vd or {})
+        P = {}
+        for m in d.get("m", []) or []:
+            if m.get("st") in ON_PAZAR and m.get("s") == 1:
+                L = num(m.get("sov")); o = {str(x.get("n")).strip(): num(x.get("odd")) for x in (m.get("o") or [])}
+                if L is not None and o.get("Alt") and o.get("Üst"):
+                    P.setdefault(m["st"], []).append((L, o["Alt"], o["Üst"]))
+        if not P:
+            continue
+        n_esl += 1
+        mac, lig, ko = f"{e.get('hn')} - {e.get('an')}", lig_ad(e.get("ci")), int(e.get("d") or 0)
+        VKM = {k: _vk_mer(ve, k) for k in ON_VK}
+        c.execute("INSERT INTO on_kayit VALUES (?,?,?,?,?,?,?,?)", (e["i"], now, ko, mac, lig, str(e.get("bri")),
+                  json.dumps({str(k): x for k, x in P.items()}), json.dumps({k: {str(L): x for L, x in z.items()} for k, z in VKM.items()})))
+        for st, L_ in P.items():
+            ad, k, _ = ON_PAZAR[st]
+            mer = VKM.get(k)
+            for L, a, u in L_:
+                pu = p_ust(mer, L)
+                if pu is None:
+                    continue
+                for taraf, od, dv in (("Alt", a, a * (1 - pu)), ("Üst", u, u * pu)):
+                    if dv > ON_ESIK:
+                        continue
+                    vo = (mer.get(L) or (None, None))[0 if taraf == "Alt" else 1] if mer else None
+                    try:
+                        c.execute("INSERT INTO on_sinyal (iid, t, ko, mac, lig, pazar, taraf, cizgi, oran, deger, vk_oran, vk) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                                  (e["i"], now, ko, mac, lig, st, taraf, L, od, round(dv, 3), vo, json.dumps(vk_oranlar(mer, L, taraf))))
+                        n_sin += 1
+                        log(f"🏀🕒 MAÇ ÖNÜ UCUZ {mac} | {(ko - now) / 3600:.1f} sa kala | {ad} {taraf} {L} iddaa {od} · değer {dv:.2f} · Volkano {vo}")
+                    except sqlite3.IntegrityError:
+                        pass
+    c.commit(); c.close()
+    log(f"maç önü tur: iddaa {len(E)} · Volkano maç önü {len(F)} · eşleşen {n_esl} · yeni sinyal {n_sin}")
+
+
+def on_dongu():
+    time.sleep(30)
+    while True:
+        try:
+            on_tur()
+        except Exception as ex:
+            log("maç önü HATA", type(ex).__name__, str(ex)[:200])
+        time.sleep(ON_SN)
+
+
 def calis():
     c = db()
     try:
@@ -635,6 +740,8 @@ def calis():
     except Exception as ex:
         log("düzeltme hatası", repr(ex)[:150])
     log("BASKET v2.1 başladı · ucuz ≤", ESIK_D, "· skor ≥", SABIT_SN, "sn sabit + 2 tur teyit", "· barem hareketi · tur", TUR_SN, "sn · bahis yok")
+    import threading
+    threading.Thread(target=on_dongu, daemon=True).start()   # 21.12: maç önü kayıt
     n = 0
     while True:
         t0 = time.time()
