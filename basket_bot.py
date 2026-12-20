@@ -30,7 +30,9 @@ VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ESIK_D = 0.66
 SABIT_SN = 60      # skor en az bu kadar değişmemiş olmalı (çeyrek/devre arası, mola, serbest atış dışı duraklama)
 SKOR, ONCE, ONCEKI = {}, {}, {}  # ONCEKI: iid -> (se, sd, {st: (barem, Alt, Üst)}) bir önceki tur
-ANI_ORAN = 0.08   # aynı baremde bir tarafın oranı tek turda bu kadar düşerse o yöne 'düşüş'  # iid -> (se, sd, değişme anı) · iid -> önceki turda ucuz olan {(st, L, taraf)}
+ANI_ESIK = {140: 1.5, 615: 1.0, 616: 1.0, 64: 1.0}   # iddaa GERÇEK çizgisi tek turda bu kadar oynarsa
+TAKIP = {}         # sinyal id -> (iid, t0, k, {saniye: Volkano çizgisi})
+TAKIP_SN = (15, 30, 60, 120)  # iid -> (se, sd, değişme anı) · iid -> önceki turda ucuz olan {(st, L, taraf)}
 PENCERE, TEKRAR, BITTI_SN = 75, 120, 600
 H, SON_SIN, VK = {}, {}, {"t": 0, "ed": {}}
 LIG = {"t": 0, "ad": {}}
@@ -61,7 +63,7 @@ def db():
                  se INTEGER, sd INTEGER, yon TEXT, guc INTEGER, ana_eski REAL, ana_yeni REAL, delta REAL, puan_pencere INTEGER, js TEXT,
                  son_se INTEGER, son_sd INTEGER, sonuc_t INTEGER)""")
     var = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
-    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT")):
+    for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL")):
         if k not in var:
             c.execute(f"ALTER TABLE sinyal ADD COLUMN {k} {tip}")
     return c
@@ -142,6 +144,30 @@ def p_ust(mer, L):
         if b - a <= 4:
             return pu(a) + (pu(b) - pu(a)) * (L - a) / (b - a)
     return None
+
+
+EGIM = {"t": 0.035, "1": 0.05, "2": 0.05, None: 0.05}   # tek barem varsa: 1 sayı ≈ bu kadar ihtimal
+
+
+def medyan(cift, k=None):
+    """[(barem, Alt, Üst), ...] -> Alt/Üst'ün tam %50 olduğu GERÇEK çizgi (marjsız, baremler arası doğrusal)"""
+    P = sorted((L, (1 / u) / (1 / u + 1 / a)) for L, a, u in cift if a and u)
+    if not P:
+        return None
+    for (L1, p1), (L2, p2) in zip(P, P[1:]):
+        if (p1 - 0.5) * (p2 - 0.5) <= 0 and p1 != p2 and L2 - L1 <= 6:
+            return round(L1 + (p1 - 0.5) * (L2 - L1) / (p1 - p2), 1)
+    L, p = min(P, key=lambda x: abs(x[1] - 0.5))
+    return round(L + (p - 0.5) / EGIM.get(k, 0.05), 1)
+
+
+def vk_medyan(mer, k):
+    return medyan([(L, u_, o) for L, (u_, o) in mer.items()], k) if mer else None
+
+
+def vk_ana(mer, m):
+    """Volkano'da gerçek çizgiye en yakın barem"""
+    return min(mer, key=lambda L: abs(L - m)) if mer and m is not None else None
 
 
 def vk_oranlar(mer, L, taraf):
@@ -228,29 +254,31 @@ def tur(c):
                            json.dumps([{"pazar": PAZAR[x[0]][0], "barem": x[1], "taraf": x[2], "oran": x[3], "deger": x[4]} for x in ayni], ensure_ascii=False),
                            "ucuz", st, taraf, L, od, dv, json.dumps(vk_oranlar(mer, L, taraf))))
                 log(f"🏀💰 UCUZ {mac} | {dk} {se}-{sd} | {PAZAR[st][0]} {taraf} {L} iddaa {od} · değer {dv} · güç {guc}")
-        # SİNYAL 0: ANİ — TEK turda (≤15 sn) kaç pazar AYNI yöne birden düştü (futboldaki 3+ gibi) ve hangi değere
+        # SİNYAL 0: ANİ — iddaa'nın (Betradar modelinin) GERÇEK çizgisi tek turda ≥2 pazarda aynı yöne oynadı.
+        #   Fırsat: o an Volkano çizgisi ne kadar geride (fark) ve sonraki 15/30/60/120 sn'de Volkano takip ediyor mu
+        M = {st: medyan(L_, PAZAR[st][2]) for st, L_ in P.items()}
+        VM = {k: vk_medyan(z, k) for k, z in vk.items()}
+        for sid, (tiid, t0, k, z) in list(TAKIP.items()):
+            if tiid != iid:
+                continue
+            for sn in TAKIP_SN:
+                if str(sn) not in z and now - t0 >= sn:
+                    z[str(sn)] = VM.get(k)
+            if len(z) > len(TAKIP_SN) or now - t0 > 200:
+                c.execute("UPDATE sinyal SET takip=? WHERE id=?", (json.dumps(z), sid)); TAKIP.pop(sid)
         on = ONCEKI.get(iid)
-        ONCEKI[iid] = (se, sd, A)
+        ONCEKI[iid] = (se, sd, M)
         if on:
-            se1, sd1, A1 = on
+            se1, sd1, M1 = on
             yonler = {}
-            for st, (L, a, u) in A.items():
-                if st not in A1:
+            for st, m in M.items():
+                if m is None or M1.get(st) is None or abs(m - M1[st]) < ANI_ESIK[st]:
                     continue
-                L1, a1, u1 = A1[st]
-                if L != L1:
-                    y = "Üst" if L > L1 else "Alt"          # barem çıktı = Üst'e para / indi = Alt'a para
-                elif u1 - u >= ANI_ORAN:
-                    y = "Üst"
-                elif a1 - a >= ANI_ORAN:
-                    y = "Alt"
-                else:
-                    continue
+                y = "Üst" if m > M1[st] else "Alt"
                 k_ = PAZAR[st][2]
-                pu = p_ust(vk.get(k_) if k_ else None, L)
-                od = u if y == "Üst" else a
-                yonler.setdefault(y, []).append({"st": st, "pazar": PAZAR[st][0], "eski": [L1, a1, u1], "yeni": [L, a, u], "taraf": y, "oran": od,
-                                                 "deger": round(od * (pu if y == "Üst" else 1 - pu), 3) if pu is not None else None})
+                vm = VM.get(k_) if k_ else None
+                yonler.setdefault(y, []).append({"st": st, "pazar": PAZAR[st][0], "i_eski": M1[st], "i_yeni": m,
+                                                 "vk": vm, "fark": round(m - vm, 1) if vm is not None else None})
             for y, Lm in yonler.items():
                 if len(Lm) < 2:
                     continue
@@ -258,15 +286,23 @@ def tur(c):
                 if ss and ss[1] == y and now - ss[0] < TEKRAR:
                     continue
                 SON_SIN[(iid, "ani")] = (now, y)
-                ana = next((x for x in Lm if x["st"] == 140), Lm[0])
-                dv = [x["deger"] for x in Lm if x["deger"] is not None]
+                ana = next((x for x in Lm if x["st"] == 140), next((x for x in Lm if x["vk"] is not None), Lm[0]))
+                k_ = PAZAR[ana["st"]][2]
+                mer = vk.get(k_) if k_ else None
+                vL = vk_ana(mer, ana["vk"])                     # Volkano'da oynanacak barem (Volkano'nun kendi ana çizgisi)
+                od = (mer[vL][1] if y == "Üst" else mer[vL][0]) if vL is not None else None
                 pp = (se + sd) - (se1 + sd1)
-                c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, oran, deger, vk)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                          (iid, now, mac, lig, dk, se, sd, "çıkış" if y == "Üst" else "düşüş", len(Lm), ana["eski"][0], ana["yeni"][0],
-                           round(ana["yeni"][0] - ana["eski"][0], 1), pp, json.dumps(Lm, ensure_ascii=False), "ani", ana["st"], y, ana["yeni"][0], ana["oran"],
-                           min(dv) if dv else None, json.dumps(vk_oranlar(vk.get(PAZAR[ana["st"]][2]) if PAZAR[ana["st"]][2] else None, ana["yeni"][0], y))))
-                log(f"🏀⚡ ANİ {mac} | {dk} {se}-{sd} | {len(Lm)} pazar birden {y} · " + " · ".join(f"{x['pazar']} {x['eski'][0]}→{x['yeni'][0]} @{x['oran']}" + (f" d{x['deger']}" if x['deger'] else "") for x in Lm) + f" · turda {pp} sayı")
+                cur = c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, oran, fark, vk, takip)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (iid, now, mac, lig, dk, se, sd, "çıkış" if y == "Üst" else "düşüş", len(Lm), ana["i_eski"], ana["i_yeni"],
+                           round(ana["i_yeni"] - ana["i_eski"], 1), pp, json.dumps(Lm, ensure_ascii=False), "ani", ana["st"], y,
+                           vL if vL is not None else round(ana["i_yeni"] * 2) / 2, od, ana["fark"],
+                           json.dumps(vk_oranlar(mer, vL, y) if vL is not None else {}), json.dumps({"0": ana["vk"]})))
+                if k_ and ana["vk"] is not None:
+                    TAKIP[cur.lastrowid] = (iid, now, k_, {"0": ana["vk"]})
+                log(f"🏀⚡ ANİ {mac} | {dk} {se}-{sd} | {len(Lm)} pazar {y} · " + " · ".join(
+                    f"{x['pazar']} iddaa {x['i_eski']}→{x['i_yeni']}" + (f" / Volkano {x['vk']} (fark {x['fark']:+})" if x['vk'] is not None else "") for x in Lm)
+                    + (f" · Volkano {y} {vL} @{od}" if od else "") + f" · turda {pp} sayı")
         # SİNYAL 2: barem hareketi
         eski = [x for x in Lh if 40 <= now - x[0] <= PENCERE] or [x for x in Lh if now - x[0] > PENCERE][-1:]
         if not eski:
@@ -294,7 +330,9 @@ def tur(c):
     for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=0 AND son_t < ?", (now - BITTI_SN,)).fetchall():
         c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=? WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
         c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))
-        H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None)
+        H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None); ONCEKI.pop(iid, None)
+        for sid in [k for k, v in TAKIP.items() if v[0] == iid]:
+            c.execute("UPDATE sinyal SET takip=? WHERE id=?", (json.dumps(TAKIP.pop(sid)[3]), sid))
     c.commit()
     return len(E), canli, esl
 
@@ -320,6 +358,7 @@ def ozet(c, n_ev, n_canli, n_vk):
         s["tut"] = sonuc(s)
         s["hareket"] = json.loads(s.pop("js") or "[]")
         s["vk"] = json.loads(s.get("vk") or "{}")
+        s["takip"] = json.loads(s.get("takip") or "{}")
         s["pazar_ad"] = (PAZAR.get(s.get("pazar") or 140) or ("",))[0]
     G = {}
     for s in S:

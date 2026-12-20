@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — Basket{% endblock %}
 {% block page_tag %}BASKET{% endblock %}
-{% block subtitle %}iddaa'daki bütün canlı basket maçlarında Alt/Üst baremleri izlenir: maç toplamı, ev/deplasman takım toplamı, yarı/çeyrek toplamı. Aynı maç Volkano'da (Betradar kimliğiyle) bulunur; Volkano'nun barem merdiveninden marjsız ADİL ihtimal çıkar. 💰 UCUZ: iddaa bir Alt/Üst tarafını değer ≤ 0.66 verirse (iddaa oranı × Volkano adil ihtimali; iddaa'nın normal payıyla ~0.78) — futboldaki Ucuz A/Ü gibi, güç = aynı anda ucuzlayan pazar sayısı. 📉 BAREM: ana barem 75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynarsa. Her sinyalde Volkano'nun aynı taraf barem ve ±1/±2 oranları görünür. ⚡ ANİ: tek turda (≤15 sn) 2+ pazar aynı yöne birden düşerse — güç = pazar sayısı, her pazarın yeni baremi, oranı ve değeri görünür. Bahis yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block subtitle %}iddaa'daki bütün canlı basket maçlarında Alt/Üst baremleri izlenir: maç toplamı, ev/deplasman takım toplamı, yarı/çeyrek toplamı. Aynı maç Volkano'da (Betradar kimliğiyle) bulunur; Volkano'nun barem merdiveninden marjsız ADİL ihtimal çıkar. 💰 UCUZ: iddaa bir Alt/Üst tarafını değer ≤ 0.66 verirse (iddaa oranı × Volkano adil ihtimali; iddaa'nın normal payıyla ~0.78) — futboldaki Ucuz A/Ü gibi, güç = aynı anda ucuzlayan pazar sayısı. 📉 BAREM: ana barem 75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynarsa. Her sinyalde Volkano'nun aynı taraf barem ve ±1/±2 oranları görünür. ⚡ ANİ: iddaa'nın canlı modelinin (Betradar) GERÇEK çizgisi (Alt/Üst tam %50 noktası) tek turda 2+ pazarda aynı yöne oynarsa. Kartta iddaa ve Volkano çizgileri, aradaki fark (Volkano ne kadar geride), Volkano'nun 15/30/60/120 sn'de takip edip etmediği ve Volkano'da oynanacak barem/oran görünür; tuttu/yattı Volkano baremine göre. Bahis yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -34,8 +34,9 @@
 <div class="bk-card {{ 'cik' if s.taraf == 'Üst' else 'dus' }}"><div class="bk-t">{{ s.mac }}</div>{% if s.lig %}<div class="bk-l">{{ s.lig }}</div>{% endif %}
 <div class="bk-m" style="margin:3px 0 0">{{ s.saat }} · {{ s.dk }} · skor {{ s.se }}-{{ s.sd }}{% if s.tip == 'barem' %} · pencerede {{ s.puan_pencere }} sayı{% endif %}</div>
 {% if s.tip == 'ani' %}
-<div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">⚡ ANİ · {{ s.guc }} pazar birden {{ s.taraf }} · turda {{ s.puan_pencere }} sayı</div>
-{% for x in s.hareket %}<div class="bk-m" style="margin:2px 0 0">{{ x.pazar }}: {{ x.eski[0] }} → <b style="color:#fff">{{ x.yeni[0] }}</b> · {{ x.taraf }} {{ x.eski[2] if x.taraf == 'Üst' else x.eski[1] }} → <b style="color:#fff">{{ x.oran }}</b>{% if x.deger %} · değer {{ x.deger }}{% endif %}</div>{% endfor %}
+<div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">⚡ ANİ · {{ s.guc }} pazar {{ s.taraf }}{% if s.oran %} · Volkano {{ s.taraf }} {{ s.cizgi }} @{{ s.oran }}{% endif %}{% if s.fark is not none %} · fark {{ '%+.1f'|format(s.fark) }}{% endif %}</div>
+{% for x in s.hareket %}{% if x.i_yeni is defined %}<div class="bk-m" style="margin:2px 0 0">{{ x.pazar }}: iddaa {{ x.i_eski }} → <b style="color:#fff">{{ x.i_yeni }}</b>{% if x.vk is not none %} · Volkano {{ x.vk }} (fark {{ '%+.1f'|format(x.fark) }}){% endif %}</div>{% else %}<div class="bk-m" style="margin:2px 0 0">{{ x.pazar }}: {{ x.eski[0] }} → {{ x.yeni[0] }} @{{ x.oran }}</div>{% endif %}{% endfor %}
+{% if s.takip and s.takip|length > 1 %}<div class="bk-ch"><span>Volkano takip:</span>{% for k in ['0','15','30','60','120'] %}{% if s.takip[k] is defined %}<span>{{ k }}sn {{ s.takip[k] }}</span>{% endif %}{% endfor %}</div>{% endif %}
 {% elif s.tip == 'ucuz' %}
 <div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">💰 UCUZ · {{ s.pazar_ad }} {{ s.taraf }} {{ s.cizgi }} · iddaa {{ s.oran }} · değer {{ s.deger }} · güç {{ s.guc }}</div>
 {% else %}
