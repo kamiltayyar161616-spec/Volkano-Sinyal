@@ -186,6 +186,7 @@ def vk_oranlar(mer, L, taraf):
 KURAL = {("ucuz", "Alt", "mola"): {3, 4}, ("ucuz", "Alt", "arasi"): {3, 4},     # 20.12 kullanıcı: SADECE Ucuz, SADECE Ç3 + Ç4
          ("ucuz", "Üst", "mola"): {3, 4}, ("ucuz", "Üst", "arasi"): {3, 4}}
 B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.75, 3
+B_DEGER_ALT = 0.50   # 20.12: değer bunun altı/eşiti oynanmaz
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
 _BOYNANAN = set()
@@ -195,9 +196,13 @@ def durus(sabit):
     return "oyun" if sabit < SABIT_SN else "mola" if sabit < 100 else "arasi" if sabit < 300 else "devre"
 
 
-def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd):
+def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd, deger=None):
     d = durus(sabit)
     if ceyrek not in KURAL.get((tip, taraf, d), ()):
+        return
+    if tip == "ucuz" and (deger is None or deger <= B_DEGER_ALT):      # 20.12 değer analizi: ≤0.50 3/3 yattı (bayat oran)
+        return
+    if tip == "ucuz" and taraf == "Üst" and st == 140:                   # 20.12: Üst MAÇ toplamı %41 / -%14 -> kapalı (Üst sadece ev/dep)
         return
     a = (iid, tip, taraf, ceyrek)
     if a in _BOYNANAN or sum(1 for x in _BOYNANAN if x[0] == iid) >= 3:
@@ -347,7 +352,7 @@ def tur(c):
                            json.dumps([{"pazar": PAZAR[x[0]][0], "barem": x[1], "taraf": x[2], "oran": x[3], "deger": x[4]} for x in ayni], ensure_ascii=False),
                            "ucuz", st, taraf, L, od, dv, json.dumps(vk_oranlar(mer, L, taraf))))
                 log(f"🏀💰 UCUZ {mac} | {dk} {se}-{sd} | {PAZAR[st][0]} {taraf} {L} iddaa {od} · değer {dv} · güç {guc}")
-                bahis_dene(c, iid, str(e.get("bri")), "ucuz", taraf, st, L, len(q), sabit, mac, se, sd)
+                bahis_dene(c, iid, str(e.get("bri")), "ucuz", taraf, st, L, len(q), sabit, mac, se, sd, dv)
         # SİNYAL 0: ANİ — iddaa'nın (Betradar modelinin) GERÇEK çizgisi tek turda ≥2 pazarda aynı yöne oynadı.
         #   Fırsat: o an Volkano çizgisi ne kadar geride (fark) ve sonraki 15/30/60/120 sn'de Volkano takip ediyor mu
         M = {st: medyan(L_, PAZAR[st][2]) for st, L_ in P.items()}
