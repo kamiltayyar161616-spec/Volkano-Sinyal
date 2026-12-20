@@ -29,6 +29,19 @@ VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ESIK_D = 0.66
 PENCERE, TEKRAR, BITTI_SN = 75, 120, 600
 H, SON_SIN, VK = {}, {}, {"t": 0, "ed": {}}
+LIG = {"t": 0, "ad": {}}
+
+
+def lig_ad(ci):
+    """iddaa lig numarası -> "BE · Belçika Erkekler 1. Ligi" (saatlik önbellek)"""
+    if time.time() - LIG["t"] > 3600 or (ci and ci not in LIG["ad"] and time.time() - LIG["t"] > 300):
+        try:
+            L = U.SI.get("https://sportsbookv2.iddaa.com/sportsbook/competitions?st=2", timeout=15).json().get("data") or []
+            LIG["ad"] = {x.get("i"): (x.get("n") or x.get("sn") or "") for x in L}
+        except Exception as ex:
+            log("lig listesi okunamadı", repr(ex)[:100])
+        LIG["t"] = time.time()
+    return LIG["ad"].get(ci, "")
 
 
 def log(*a):
@@ -137,7 +150,7 @@ def tur(c):
     now = int(time.time())
     E = [e for e in (U.SI.get(EVENTS, timeout=15).json().get("data", {}).get("events", []) or []) if e.get("il")]
     VKD = vk_yukle()
-    canli = 0
+    canli = esl = 0
     for e in E:
         iid = e.get("i")
         try:
@@ -155,11 +168,14 @@ def tur(c):
         if not P:
             continue
         canli += 1
-        mac, lig = f"{e.get('hn')} - {e.get('an')}", str(d.get("ci") or "")
+        mac, lig = f"{e.get('hn')} - {e.get('an')}", lig_ad(e.get("ci"))
         q = (sc.get("ht") or {}).get("qs") or []
         dk = f"Ç{len(q)}" if q else ""
         vk = VKD.get(str(e.get("bri"))) or {}
-        c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, se=excluded.se, sd=excluded.sd, sc=excluded.sc, bitti=0",
+        esl += bool(vk)
+        if lig:
+            c.execute("UPDATE sinyal SET lig=? WHERE iid=? AND (lig IS NULL OR lig='' OR lig GLOB '[0-9]*')", (lig, iid))
+        c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, lig=excluded.lig, se=excluded.se, sd=excluded.sd, sc=excluded.sc, bitti=0",
                   (iid, mac, lig, now, now, se, sd, json.dumps(sc, ensure_ascii=False)[:2000]))
         # değer: her iddaa Alt/Üst tarafı × Volkano adil ihtimali
         D, ucuz = {}, []
@@ -227,7 +243,7 @@ def tur(c):
         c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))
         H.pop(iid, None)
     c.commit()
-    return len(E), canli, len(VKD)
+    return len(E), canli, esl
 
 
 def sonuc(s):
