@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}SAHA — Basket{% endblock %}
 {% block page_tag %}BASKET{% endblock %}
-{% block subtitle %}iddaa'daki bütün canlı basket maçlarında Alt/Üst baremleri izlenir: maç toplamı, ev/deplasman takım toplamı, yarı/çeyrek toplamı. Aynı maç Volkano'da (Betradar kimliğiyle) bulunur; Volkano'nun barem merdiveninden marjsız ADİL ihtimal çıkar. 💰 UCUZ: iddaa bir Alt/Üst tarafını değer ≤ 0.66 verirse (iddaa oranı × Volkano adil ihtimali; iddaa'nın normal payıyla ~0.78) — futboldaki Ucuz A/Ü gibi, güç = aynı anda ucuzlayan pazar sayısı. 📉 BAREM: ana barem 75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynarsa. Her sinyalde Volkano'nun aynı taraf barem ve ±1/±2 oranları görünür. Bahis yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
+{% block subtitle %}iddaa'daki bütün canlı basket maçlarında Alt/Üst baremleri izlenir: maç toplamı, ev/deplasman takım toplamı, yarı/çeyrek toplamı. Aynı maç Volkano'da (Betradar kimliğiyle) bulunur; Volkano'nun barem merdiveninden marjsız ADİL ihtimal çıkar. 💰 UCUZ: iddaa bir Alt/Üst tarafını değer ≤ 0.66 verirse (iddaa oranı × Volkano adil ihtimali; iddaa'nın normal payıyla ~0.78) — futboldaki Ucuz A/Ü gibi, güç = aynı anda ucuzlayan pazar sayısı. 📉 BAREM: ana barem 75 sn'de maç toplamı ≥4 / takım-yarı ≥3 sayı oynarsa. Her sinyalde Volkano'nun aynı taraf barem ve ±1/±2 oranları görünür. ⚡ ANİ: tek turda (≤15 sn) 2+ pazar aynı yöne birden düşerse — güç = pazar sayısı, her pazarın yeni baremi, oranı ve değeri görünür. Bahis yok, sadece kayıt. Sayfa 20 sn'de yenilenir.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sessiz) return; window.__sessiz = 1;
@@ -29,11 +29,14 @@
 </style>
 {% endblock %}
 {% block content %}
-<div class="bk-m">Son güncelleme {{ d.yas }} sn önce{% if d.yas > 120 %} · <span style="color:#ff5a4f">basket botu çalışmıyor olabilir</span>{% endif %} · iddaa canlı basket {{ d.iddaa_basket or 0 }} · oynanan {{ d.canli_mac or 0 }} · Volkano eşleşen {{ d.vk_mac or 0 }}{% if d.toplam %} · sinyal {{ d.toplam.sinyal }} (ucuz {{ d.toplam.ucuz }}) · biten {{ d.toplam.biten }}{% endif %}</div>
+<div class="bk-m">Son güncelleme {{ d.yas }} sn önce{% if d.yas > 120 %} · <span style="color:#ff5a4f">basket botu çalışmıyor olabilir</span>{% endif %} · iddaa canlı basket {{ d.iddaa_basket or 0 }} · oynanan {{ d.canli_mac or 0 }} · Volkano eşleşen {{ d.vk_mac or 0 }}{% if d.toplam %} · sinyal {{ d.toplam.sinyal }} (ani {{ d.toplam.ani or 0 }} · ucuz {{ d.toplam.ucuz }}) · biten {{ d.toplam.biten }}{% endif %}</div>
 {% macro kart(s) %}
 <div class="bk-card {{ 'cik' if s.taraf == 'Üst' else 'dus' }}"><div class="bk-t">{{ s.mac }}</div>{% if s.lig %}<div class="bk-l">{{ s.lig }}</div>{% endif %}
 <div class="bk-m" style="margin:3px 0 0">{{ s.saat }} · {{ s.dk }} · skor {{ s.se }}-{{ s.sd }}{% if s.tip == 'barem' %} · pencerede {{ s.puan_pencere }} sayı{% endif %}</div>
-{% if s.tip == 'ucuz' %}
+{% if s.tip == 'ani' %}
+<div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">⚡ ANİ · {{ s.guc }} pazar birden {{ s.taraf }} · turda {{ s.puan_pencere }} sayı</div>
+{% for x in s.hareket %}<div class="bk-m" style="margin:2px 0 0">{{ x.pazar }}: {{ x.eski[0] }} → <b style="color:#fff">{{ x.yeni[0] }}</b> · {{ x.taraf }} {{ x.eski[2] if x.taraf == 'Üst' else x.eski[1] }} → <b style="color:#fff">{{ x.oran }}</b>{% if x.deger %} · değer {{ x.deger }}{% endif %}</div>{% endfor %}
+{% elif s.tip == 'ucuz' %}
 <div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">💰 UCUZ · {{ s.pazar_ad }} {{ s.taraf }} {{ s.cizgi }} · iddaa {{ s.oran }} · değer {{ s.deger }} · güç {{ s.guc }}</div>
 {% else %}
 <div class="bk-s {{ 'cik' if s.taraf == 'Üst' else 'dus' }}">📉 BAREM {{ s.yon|upper }} · güç {{ s.guc }}{% if s.ana_eski is not none %} · toplam {{ s.ana_eski }} → {{ s.ana_yeni }}{% endif %}</div>
@@ -48,7 +51,7 @@
 
 <div class="bk-h">📊 BAŞARI — sinyal yönünde tuttu mu (biten maçlar, iddaa baremi)</div>
 {% if d.basari %}<div class="bk-w"><table class="bk-tt"><tr><th>tür</th><th>güç</th><th>taraf</th><th>biten</th><th>tuttu</th></tr>
-{% for z in d.basari %}<tr><td>{{ '💰 ucuz' if z.tip == 'ucuz' else '📉 barem' }}</td><td>{{ z.guc }}</td><td>{{ z.taraf }}</td><td>{{ z.n }}</td><td>{{ z.tut }} (%{{ (100 * z.tut / z.n)|round|int }})</td></tr>{% endfor %}
+{% for z in d.basari %}<tr><td>{{ {'ani':'⚡ ani','ucuz':'💰 ucuz'}.get(z.tip, '📉 barem') }}</td><td>{{ z.guc }}</td><td>{{ z.taraf }}</td><td>{{ z.n }}</td><td>{{ z.tut }} (%{{ (100 * z.tut / z.n)|round|int }})</td></tr>{% endfor %}
 </table></div>{% else %}<div class="bk-m">Henüz sonuçlanan sinyal yok — maçlar bittikçe dolacak.</div>{% endif %}
 
 <div class="bk-h">🏁 SONUÇLANAN SİNYALLER ({{ (d.gecmis or [])|length }})</div>

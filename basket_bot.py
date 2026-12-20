@@ -24,12 +24,13 @@ OZET = os.path.join(KOK, "data", "basket_ozet.json")
 EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0&live=true"
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
 TR = timezone(timedelta(hours=3))
-TUR_SN = 25
+TUR_SN = 15
 PAZAR = {140: ("Maç toplamı", 4.0, "t"), 615: ("Ev toplamı", 3.0, "1"), 616: ("Dep toplamı", 3.0, "2"), 64: ("Yarı toplamı", 3.0, None)}
 VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ESIK_D = 0.66
 SABIT_SN = 60      # skor en az bu kadar değişmemiş olmalı (çeyrek/devre arası, mola, serbest atış dışı duraklama)
-SKOR, ONCE = {}, {}  # iid -> (se, sd, değişme anı) · iid -> önceki turda ucuz olan {(st, L, taraf)}
+SKOR, ONCE, ONCEKI = {}, {}, {}  # ONCEKI: iid -> (se, sd, {st: (barem, Alt, Üst)}) bir önceki tur
+ANI_ORAN = 0.08   # aynı baremde bir tarafın oranı tek turda bu kadar düşerse o yöne 'düşüş'  # iid -> (se, sd, değişme anı) · iid -> önceki turda ucuz olan {(st, L, taraf)}
 PENCERE, TEKRAR, BITTI_SN = 75, 120, 600
 H, SON_SIN, VK = {}, {}, {"t": 0, "ed": {}}
 LIG = {"t": 0, "ad": {}}
@@ -227,6 +228,45 @@ def tur(c):
                            json.dumps([{"pazar": PAZAR[x[0]][0], "barem": x[1], "taraf": x[2], "oran": x[3], "deger": x[4]} for x in ayni], ensure_ascii=False),
                            "ucuz", st, taraf, L, od, dv, json.dumps(vk_oranlar(mer, L, taraf))))
                 log(f"🏀💰 UCUZ {mac} | {dk} {se}-{sd} | {PAZAR[st][0]} {taraf} {L} iddaa {od} · değer {dv} · güç {guc}")
+        # SİNYAL 0: ANİ — TEK turda (≤15 sn) kaç pazar AYNI yöne birden düştü (futboldaki 3+ gibi) ve hangi değere
+        on = ONCEKI.get(iid)
+        ONCEKI[iid] = (se, sd, A)
+        if on:
+            se1, sd1, A1 = on
+            yonler = {}
+            for st, (L, a, u) in A.items():
+                if st not in A1:
+                    continue
+                L1, a1, u1 = A1[st]
+                if L != L1:
+                    y = "Üst" if L > L1 else "Alt"          # barem çıktı = Üst'e para / indi = Alt'a para
+                elif u1 - u >= ANI_ORAN:
+                    y = "Üst"
+                elif a1 - a >= ANI_ORAN:
+                    y = "Alt"
+                else:
+                    continue
+                k_ = PAZAR[st][2]
+                pu = p_ust(vk.get(k_) if k_ else None, L)
+                od = u if y == "Üst" else a
+                yonler.setdefault(y, []).append({"st": st, "pazar": PAZAR[st][0], "eski": [L1, a1, u1], "yeni": [L, a, u], "taraf": y, "oran": od,
+                                                 "deger": round(od * (pu if y == "Üst" else 1 - pu), 3) if pu is not None else None})
+            for y, Lm in yonler.items():
+                if len(Lm) < 2:
+                    continue
+                ss = SON_SIN.get((iid, "ani"))
+                if ss and ss[1] == y and now - ss[0] < TEKRAR:
+                    continue
+                SON_SIN[(iid, "ani")] = (now, y)
+                ana = next((x for x in Lm if x["st"] == 140), Lm[0])
+                dv = [x["deger"] for x in Lm if x["deger"] is not None]
+                pp = (se + sd) - (se1 + sd1)
+                c.execute("""INSERT INTO sinyal (iid, t, mac, lig, dk, se, sd, yon, guc, ana_eski, ana_yeni, delta, puan_pencere, js, tip, pazar, taraf, cizgi, oran, deger, vk)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (iid, now, mac, lig, dk, se, sd, "çıkış" if y == "Üst" else "düşüş", len(Lm), ana["eski"][0], ana["yeni"][0],
+                           round(ana["yeni"][0] - ana["eski"][0], 1), pp, json.dumps(Lm, ensure_ascii=False), "ani", ana["st"], y, ana["yeni"][0], ana["oran"],
+                           min(dv) if dv else None, json.dumps(vk_oranlar(vk.get(PAZAR[ana["st"]][2]) if PAZAR[ana["st"]][2] else None, ana["yeni"][0], y))))
+                log(f"🏀⚡ ANİ {mac} | {dk} {se}-{sd} | {len(Lm)} pazar birden {y} · " + " · ".join(f"{x['pazar']} {x['eski'][0]}→{x['yeni'][0]} @{x['oran']}" + (f" d{x['deger']}" if x['deger'] else "") for x in Lm) + f" · turda {pp} sayı")
         # SİNYAL 2: barem hareketi
         eski = [x for x in Lh if 40 <= now - x[0] <= PENCERE] or [x for x in Lh if now - x[0] > PENCERE][-1:]
         if not eski:
@@ -291,8 +331,8 @@ def ozet(c, n_ev, n_canli, n_vk):
     out = {"at": int(now), "canli_mac": n_canli, "iddaa_basket": n_ev, "vk_mac": n_vk, "esik": ESIK_D,
            "canli": [s for s in S if now - s["t"] <= 1800 and s["sonuc_t"] is None][:50],
            "gecmis": [s for s in S if s["sonuc_t"] is not None][:60],
-           "basari": sorted(G.values(), key=lambda z: (z["tip"] != "ucuz", z["guc"], z["taraf"]), reverse=False),
-           "toplam": {"sinyal": len(S), "biten": sum(1 for s in S if s["sonuc_t"]), "ucuz": sum(1 for s in S if s["tip"] == "ucuz")}}
+           "basari": sorted(G.values(), key=lambda z: ({"ani": 0, "ucuz": 1}.get(z["tip"], 2), z["guc"], z["taraf"]), reverse=False),
+           "toplam": {"sinyal": len(S), "biten": sum(1 for s in S if s["sonuc_t"]), "ucuz": sum(1 for s in S if s["tip"] == "ucuz"), "ani": sum(1 for s in S if s["tip"] == "ani")}}
     json.dump(out, open(OZET + ".tmp", "w"), ensure_ascii=False); os.replace(OZET + ".tmp", OZET)
 
 
