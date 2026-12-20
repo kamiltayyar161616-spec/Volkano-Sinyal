@@ -334,43 +334,114 @@ def tur(c):
     for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=0 AND son_t < ?", (now - BITTI_SN,)).fetchall():
         if iid in listede:
             continue                                     # hâlâ canlı listede (uzun ara) — bitmedi
-        f = son_skor(iid)
-        kesin = 1 if f else 2                            # 2 = detay yok, her turda güncellenen SON GÖRÜLEN skor (pazar kapalıyken de takip edildi)
-        if f:
-            se, sd = max(se, f[0]), max(sd, f[1])
-        c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (se, sd, iid))
-        c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=?, kesin=? WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, kesin, iid))
-        c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))
+        c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))   # sonuç teyit() ile Goaloo/NowGoal maç sonu listesinden
         H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None); ONCEKI.pop(iid, None)
         for sid in [k for k, v in TAKIP.items() if v[0] == iid]:
             c.execute("UPDATE sinyal SET takip=? WHERE id=?", (json.dumps(TAKIP.pop(sid)[3]), sid))
+    teyit(c, now)
     c.commit()
     return len(E), canli, esl
 
 
-def son_skor(iid):
-    """maç canlı listeden düştükten sonra detaydan son skor (yoksa None)"""
+GL_URL = "https://live.goaloo.live/gf/nba/us.xml"   # Goaloo/NowGoal basket listesi: dün+bugün+yarın, durum (-1 = bitti), maç sonu skoru
+GL = {"t": 0, "M": []}
+TEYIT_SN, YEDEK_SN = 120, 3 * 3600   # teyit denemesi aralığı · Goaloo'da bulunamazsa son görülen skorla kapatma süresi
+_STOP = {"fc", "bc", "bk", "kk", "cb", "club", "basket", "basketball", "team", "the", "de", "of", "sc", "ac", "as", "us"}
+
+
+def gl_liste():
+    if time.time() - GL["t"] < TEYIT_SN - 10:
+        return GL["M"]
+    import re, requests
+    M = []
     try:
-        sc = (U.SI.get(DETAY.format(iid), timeout=10).json().get("data") or {}).get("sc") or {}
-        return int(sc["ht"]["c"]), int(sc["at"]["c"])
-    except Exception:
-        return None
+        b = requests.get(GL_URL, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120 Safari/537.36",
+                                          "Referer": "https://live.goaloo.live/basketball"}, timeout=20).text
+        for satir in re.findall(r"<h><!\[CDATA\[(.*?)\]\]></h>", b, re.S):
+            x = satir.split("^")
+            if len(x) < 13 or not x[0].isdigit():
+                continue
+            t = [int(v) for v in re.findall(r"\d+", x[4])]
+            if len(t) < 6:
+                continue
+            ko = datetime(t[0], t[1], t[3], t[4], t[5], tzinfo=timezone.utc).timestamp()     # JS ayı: "2026,12-1,20,..."
+            try:
+                M.append({"id": x[0], "ko": ko, "st": int(x[5]), "lig": x[1], "ev": re.sub(r"\[[^\]]*\]$", "", x[8]).strip(),
+                          "dep": re.sub(r"\[[^\]]*\]$", "", x[10]).strip(), "h": int(x[11]), "a": int(x[12])})
+            except ValueError:
+                continue
+        GL.update(t=time.time(), M=M)
+        log(f"Goaloo listesi {len(M)} maç · biten {sum(1 for m in M if m['st'] == -1)}")
+    except Exception as ex:
+        log("Goaloo okunamadı", repr(ex)[:120]); GL["t"] = time.time()
+    return GL["M"]
+
+
+def _nz(x):
+    import re
+    x = re.sub(r"[^a-z0-9]+", " ", (x or "").lower())
+    return " ".join(w for w in x.split() if w not in _STOP)
+
+
+def _benz(a, b):
+    from difflib import SequenceMatcher
+    a, b = _nz(a), _nz(b)
+    if not a or not b:
+        return 0.0
+    if a in b or b in a:
+        return 0.95
+    r = SequenceMatcher(None, a, b).ratio()
+    A, B = [w for w in a.split() if len(w) >= 3], [w for w in b.split() if len(w) >= 3]
+    if A and B:
+        ort = sum(1 for x in A if any(x == y or x.startswith(y[:4]) or y.startswith(x[:4]) or SequenceMatcher(None, x, y).ratio() >= 0.8 for y in B))
+        r = max(r, 0.9 * ort / min(len(A), len(B)))
+    return r
+
+
+def gl_bul(mac, ilk_t, se, sd, M):
+    """iddaa maçı -> Goaloo'daki BİTMİŞ maç: başlama saati iddaa'da ilk görüldüğü andan önce (≤3.5 sa), son görülen skor ≤ maç sonu, isim benzer"""
+    ev, _, dep = mac.partition(" - ")
+    en = None
+    for m in M:
+        if m["st"] != -1 or not (ilk_t - 3.5 * 3600 <= m["ko"] <= ilk_t + 900):
+            continue
+        if m["h"] < se or m["a"] < sd or (m["h"] + m["a"]) - (se + sd) > 120:
+            continue
+        s1, s2 = _benz(ev, m["ev"]), _benz(dep, m["dep"])
+        if min(s1, s2) >= 0.3 and s1 + s2 >= 0.9 and (en is None or s1 + s2 > en[0]):
+            en = (s1 + s2, m)
+    return en[1] if en else None
+
+
+def teyit(c, now):
+    """biten maçların sonucunu Goaloo maç sonu listesinden al (kesin=1); 3 saatte bulunamazsa son görülen skorla (kesin=2)"""
+    if now - GL.get("son_teyit", 0) < TEYIT_SN:
+        return
+    GL["son_teyit"] = now
+    R = c.execute("""SELECT o.iid, o.mac, o.ilk_t, o.son_t, o.se, o.sd FROM olay o WHERE o.bitti=1 AND o.son_t > ?
+                     AND EXISTS (SELECT 1 FROM sinyal s WHERE s.iid=o.iid AND (s.kesin IS NULL OR s.kesin != 1))""", (now - 30 * 3600,)).fetchall()
+    if not R:
+        return
+    M = gl_liste()
+    n1 = n2 = 0
+    for iid, mac, ilk_t, son_t, se, sd in R:
+        m = gl_bul(mac, ilk_t, se, sd, M) if M else None
+        if m:
+            c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (m["h"], m["a"], iid))
+            c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=COALESCE(sonuc_t, ?), kesin=1 WHERE iid=?", (m["h"], m["a"], now, iid))
+            n1 += 1
+        elif now - son_t > YEDEK_SN:
+            c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=?, kesin=2 WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
+            n2 += 1
+    if n1 or n2:
+        log(f"sonuç teyidi: {n1} maç Goaloo maç sonu skoruyla · {n2} maç bulunamadı (son görülen skorla)")
 
 
 def duzelt(c):
-    """20.12: eski sonuçlar son dakikalarda donmuş skorla kapanmıştı -> biten maçların skorunu detaydan yeniden al"""
-    n = d = 0
-    for iid, se, sd in c.execute("SELECT iid, se, sd FROM olay WHERE bitti=1 AND son_t > ?", (time.time() - 3 * 86400,)).fetchall():
-        f = son_skor(iid); n += 1
-        if f and f[0] + f[1] > se + sd:
-            c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (f[0], f[1], iid))
-            c.execute("UPDATE sinyal SET son_se=?, son_sd=?, kesin=1 WHERE iid=?", (f[0], f[1], iid)); d += 1
-        elif f:
-            c.execute("UPDATE sinyal SET kesin=1 WHERE iid=?", (iid,))
-        else:
-            c.execute("UPDATE sinyal SET kesin=0 WHERE iid=? AND kesin IS NULL", (iid,))
+    """bot açılışında: son 30 saatte biten maçlar için Goaloo teyidini hemen dene (eski donmuş skorlar dahil)"""
+    GL["son_teyit"] = 0
+    teyit(c, time.time())
     c.commit()
-    log(f"eski sonuç düzeltme: {n} maç kontrol · {d} maçın skoru güncellendi")
 
 
 def sonuc(s):
