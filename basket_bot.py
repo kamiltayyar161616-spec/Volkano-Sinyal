@@ -181,10 +181,10 @@ def vk_oranlar(mer, L, taraf):
 
 
 # ───────────── BAHİS (20.12 kullanıcı: "sadece + olanlarla başlayalım, yarına kadar deneyelim") ─────────────
-# Zamanlama analizi (42 maç): ROI ≥ +%5 ve n ≥ 5 olan hücreler. Devre arası (⏸300+) hiç oynanmaz. Volkano'da: aynı barem, aynı taraf.
+# Zamanlama analizi (42 maç): Ucuz sinyali, Ç3 ve Ç4, mola / çeyrek arası (ikisi de artıda). Devre arası (⏸300+) hiç oynanmaz. Volkano'da: aynı barem, aynı taraf.
 # Gerçek para YALNIZ /root/volkano-bot/CANLI_BASKET dosyası varsa; yoksa KURU (log + kayıt, gönderim yok).
-KURAL = {("ucuz", "Alt", "mola"): {2, 3, 4}, ("ucuz", "Alt", "arasi"): {1, 3, 4}, ("ucuz", "Üst", "mola"): {1, 3, 4},
-         ("ucuz", "Üst", "arasi"): {3}, ("ani", "Alt", "mola"): {1, 3, 4}, ("ani", "Alt", "arasi"): {2, 4}, ("ani", "Alt", "oyun"): {4}}
+KURAL = {("ucuz", "Alt", "mola"): {3, 4}, ("ucuz", "Alt", "arasi"): {3, 4},     # 20.12 kullanıcı: SADECE Ucuz, SADECE Ç3 + Ç4
+         ("ucuz", "Üst", "mola"): {3, 4}, ("ucuz", "Üst", "arasi"): {3, 4}}
 B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.75, 3
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
