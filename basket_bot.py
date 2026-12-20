@@ -635,6 +635,7 @@ def ozet(c, n_ev, n_canli, n_vk):
 ON_PAZAR = {114: ("Maç toplamı", "t", 140), 619: ("Ev toplamı", "1", 615), 620: ("Dep toplamı", "2", 616)}
 ON_VK = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ON_ESIK, ON_SN = 0.66, 600
+ON_YAKIN, ON_YAKIN_SN = 5400, 120   # 21.12: başlamaya 90 dk kala 2 dk'da bir
 
 
 def on_db(c):
@@ -657,12 +658,15 @@ def _vk_mer(e, k):
     return {L: tuple(v) for L, v in Z.items() if v[0] and v[1]}
 
 
-def on_tur():
+def on_tur(yakin=False):
+    """yakin=True: sadece 90 dk içinde başlayacak maçlar (2 dk'da bir — maça yakın ucuzlama, 21.12 kullanıcı)"""
     import iyms_kars as IK
     c = db(); on_db(c)
     now = int(time.time())
     E = U.SI.get("https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0", timeout=20).json().get("data", {}).get("events", []) or []
-    E = [e for e in E if not e.get("il") and e.get("bri") and (e.get("d") or 0) > now and (e.get("d") or 0) - now < 36 * 3600]
+    E = [e for e in E if not e.get("il") and e.get("bri") and (e.get("d") or 0) > now and (e.get("d") or 0) - now < (ON_YAKIN if yakin else 36 * 3600)]
+    if not E:
+        c.close(); return
     v, _ = IK._vk_fx()
     F = []
     for pf in ("P", ""):
@@ -720,17 +724,22 @@ def on_tur():
                     except sqlite3.IntegrityError:
                         pass
     c.commit(); c.close()
-    log(f"maç önü tur: iddaa {len(E)} · Volkano maç önü {len(F)} · eşleşen {n_esl} · yeni sinyal {n_sin}")
+    if not yakin or n_sin:
+        log(f"maç önü tur{' (90 dk içi)' if yakin else ''}: iddaa {len(E)} · Volkano maç önü {len(F)} · eşleşen {n_esl} · yeni sinyal {n_sin}")
 
 
 def on_dongu():
     time.sleep(30)
+    son_tam = 0
     while True:
+        tam = time.time() - son_tam >= ON_SN
         try:
-            on_tur()
+            on_tur(yakin=not tam)
         except Exception as ex:
             log("maç önü HATA", type(ex).__name__, str(ex)[:200])
-        time.sleep(ON_SN)
+        if tam:
+            son_tam = time.time()
+        time.sleep(ON_YAKIN_SN)
 
 
 def calis():
