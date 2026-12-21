@@ -58,6 +58,8 @@ def log(*a):
 def db():
     c = sqlite3.connect(DB, timeout=30)
     c.execute("CREATE TABLE IF NOT EXISTS olay (iid INTEGER PRIMARY KEY, mac TEXT, lig TEXT, ilk_t INTEGER, son_t INTEGER, se INTEGER, sd INTEGER, sc TEXT, bitti INTEGER DEFAULT 0)")
+    if "bri" not in [r[1] for r in c.execute("PRAGMA table_info(olay)")]:
+        c.execute("ALTER TABLE olay ADD COLUMN bri TEXT")              # 21.12: Volkano sonuç servisi (sr:match:{bri})
     c.execute("CREATE TABLE IF NOT EXISTS an (iid INTEGER, t INTEGER, se INTEGER, sd INTEGER, dk TEXT, ana TEXT, merdiven TEXT)")
     c.execute("CREATE INDEX IF NOT EXISTS an_i ON an (iid, t)")
     c.execute("""CREATE TABLE IF NOT EXISTS sinyal (id INTEGER PRIMARY KEY AUTOINCREMENT, iid INTEGER, t INTEGER, mac TEXT, lig TEXT, dk TEXT,
@@ -346,8 +348,8 @@ def tur(c):
         esl += bool(vk)
         if lig:
             c.execute("UPDATE sinyal SET lig=? WHERE iid=? AND (lig IS NULL OR lig='' OR lig GLOB '[0-9]*')", (lig, iid))
-        c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, lig=excluded.lig, se=MAX(se, excluded.se), sd=MAX(sd, excluded.sd), sc=excluded.sc, bitti=0",
-                  (iid, mac, lig, now, now, se, sd, json.dumps(sc, ensure_ascii=False)[:2000]))
+        c.execute("INSERT INTO olay (iid, mac, lig, ilk_t, son_t, se, sd, sc, bri) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(iid) DO UPDATE SET son_t=excluded.son_t, lig=excluded.lig, se=MAX(se, excluded.se), sd=MAX(sd, excluded.sd), sc=excluded.sc, bri=excluded.bri, bitti=0",
+                  (iid, mac, lig, now, now, se, sd, json.dumps(sc, ensure_ascii=False)[:2000], str(e.get("bri") or "")))
         # değer: her iddaa Alt/Üst tarafı × Volkano adil ihtimali
         D, ucuz = {}, []
         for st, L_ in P.items():
@@ -559,18 +561,47 @@ def gl_bul(mac, son_t, se, sd, M):
     return en[1] if en else None
 
 
+def vk_sonuc(bri):
+    """21.12: Volkano sonuç servisi — sportfeedresultsapi.xtreme.bet/api/public/Results/Sport/sr:match:{bri} -> (ev, dep) maç sonu ya da None.
+    FullTime (type 100) varsa maç bitmiştir. Uzatmalı maçlar log'a yazılır (FullTime uzatmayı içeriyor mu kontrol için)."""
+    if not bri:
+        return None
+    try:
+        import requests
+        d = requests.get(f"https://sportfeedresultsapi.xtreme.bet/api/public/Results/Sport/sr:match:{bri}", timeout=10).json() or {}
+        P = d.get("periods") or []
+        ft = next((p for p in P if p.get("type") == 100), None)
+        if not ft:
+            return None
+        h, a = int(ft["homeScore"]), int(ft["awayScore"])
+        ot = [p for p in P if "over" in str(p.get("typeName", "")).lower()]
+        if ot:                                                 # uzatma: FullTime'ın içerip içermediğini sonra kontrol etmek için log
+            log("Volkano sonuç UZATMA", bri, [(p.get("typeName"), p.get("homeScore"), p.get("awayScore")) for p in P])
+        return h, a
+    except Exception:
+        return None
+
+
 def teyit(c, now):
     """biten maçların sonucunu Goaloo maç sonu listesinden al (kesin=1); 3 saatte bulunamazsa son görülen skorla (kesin=2)"""
     if now - GL.get("son_teyit", 0) < TEYIT_SN:
         return
     GL["son_teyit"] = now
-    R = c.execute("""SELECT o.iid, o.mac, o.ilk_t, o.son_t, o.se, o.sd FROM olay o WHERE o.bitti=1 AND o.son_t > ?
+    R = c.execute("""SELECT o.iid, o.mac, o.ilk_t, o.son_t, o.se, o.sd, o.bri FROM olay o WHERE o.bitti=1 AND o.son_t > ?
                      AND EXISTS (SELECT 1 FROM sinyal s WHERE s.iid=o.iid AND (s.kesin IS NULL OR s.kesin != 1))""", (now - 30 * 3600,)).fetchall()
     if not R:
         return
-    M = gl_liste()
-    n1 = n2 = 0
-    for iid, mac, ilk_t, son_t, se, sd in R:
+    M = None
+    n1 = n2 = n0 = 0
+    for iid, mac, ilk_t, son_t, se, sd, bri in R:
+        v = vk_sonuc(bri)                                  # 21.12: önce Volkano sonuç servisi (Betradar numarasıyla, birebir)
+        if v:
+            c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (v[0], v[1], iid))
+            c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=COALESCE(sonuc_t, ?), kesin=1 WHERE iid=?", (v[0], v[1], now, iid))
+            n0 += 1
+            continue
+        if M is None:
+            M = gl_liste()
         m = gl_bul(mac, son_t, se, sd, M) if M else None
         if m:
             c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (m["h"], m["a"], iid))
@@ -579,8 +610,8 @@ def teyit(c, now):
         elif now - son_t > YEDEK_SN:
             c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=?, kesin=2 WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
             n2 += 1
-    if n1 or n2:
-        log(f"sonuç teyidi: {n1} maç Goaloo maç sonu skoruyla · {n2} maç bulunamadı (son görülen skorla)")
+    if n0 or n1 or n2:
+        log(f"sonuç teyidi: {n0} maç Volkano sonuç servisi · {n1} maç Goaloo · {n2} maç bulunamadı (son görülen skorla)")
 
 
 def duzelt(c):
