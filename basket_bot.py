@@ -716,7 +716,7 @@ def on_tur(yakin=False):
     c = db(); on_db(c)
     now = int(time.time())
     E = U.SI.get("https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0", timeout=20).json().get("data", {}).get("events", []) or []
-    E = [e for e in E if not e.get("il") and e.get("bri") and (e.get("d") or 0) > now and (e.get("d") or 0) - now < (ON_YAKIN if yakin else 36 * 3600)]
+    E = [e for e in E if e.get("bri") and (e.get("d") or 0) > now and (e.get("d") or 0) - now < (ON_YAKIN if yakin else 36 * 3600)]
     if not E:
         c.close(); return
     v, _ = IK._vk_fx()
