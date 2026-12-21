@@ -187,10 +187,11 @@ def vk_oranlar(mer, L, taraf):
 # Gerçek para YALNIZ /root/volkano-bot/CANLI_BASKET dosyası varsa; yoksa KURU (log + kayıt, gönderim yok).
 KURAL = {("ucuz", "Alt", "mola"): {3, 4}, ("ucuz", "Alt", "arasi"): {3, 4},     # 20.12 kullanıcı: SADECE Ucuz, SADECE Ç3 + Ç4
          ("ucuz", "Üst", "mola"): {3, 4}, ("ucuz", "Üst", "arasi"): {3, 4}}
-B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.75, 3
+B_TUTAR, B_MIN_ORAN, B_DENEME = 0.50, 1.50, 3   # 21.12: +3 barem Alt, alt oran 1.50
+B_BAREM_EK = 3   # 21.12 kullanıcı: Alt sinyaline Volkano'da 3 sayı YUKARI barem (156.5 Alt sinyali -> 159.5 Alt)
 B_SABIR = 180        # 21.12 kullanıcı: onaylanmayan / pazar kapalı bahis, skor değişmediği sürece 3 dk boyunca 4 sn'de bir tekrar
 B_DEGER_ALT = 0.50
-BAHIS_AKTIF = False   # 21.12 kullanıcı: basket bahsi DURDU (snapshot oranları şişik çıktı) — sadece kayıt   # 20.12: değer bunun altı/eşiti oynanmaz
+BAHIS_AKTIF = True    # 21.12 kullanıcı: Ucuz ALT +3 barem ile açıldı (gerçek para yine CANLI_BASKET dosyasıyla)   # 20.12: değer bunun altı/eşiti oynanmaz
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
 _BOYNANAN = set()
@@ -222,7 +223,7 @@ def taze_al(sid, bri, st, L, taraf):
                         continue
                     for b in pz.get("b", []) or []:
                         bl, od = num(b.get("bl")), num(b.get("od"))
-                        if bl is not None and od and str(b.get("id")).lower() == yid and abs(bl - L) <= 2:
+                        if bl is not None and od and str(b.get("id")).lower() == yid and abs(bl - L) <= 6:   # 21.12: ±6 barem kaydı
                             z.setdefault(f"{bl - L:+.0f}" if bl != L else "+0", [bl, od])
             z["t"] = int(time.time())
             TAZE[sid] = z
@@ -236,18 +237,14 @@ def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd, deger
     if not BAHIS_AKTIF:
         return
     d = durus(sabit)
-    if ceyrek not in KURAL.get((tip, taraf, d), ()):
-        return
-    if tip == "ucuz" and (deger is None or deger <= B_DEGER_ALT):      # 20.12 değer analizi: ≤0.50 3/3 yattı (bayat oran)
-        return
-    if tip == "ucuz" and taraf == "Üst" and st == 140:                   # 20.12: Üst MAÇ toplamı %41 / -%14 -> kapalı (Üst sadece ev/dep)
+    if not (tip == "ucuz" and taraf == "Alt"):              # 21.12 kullanıcı: SADECE Ucuz ALT, her çeyrek/duruş, Volkano'da sinyal baremi + B_BAREM_EK
         return
     a = (iid, tip, taraf, ceyrek)
     if a in _BOYNANAN or sum(1 for x in _BOYNANAN if x[0] == iid) >= 3:
         return
     _BOYNANAN.add(a)
     import threading
-    threading.Thread(target=_bahis_kol, args=(iid, bri, tip, taraf, st, L, ceyrek, d, mac, se, sd), daemon=True).start()
+    threading.Thread(target=_bahis_kol, args=(iid, bri, tip, taraf, st, L + B_BAREM_EK, ceyrek, d, mac, se, sd), daemon=True).start()   # +3 barem
 
 
 def _vk_bet(bri, st, L, taraf):
