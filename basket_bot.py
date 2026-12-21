@@ -199,7 +199,7 @@ B_DEGER_ALT = 0.50
 BAHIS_AKTIF = True    # 21.12 kullanıcı: Ucuz ALT +3 barem ile açıldı (gerçek para yine CANLI_BASKET dosyasıyla)   # 20.12: değer bunun altı/eşiti oynanmaz
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
-_BOYNANAN = set()
+_BOYNANAN, _BDURUS = set(), set()
 
 
 def durus(sabit):
@@ -247,7 +247,10 @@ def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd, deger
     a = (iid, tip, taraf, ceyrek)
     if a in _BOYNANAN or sum(1 for x in _BOYNANAN if x[0] == iid) >= 3:
         return
+    if (iid, se, sd) in _BDURUS:          # 22.12: aynı duruşta (skor değişmeden) 2. bahis yok — çeyrek arasında iddaa Ç numarasını değiştirince çift bahis oluyordu
+        return
     _BOYNANAN.add(a)
+    _BDURUS.add((iid, se, sd))
     import threading
     threading.Thread(target=_bahis_kol, args=(iid, bri, tip, taraf, st, L + B_BAREM_EK, ceyrek, d, mac, se, sd), daemon=True).start()   # +3 barem
 
