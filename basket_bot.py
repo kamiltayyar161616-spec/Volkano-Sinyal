@@ -29,6 +29,8 @@ PAZAR = {140: ("Maç toplamı", 4.0, "t"), 615: ("Ev toplamı", 3.0, "1"), 616: 
 VK_PAZAR = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
 ESIK_D = 0.66
 BAREM_AKTIF = False   # 20.12 kullanıcı: barem sinyali kapalı (95 sinyal %40, ROI -%21)
+ADAY_SN = 25       # 22.12 kullanıcı: "60 sn fazla değil mi" — 25..60 sn duruşta ucuz Alt adayları ayrı kaydedilir (bahis YOK), sonra karşılaştırılır
+ADAY = {}          # iid -> kaydedilen duruşun başlangıcı (her duruşta en fazla 1 aday)
 SABIT_SN = 60      # skor en az bu kadar değişmemiş olmalı (çeyrek/devre arası, mola, serbest atış dışı duraklama)
 SKOR, ONCE, ONCEKI = {}, {}, {}  # ONCEKI: iid -> (se, sd, {st: (barem, Alt, Üst)}) bir önceki tur
 ANI_ESIK = {140: 1.5, 615: 1.0, 616: 1.0, 64: 1.0}   # iddaa GERÇEK çizgisi tek turda bu kadar oynarsa
@@ -67,6 +69,9 @@ def db():
                  son_se INTEGER, son_sd INTEGER, sonuc_t INTEGER)""")
     c.execute("""CREATE TABLE IF NOT EXISTS bahis (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, iid INTEGER, mac TEXT, tip TEXT, taraf TEXT,
                  pazar INTEGER, cizgi REAL, ceyrek INTEGER, durus TEXT, se INTEGER, sd INTEGER, oran REAL, kabul REAL, durum TEXT, neden TEXT, ticket TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS aday (id INTEGER PRIMARY KEY AUTOINCREMENT, iid INTEGER, t INTEGER, mac TEXT, lig TEXT, ceyrek INTEGER,
+                 sabit INTEGER, se INTEGER, sd INTEGER, pazar INTEGER, taraf TEXT, cizgi REAL, oran REAL, deger REAL, vk_taze TEXT,
+                 son_se INTEGER, son_sd INTEGER, kesin INTEGER)""")   # 22.12: skor ADAY_SN..SABIT_SN sn duruyorken ucuz Alt — SADECE KAYIT, bahis yok
     var = [r[1] for r in c.execute("PRAGMA table_info(sinyal)")]
     for k, tip in (("tip", "TEXT"), ("pazar", "INTEGER"), ("taraf", "TEXT"), ("cizgi", "REAL"), ("oran", "REAL"), ("deger", "REAL"), ("vk", "TEXT"), ("takip", "TEXT"), ("fark", "REAL"), ("kesin", "INTEGER"), ("vk_taze", "TEXT")):
         if k not in var:
@@ -201,10 +206,10 @@ def durus(sabit):
     return "oyun" if sabit < SABIT_SN else "mola" if sabit < 100 else "arasi" if sabit < 300 else "devre"
 
 
-TAZE = {}
+TAZE, TAZE_A = {}, {}   # TAZE_A: aday tablosu için
 
 
-def taze_al(sid, bri, st, L, taraf):
+def taze_al(sid, bri, st, L, taraf, hedef=None):
     """21.12: sinyal anında Volkano maç sayfasından (GetEventMarkets) aynı taraf için barem ve ±1/±2 GERÇEK oranları -> sinyal.vk_taze"""
     def kol():
         try:
@@ -226,7 +231,7 @@ def taze_al(sid, bri, st, L, taraf):
                         if bl is not None and od and str(b.get("id")).lower() == yid and abs(bl - L) <= 6:   # 21.12: ±6 barem kaydı
                             z.setdefault(f"{bl - L:+.0f}" if bl != L else "+0", [bl, od])
             z["t"] = int(time.time())
-            TAZE[sid] = z
+            (TAZE if hedef is None else hedef)[sid] = z
         except Exception:
             pass
     import threading
@@ -374,6 +379,19 @@ def tur(c):
         simdi = {(x[0], x[1], x[2]) for x in ucuz}
         onceki = ONCE.get(iid, set())
         ONCE[iid] = simdi
+        # 22.12 ADAY (sadece kayıt): skor ADAY_SN..SABIT_SN sn duruyor, Volkano duruştan sonra okunmuş, Alt 2 tur üst üste ucuz
+        if ADAY_SN <= sabit < SABIT_SN and VK["t"] > sk[2] + 5 and ADAY.get(iid) != sk[2]:
+            ad = [x for x in ucuz if x[2] == "Alt" and (x[0], x[1], x[2]) in onceki and x[0] != 64]
+            if ad:
+                ADAY[iid] = sk[2]
+                a_st, a_L, _, a_od, a_dv, _ = min(ad, key=lambda x: x[4])
+                try:
+                    cur_a = c.execute("INSERT INTO aday (iid, t, mac, lig, ceyrek, sabit, se, sd, pazar, taraf, cizgi, oran, deger) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                      (iid, now, mac, lig, len(q), sabit, se, sd, a_st, "Alt", a_L, a_od, a_dv))
+                    taze_al(cur_a.lastrowid, str(e.get("bri")), a_st, a_L, "Alt", TAZE_A)
+                    log(f"🏀🔎 ADAY {mac} | Ç{len(q)} ⏸{sabit}sn {se}-{sd} | {PAZAR[a_st][0]} Alt {a_L} iddaa {a_od} · değer {a_dv} (kayıt, bahis yok)")
+                except Exception as ex:
+                    log("ADAY hata", ex)
         guvenli = sabit >= SABIT_SN and VK["t"] > sk[2] + 5
         ucuz = [x for x in ucuz if (x[0], x[1], x[2]) in onceki] if guvenli else []
         if ucuz:
@@ -475,11 +493,13 @@ def tur(c):
         if iid in listede:
             continue                                     # hâlâ canlı listede (uzun ara) — bitmedi
         c.execute("UPDATE olay SET bitti=1 WHERE iid=?", (iid,))   # sonuç teyit() ile Goaloo/NowGoal maç sonu listesinden
-        H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None); ONCEKI.pop(iid, None)
+        H.pop(iid, None); SKOR.pop(iid, None); ONCE.pop(iid, None); ONCEKI.pop(iid, None); ADAY.pop(iid, None)
         for sid in [k for k, v in TAKIP.items() if v[0] == iid]:
             c.execute("UPDATE sinyal SET takip=? WHERE id=?", (json.dumps(TAKIP.pop(sid)[3]), sid))
     for sid, z in list(TAZE.items()):                    # 21.12: arka planda okunan taze Volkano oranları
         c.execute("UPDATE sinyal SET vk_taze=? WHERE id=?", (json.dumps(z), sid)); TAZE.pop(sid, None)
+    for aid, z in list(TAZE_A.items()):
+        c.execute("UPDATE aday SET vk_taze=? WHERE id=?", (json.dumps(z), aid)); TAZE_A.pop(aid, None)
     teyit(c, now)
     c.commit()
     return len(E), canli, esl
@@ -585,7 +605,8 @@ def teyit(c, now):
         return
     GL["son_teyit"] = now
     R = c.execute("""SELECT o.iid, o.mac, o.ilk_t, o.son_t, o.se, o.sd, o.bri FROM olay o WHERE o.bitti=1 AND o.son_t > ?
-                     AND EXISTS (SELECT 1 FROM sinyal s WHERE s.iid=o.iid AND (s.kesin IS NULL OR s.kesin != 1))""", (now - 30 * 3600,)).fetchall()
+                     AND (EXISTS (SELECT 1 FROM sinyal s WHERE s.iid=o.iid AND (s.kesin IS NULL OR s.kesin != 1))
+                          OR EXISTS (SELECT 1 FROM aday a WHERE a.iid=o.iid AND (a.kesin IS NULL OR a.kesin != 1)))""", (now - 30 * 3600,)).fetchall()
     if not R:
         return
     M = None
@@ -595,6 +616,7 @@ def teyit(c, now):
         if v:
             c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (v[0], v[1], iid))
             c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=COALESCE(sonuc_t, ?), kesin=1 WHERE iid=?", (v[0], v[1], now, iid))
+            c.execute("UPDATE aday SET son_se=?, son_sd=?, kesin=1 WHERE iid=?", (v[0], v[1], iid))
             n0 += 1
             continue
         if M is None:
@@ -603,9 +625,11 @@ def teyit(c, now):
         if m:
             c.execute("UPDATE olay SET se=?, sd=? WHERE iid=?", (m["h"], m["a"], iid))
             c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=COALESCE(sonuc_t, ?), kesin=1 WHERE iid=?", (m["h"], m["a"], now, iid))
+            c.execute("UPDATE aday SET son_se=?, son_sd=?, kesin=1 WHERE iid=?", (m["h"], m["a"], iid))
             n1 += 1
         elif now - son_t > YEDEK_SN:
             c.execute("UPDATE sinyal SET son_se=?, son_sd=?, sonuc_t=?, kesin=2 WHERE iid=? AND sonuc_t IS NULL", (se, sd, now, iid))
+            c.execute("UPDATE aday SET son_se=?, son_sd=?, kesin=2 WHERE iid=? AND kesin IS NULL", (se, sd, iid))
             n2 += 1
     if n0 or n1 or n2:
         log(f"sonuç teyidi: {n0} maç Volkano sonuç servisi · {n1} maç Goaloo · {n2} maç bulunamadı (son görülen skorla)")
