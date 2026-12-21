@@ -25,7 +25,7 @@ def tablo(b, k):
         L = G[g]; print(f"{str(g):<26}{len(L):>4}{100*sum(x['tut'] for x in L)/len(L):>7.0f}%{100*sum(x['roi'] for x in L)/len(L):>6.0f}%{sum(x['vo'] for x in L)/len(L):>8.2f}")
 tablo("TÜMÜ", lambda r: "tümü")
 tablo("PAZAR × TARAF", lambda r: (r["pz"], r["taraf"]))
-tablo("DEĞER", lambda r: "≤0.55" if r["dv"] <= .55 else "0.55-0.60" if r["dv"] <= .60 else "0.60-0.66")
+tablo("DEĞER", lambda r: "≤0.75" if r["dv"] <= .75 else "0.75-0.76" if r["dv"] <= .76 else "0.76-0.77")
 tablo("MAÇA KALAN SÜRE (sinyal ilk göründüğünde)", lambda r: "a <30 dk" if r["sa"] < .5 else "b 30-90 dk" if r["sa"] < 1.5 else "c 1.5-6 sa" if r["sa"] < 6 else "d 6-12 sa" if r["sa"] < 12 else "e 12+ sa")
 tablo("MAÇA YAKIN (<90 dk) · PAZAR × TARAF", lambda r: (r["pz"], r["taraf"]) if r["sa"] < 1.5 else None)
 tablo("VOLKANO ORANI", lambda r: "<1.75" if r["vo"] < 1.75 else "1.75-2.0" if r["vo"] < 2 else "2.0+")
@@ -48,11 +48,11 @@ for iid, (idd, vk) in K.items():
             top = {114: se + sd, 619: se, 620: sd}[st]
             for taraf, od, dv in (("Alt", a, a * (1 - pu)), ("Üst", u, u * pu)):
                 vo = (mer.get(L) or (None, None))[0 if taraf == "Alt" else 1]
-                if dv > 0.66 or not vo or top == L: continue
+                if dv > 0.77 or not vo or top == L: continue
                 tut = top > L if taraf == "Üst" else top < L
                 KR.append(dict(tut=tut, roi=(vo - 1) * 0.88 if tut else -1, vo=vo, dv=dv, pz={114: "maç", 619: "ev", 620: "dep"}[st], taraf=taraf, sa=0))
 R = KR
 print("\n######## KAPANIŞ (başlamadan ≤15 dk önceki son kayıtta ucuz olanlar) ########")
 tablo("KAPANIŞ · TÜMÜ", lambda r: "tümü")
 tablo("KAPANIŞ · PAZAR × TARAF", lambda r: (r["pz"], r["taraf"]))
-tablo("KAPANIŞ · DEĞER", lambda r: "≤0.55" if r["dv"] <= .55 else "0.55-0.60" if r["dv"] <= .60 else "0.60-0.66")
+tablo("KAPANIŞ · DEĞER", lambda r: "≤0.75" if r["dv"] <= .75 else "0.75-0.76" if r["dv"] <= .76 else "0.76-0.77")

@@ -665,7 +665,7 @@ def ozet(c, n_ev, n_canli, n_vk):
 # Her 10 dk bir tur (ayrı iş parçacığı, canlı kaydı yavaşlatmaz). Sonuç: maç canlıya geçince olay tablosu + Goaloo teyidiyle (aynı iid).
 ON_PAZAR = {114: ("Maç toplamı", "t", 140), 619: ("Ev toplamı", "1", 615), 620: ("Dep toplamı", "2", 616)}
 ON_VK = {"t": ("225", "18"), "1": ("227",), "2": ("228",)}
-ON_ESIK, ON_SN = 0.66, 600
+ON_ESIK, ON_SN = 0.77, 600   # 21.12: maç önü değer ortancası 0.80, en düşük %10 ≈ 0.77
 ON_YAKIN, ON_YAKIN_SN = 5400, 120   # 21.12: başlamaya 90 dk kala 2 dk'da bir
 
 
