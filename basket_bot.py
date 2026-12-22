@@ -200,6 +200,7 @@ BAHIS_AKTIF = True    # 21.12 kullanıcı: Ucuz ALT +3 barem ile açıldı (ger�
 B_ANAHTAR = "/root/volkano-bot/CANLI_BASKET"
 VK_MID = {140: ("225", "18"), 615: ("227",), 616: ("228",)}
 _BOYNANAN, _BDURUS = set(), set()
+B_KAPALI_DURUS = {"arasi"}
 
 
 def durus(sabit):
@@ -243,6 +244,8 @@ def bahis_dene(c, iid, bri, tip, taraf, st, L, ceyrek, sabit, mac, se, sd, deger
         return
     d = durus(sabit)
     if not (tip == "ucuz" and taraf == "Alt"):              # 21.12 kullanıcı: SADECE Ucuz ALT, her çeyrek/duruş, Volkano'da sinyal baremi + B_BAREM_EK
+        return
+    if d in B_KAPALI_DURUS:               # 22.12 kullanıcı: çeyrek arası (100-300 sn) bahis yok — gerçek 16 bahis %50, geçmiş 38 sinyal %36
         return
     a = (iid, tip, taraf, ceyrek)
     if a in _BOYNANAN or sum(1 for x in _BOYNANAN if x[0] == iid) >= 3:
