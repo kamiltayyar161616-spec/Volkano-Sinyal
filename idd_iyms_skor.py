@@ -113,8 +113,11 @@ def analiz(ad, R, sonuc, norm):
                 S2[kk].append((kk == g, (v - 1) if kk == g else -1, None, v))
     print("\n== SEÇENEK BAZINDA (en az 20) — en iyi ve en kötü ROI ==")
     L = sorted(((sum(x[1] for x in v) / len(v), k, len(v), 100 * sum(x[0] for x in v) / len(v), sum(x[3] for x in v) / len(v)) for k, v in S2.items() if len(v) >= 20), reverse=True)
-    for roi, k, n, t, od in L[:6] + [None] + L[-4:]:
-        print("   ..." if roi is None else f"  {k:<8} n {n:>5} · tuttu {t:5.1f}% · ort oran {od:6.2f} · ROI {100*roi:+.0f}%") if True else None
+    for x in L[:6] + [None] + L[-4:]:
+        if x is None:
+            print("   ..."); continue
+        roi, k, n, t, od = x
+        print(f"  {k:<8} n {n:>5} · tuttu {t:5.1f}% · ort oran {od:6.2f} · ROI {100*roi:+.0f}%")
 
 
 c = sqlite3.connect(f"file:{K}iyms_kars/kars.db?mode=ro", uri=True)
@@ -122,6 +125,34 @@ kk = [r[1] for r in c.execute("PRAGMA table_info(k)")]
 print("kars kolon:", kk)
 R = [(i, oku(a), oku(b or s5)) for i, a, b, s5 in c.execute("SELECT i, idd_ilk, idd_son5, idd_son FROM k")]
 analiz("İDDAA İY/MS (ilk -> son 5 dk)", [r for r in R if r[2]], lambda i: (lambda g: f"{iy_ad(g[0], g[1])}/{iy_ad(g[2], g[3])}" if g else None)(SON.get(i)), norm_iyms)
+
+# VOLKANO İY/MS × iddaa marjsız ihtimal: iddaa kalibre ise (tuttu ≈ ihtimal), Volkano oranı iddaa adilinin üstündeyse değer var mı?
+print("\n################ VOLKANO İY/MS vs iddaa adil (son 5 dk) ################")
+V = defaultdict(list)
+for i, a5, s_, v5, vs in c.execute("SELECT i, idd_son5, idd_son, vk_son5, vk_son FROM k"):
+    g = SON.get(i)
+    I_ = {norm_iyms(k): v for k, v in oku(a5 or s_).items() if norm_iyms(k)}
+    Vk = {norm_iyms(k): v for k, v in oku(v5 or vs).items() if norm_iyms(k)}
+    if not g or len(I_) < 9 or len(Vk) < 5:
+        continue
+    gs = f"{iy_ad(g[0], g[1])}/{iy_ad(g[2], g[3])}"
+    top = sum(1 / v for v in I_.values())
+    for k, vo in Vk.items():
+        if k not in I_:
+            continue
+        p_ = (1 / I_[k]) / top
+        d = vo * p_
+        w = k == gs
+        b_ = "a <0.90" if d < .90 else "b 0.90-1.00" if d < 1 else "c 1.00-1.10" if d < 1.10 else "d 1.10-1.25" if d < 1.25 else "e 1.25+"
+        for grp in (b_, (b_, "fav <6" if vo < 6 else "6-15" if vo < 15 else "15+")):
+            V[grp].append((w, (vo - 1) if w else -1, p_, vo))
+print(f"{'değer (VK oran × iddaa ihtimal)':<34}{'n':>6}{'tuttu':>8}{'iddaa ihtimali':>15}{'ort VK':>8}{'ROI brüt':>9}")
+for k in sorted(V, key=str):
+    L = V[k]
+    if len(L) < 20:
+        continue
+    print(f"{str(k):<34}{len(L):>6}{100*sum(x[0] for x in L)/len(L):>7.1f}%{100*sum(x[2] for x in L)/len(L):>14.1f}%{sum(x[3] for x in L)/len(L):>8.2f}{100*sum(x[1] for x in L)/len(L):>+8.0f}%")
+print("(ROI brüt — Volkano vergisi %12 sadece toplam kârdan düşülür)")
 
 c = sqlite3.connect(f"file:{K}skor/skor.db?mode=ro", uri=True)
 R = [(i, oku(a), oku(b)) for i, a, b in c.execute("SELECT i, o_ilk, o_son FROM k")]
