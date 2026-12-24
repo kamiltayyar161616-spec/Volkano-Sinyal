@@ -20,7 +20,7 @@ DB = os.path.join(KOK, "data", "iddaa_yuzde.db" if SPOR == "futbol" else "iddaa_
 B = "https://sportsbookv2.iddaa.com/sportsbook/"
 TUR_SN = 60             # 25.12: her dakika bülten + yüzde (yeni maçlar ilk 1 saat dakikada bir kaydedilir)
 YENI_SN = 3600
-POP_ST = {1, 101} if SPOR == "futbol" else {114, 619, 620}            # her kayıtta tutulan pazar türleri (MS, Alt/Üst) — ayrıca %10+ oynanan her pazar
+POP_ST = {1, 101} if SPOR == "futbol" else {2, 114, 619, 620}   # basket: 2 = maç sonucu (1/2), 114 toplam, 619/620 takım            # her kayıtta tutulan pazar türleri (MS, Alt/Üst) — ayrıca %10+ oynanan her pazar
 
 
 def _get(yol):
