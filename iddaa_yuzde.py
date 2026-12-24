@@ -13,11 +13,14 @@ import traceback
 import urllib.request
 
 KOK = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(KOK, "data", "iddaa_yuzde.db")
+# 25.12: aynı kayıt basketbol için de — 'basket' argümanı: python3 iddaa_yuzde.py calis basket
+SPOR = "basket" if "basket" in sys.argv[2:] else "futbol"
+SPT = {"futbol": 1, "basket": 2}[SPOR]                 # iddaa sportType / sid / bülten st
+DB = os.path.join(KOK, "data", "iddaa_yuzde.db" if SPOR == "futbol" else "iddaa_yuzde_basket.db")
 B = "https://sportsbookv2.iddaa.com/sportsbook/"
 TUR_SN = 60             # 25.12: her dakika bülten + yüzde (yeni maçlar ilk 1 saat dakikada bir kaydedilir)
 YENI_SN = 3600
-POP_ST = {1, 101}            # her kayıtta tutulan pazar türleri (MS, Alt/Üst) — ayrıca %10+ oynanan her pazar
+POP_ST = {1, 101} if SPOR == "futbol" else {114, 619, 620}            # her kayıtta tutulan pazar türleri (MS, Alt/Üst) — ayrıca %10+ oynanan her pazar
 
 
 def _get(yol):
@@ -39,15 +42,15 @@ SON, ILK = {}, {}
 
 def tur(c=None):
     now = int(time.time())
-    P = (_get("outcome-play-percentages?sportType=1") or {}).get("data") or {}
+    P = (_get(f"outcome-play-percentages?sportType={SPT}") or {}).get("data") or {}
     try:
-        EP = (_get("played-event-percentage?sportType=1") or {}).get("data") or {}
+        EP = (_get(f"played-event-percentage?sportType={SPT}") or {}).get("data") or {}
     except Exception:
         EP = {}
-    E = (_get("events?st=1&type=0&version=0") or {}).get("data", {}).get("events", [])
+    E = (_get(f"events?st={SPT}&type=0&version=0") or {}).get("data", {}).get("events", [])
     n_yaz = n_ilk = 0
     for e in E:
-        if e.get("sid") != 1:
+        if e.get("sid") != SPT:
             continue
         iid = e["i"]; ko = int(float(e.get("d") or 0) / (1000 if float(e.get("d") or 0) > 1e12 else 1))
         if not ko or ko <= now or ko - now > 48 * 3600:
@@ -92,7 +95,7 @@ def tur(c=None):
         n_yaz += 1
     if c is not None:
         c.commit()
-    print(f"{time.strftime('%d.%m %H:%M')} · bülten {len(E)} · yüzdesi olan {len(P)} · kayıt {n_yaz} (yeni maç {n_ilk})", flush=True)
+    print(f"{time.strftime('%d.%m %H:%M')} · {SPOR} · bülten {len(E)} · yüzdesi olan {len(P)} · kayıt {n_yaz} (yeni maç {n_ilk})", flush=True)
 
 
 def sonuc_cek(c):
@@ -100,7 +103,7 @@ def sonuc_cek(c):
     c.execute("CREATE TABLE IF NOT EXISTS sonuc (iid INTEGER PRIMARY KEY, iy_ev INTEGER, iy_dep INTEGER, ev INTEGER, dep INTEGER, ham TEXT, t INTEGER)")
     now = int(time.time())
     L = c.execute("""SELECT m.iid, m.bri FROM mac m LEFT JOIN sonuc s ON s.iid=m.iid WHERE m.bri IS NOT NULL AND m.ko < ? AND m.ko > ?
-                     AND (s.iid IS NULL OR (s.ev IS NULL AND s.t < ?)) LIMIT 40""", (now - 6900, now - 4 * 86400, now - 900)).fetchall()
+                     AND (s.iid IS NULL OR (s.ev IS NULL AND s.t < ?)) LIMIT 40""", (now - (6900 if SPOR == "futbol" else 8100), now - 4 * 86400, now - 900)).fetchall()
     for iid, bri in L:
         try:
             r = urllib.request.Request(f"https://sportfeedresultsapi.xtreme.bet/api/public/Results/Sport/sr:match:{bri}", headers={"User-Agent": "Mozilla/5.0"})
@@ -118,6 +121,9 @@ def sonuc_cek(c):
             return None
         ms = bul((100,), ("fulltime", "regulartime", "ended"))
         iy = bul((1,), ("period1", "1sthalf", "firsthalf", "halftime"))   # futbolda İY = type 1 'Period1' (25.12 doğrulandı)
+        if SPOR == "basket":                                              # basket: İY = 1. + 2. çeyrek
+            p1, p2 = bul((1,), ("period1",)), bul((2,), ("period2",))
+            iy = (p1[0] + p2[0], p1[1] + p2[1]) if p1 and p2 else None
         c.execute("INSERT OR REPLACE INTO sonuc VALUES (?,?,?,?,?,?,?)", (iid, iy[0] if iy else None, iy[1] if iy else None, ms[0] if ms else None, ms[1] if ms else None,
                                                                          json.dumps([(x.get("type"), x.get("typeName"), x.get("homeScore"), x.get("awayScore")) for x in P])[:600], now))
     c.commit()
