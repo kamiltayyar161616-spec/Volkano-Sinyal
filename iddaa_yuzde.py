@@ -95,10 +95,44 @@ def tur(c=None):
     print(f"{time.strftime('%d.%m %H:%M')} · bülten {len(E)} · yüzdesi olan {len(P)} · kayıt {n_yaz} (yeni maç {n_ilk})", flush=True)
 
 
+def sonuc_cek(c):
+    """25.12: biten maçların İY/MS skoru — Volkano sonuç servisi (Betradar birebir). Ham periyotlar da saklanır."""
+    c.execute("CREATE TABLE IF NOT EXISTS sonuc (iid INTEGER PRIMARY KEY, iy_ev INTEGER, iy_dep INTEGER, ev INTEGER, dep INTEGER, ham TEXT, t INTEGER)")
+    now = int(time.time())
+    L = c.execute("""SELECT m.iid, m.bri FROM mac m LEFT JOIN sonuc s ON s.iid=m.iid WHERE m.bri IS NOT NULL AND m.ko < ? AND m.ko > ?
+                     AND (s.iid IS NULL OR (s.ev IS NULL AND s.t < ?)) LIMIT 40""", (now - 9000, now - 4 * 86400, now - 3600)).fetchall()
+    for iid, bri in L:
+        try:
+            r = urllib.request.Request(f"https://sportfeedresultsapi.xtreme.bet/api/public/Results/Sport/sr:match:{bri}", headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(r, timeout=15) as f:
+                P = (json.loads(f.read().decode("utf-8")) or {}).get("periods") or []
+        except Exception:
+            P = []
+        def bul(tipler, adlar):
+            for x in P:
+                if x.get("type") in tipler or str(x.get("typeName", "")).lower().replace(" ", "") in adlar:
+                    try:
+                        return int(x["homeScore"]), int(x["awayScore"])
+                    except (KeyError, TypeError, ValueError):
+                        pass
+            return None
+        ms = bul((100,), ("fulltime", "regulartime", "ended"))
+        iy = bul((6,), ("1sthalf", "firsthalf", "halftime"))
+        c.execute("INSERT OR REPLACE INTO sonuc VALUES (?,?,?,?,?,?,?)", (iid, iy[0] if iy else None, iy[1] if iy else None, ms[0] if ms else None, ms[1] if ms else None,
+                                                                         json.dumps([(x.get("type"), x.get("typeName"), x.get("homeScore"), x.get("awayScore")) for x in P])[:600], now))
+    c.commit()
+    return len(L)
+
+
 def ozet():
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     print("maç", c.execute("SELECT COUNT(*) FROM mac").fetchone()[0], "· kayıt", c.execute("SELECT COUNT(*) FROM snap").fetchone()[0],
           "· boyut", round(os.path.getsize(DB) / 1e6, 1), "MB")
+    try:
+        print("sonuç: denenen", c.execute("SELECT COUNT(*) FROM sonuc").fetchone()[0], "· skorlu", c.execute("SELECT COUNT(*) FROM sonuc WHERE ev IS NOT NULL").fetchone()[0],
+              "· örnek ham", c.execute("SELECT ham FROM sonuc ORDER BY t DESC LIMIT 1").fetchone())
+    except Exception:
+        pass
     for iid, js in c.execute("SELECT iid, js FROM snap ORDER BY t DESC LIMIT 1"):
         print("örnek", iid, js[:400])
 
@@ -111,9 +145,14 @@ def calis():
             tur(c)
         except Exception:
             traceback.print_exc()
+        if int(time.time()) % 900 < TUR_SN:              # 15 dk'da bir sonuç
+            try:
+                sonuc_cek(c)
+            except Exception:
+                traceback.print_exc()
         time.sleep(max(30, TUR_SN - (time.time() - t0)))
 
 
 if __name__ == "__main__":
     k = sys.argv[1] if len(sys.argv) > 1 else "tara"
-    {"tara": lambda: tur(None), "calis": calis, "ozet": ozet}[k]()
+    {"tara": lambda: tur(None), "calis": calis, "ozet": ozet, "sonuc": lambda: print("sonuç çekilen", sonuc_cek(db()))}[k]()
