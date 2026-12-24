@@ -2,7 +2,7 @@
 Kaynak: sportsbookv2.iddaa.com/sportsbook/outcome-play-percentages?sportType=1  ->  {maç: {pazar: {seçenek no: %}}}
         + maç önü bülten (oranlar) /sportsbook/events?st=1&type=0  (aynı maç/pazar numaraları)
 Kayıt: maç ilk görüldüğünde BÜTÜN pazarlar (yüzde + oran); sonra MS / Alt-Üst / %10+ oynanan pazarlar:
-        başlamaya 3 sa+ : 60 dk'da bir · 3-1 sa : 20 dk · son 1 sa : 10 dk. Sonuçlar data/iddaa_skor.db'den (analizde).
+        bültene girdikten sonraki ilk 1 sa: DAKİKADA BİR · sonra başlamaya 3 sa+ : 60 dk'da bir · 3-1 sa : 20 dk · son 1 sa : 10 dk. Sonuçlar data/iddaa_skor.db'den (analizde).
   python3 iddaa_yuzde.py tara   tek tur · calis   sürekli · ozet   kaç maç/kayıt"""
 import json
 import os
@@ -15,7 +15,8 @@ import urllib.request
 KOK = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(KOK, "data", "iddaa_yuzde.db")
 B = "https://sportsbookv2.iddaa.com/sportsbook/"
-TUR_SN = 600
+TUR_SN = 60             # 25.12: her dakika bülten + yüzde (yeni maçlar ilk 1 saat dakikada bir kaydedilir)
+YENI_SN = 3600
 POP_ST = {1, 101}            # her kayıtta tutulan pazar türleri (MS, Alt/Üst) — ayrıca %10+ oynanan her pazar
 
 
@@ -33,7 +34,7 @@ def db():
     return c
 
 
-SON = {}
+SON, ILK = {}, {}
 
 
 def tur(c=None):
@@ -58,8 +59,13 @@ def tur(c=None):
         if son is None and c is not None:
             r = c.execute("SELECT MAX(t) FROM snap WHERE iid=?", (iid,)).fetchone()
             son = SON[iid] = r[0] if r and r[0] else 0
+            r = c.execute("SELECT ilk_t FROM mac WHERE iid=?", (iid,)).fetchone()
+            if r:
+                ILK[iid] = r[0]
         kalan = ko - now
         ara = 3600 if kalan > 3 * 3600 else 1200 if kalan > 3600 else 600
+        if now - ILK.get(iid, now) < YENI_SN:          # bültene yeni giren maç: ilk 1 saat dakikada bir
+            ara = 60
         ilk = not son
         if not ilk and now - son < ara - 30:
             continue
@@ -80,6 +86,7 @@ def tur(c=None):
             if ilk:
                 c.execute("INSERT OR IGNORE INTO mac VALUES (?,?,?,?,?,?,?)", (iid, e.get("hn"), e.get("an"), e.get("ci"), ko, now, e.get("bri")))
                 n_ilk += 1
+                ILK[iid] = now
             c.execute("INSERT OR REPLACE INTO snap VALUES (?,?,?,?,?)", (iid, now, int(ilk), ep if isinstance(ep, (int, float)) else None, json.dumps(js, separators=(",", ":"))))
         SON[iid] = now
         n_yaz += 1
