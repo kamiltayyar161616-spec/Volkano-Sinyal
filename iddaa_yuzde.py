@@ -1,0 +1,112 @@
+"""25.12 kullanıcı: iddaa maç önü 'oynanma yüzdeleri' (% düğmesi) — erken büyük bahisler doğru yeri gösterir mi? SADECE KAYIT.
+Kaynak: sportsbookv2.iddaa.com/sportsbook/outcome-play-percentages?sportType=1  ->  {maç: {pazar: {seçenek no: %}}}
+        + maç önü bülten (oranlar) /sportsbook/events?st=1&type=0  (aynı maç/pazar numaraları)
+Kayıt: maç ilk görüldüğünde BÜTÜN pazarlar (yüzde + oran); sonra MS / Alt-Üst / %10+ oynanan pazarlar:
+        başlamaya 3 sa+ : 60 dk'da bir · 3-1 sa : 20 dk · son 1 sa : 10 dk. Sonuçlar data/iddaa_skor.db'den (analizde).
+  python3 iddaa_yuzde.py tara   tek tur · calis   sürekli · ozet   kaç maç/kayıt"""
+import json
+import os
+import sqlite3
+import sys
+import time
+import traceback
+import urllib.request
+
+KOK = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(KOK, "data", "iddaa_yuzde.db")
+B = "https://sportsbookv2.iddaa.com/sportsbook/"
+TUR_SN = 600
+POP_ST = {1, 101}            # her kayıtta tutulan pazar türleri (MS, Alt/Üst) — ayrıca %10+ oynanan her pazar
+
+
+def _get(yol):
+    r = urllib.request.Request(B + yol, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(r, timeout=30) as f:
+        return json.loads(f.read().decode("utf-8"))
+
+
+def db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    c = sqlite3.connect(DB, timeout=30)
+    c.execute("CREATE TABLE IF NOT EXISTS mac (iid INTEGER PRIMARY KEY, ev TEXT, dep TEXT, ci INTEGER, ko INTEGER, ilk_t INTEGER, bri INTEGER)")
+    c.execute("CREATE TABLE IF NOT EXISTS snap (iid INTEGER, t INTEGER, ilk INTEGER, ep REAL, js TEXT, PRIMARY KEY (iid, t))")
+    return c
+
+
+SON = {}
+
+
+def tur(c=None):
+    now = int(time.time())
+    P = (_get("outcome-play-percentages?sportType=1") or {}).get("data") or {}
+    try:
+        EP = (_get("played-event-percentage?sportType=1") or {}).get("data") or {}
+    except Exception:
+        EP = {}
+    E = (_get("events?st=1&type=0&version=0") or {}).get("data", {}).get("events", [])
+    n_yaz = n_ilk = 0
+    for e in E:
+        if e.get("sid") != 1:
+            continue
+        iid = e["i"]; ko = int(float(e.get("d") or 0) / (1000 if float(e.get("d") or 0) > 1e12 else 1))
+        if not ko or ko <= now or ko - now > 48 * 3600:
+            continue
+        yp = P.get(str(iid)) or {}
+        if not yp:
+            continue
+        son = SON.get(iid)
+        if son is None and c is not None:
+            r = c.execute("SELECT MAX(t) FROM snap WHERE iid=?", (iid,)).fetchone()
+            son = SON[iid] = r[0] if r and r[0] else 0
+        kalan = ko - now
+        ara = 3600 if kalan > 3 * 3600 else 1200 if kalan > 3600 else 600
+        ilk = not son
+        if not ilk and now - son < ara - 30:
+            continue
+        js = {}
+        for m in e.get("m", []):
+            mp = yp.get(str(m.get("i"))) or {}
+            if not mp:
+                continue
+            if not ilk and m.get("st") not in POP_ST and max(mp.values()) < 10:
+                continue
+            js[str(m["i"])] = [m.get("st"), m.get("sov"), {str(o.get("no")): [o.get("n"), o.get("odd"), mp.get(str(o.get("no")))] for o in m.get("o", [])}]
+        if not js:
+            continue
+        ep = EP.get(str(iid)) if isinstance(EP, dict) else None
+        if isinstance(ep, dict):
+            ep = next((v for v in ep.values() if isinstance(v, (int, float))), None)
+        if c is not None:
+            if ilk:
+                c.execute("INSERT OR IGNORE INTO mac VALUES (?,?,?,?,?,?,?)", (iid, e.get("hn"), e.get("an"), e.get("ci"), ko, now, e.get("bri")))
+                n_ilk += 1
+            c.execute("INSERT OR REPLACE INTO snap VALUES (?,?,?,?,?)", (iid, now, int(ilk), ep if isinstance(ep, (int, float)) else None, json.dumps(js, separators=(",", ":"))))
+        SON[iid] = now
+        n_yaz += 1
+    if c is not None:
+        c.commit()
+    print(f"{time.strftime('%d.%m %H:%M')} · bülten {len(E)} · yüzdesi olan {len(P)} · kayıt {n_yaz} (yeni maç {n_ilk})", flush=True)
+
+
+def ozet():
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    print("maç", c.execute("SELECT COUNT(*) FROM mac").fetchone()[0], "· kayıt", c.execute("SELECT COUNT(*) FROM snap").fetchone()[0],
+          "· boyut", round(os.path.getsize(DB) / 1e6, 1), "MB")
+    for iid, js in c.execute("SELECT iid, js FROM snap ORDER BY t DESC LIMIT 1"):
+        print("örnek", iid, js[:400])
+
+
+def calis():
+    c = db()
+    while True:
+        t0 = time.time()
+        try:
+            tur(c)
+        except Exception:
+            traceback.print_exc()
+        time.sleep(max(30, TUR_SN - (time.time() - t0)))
+
+
+if __name__ == "__main__":
+    k = sys.argv[1] if len(sys.argv) > 1 else "tara"
+    {"tara": lambda: tur(None), "calis": calis, "ozet": ozet}[k]()
