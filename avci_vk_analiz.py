@@ -10,7 +10,10 @@ kol = [r[1] for r in c.execute("PRAGMA table_info(vk_bahis)")]
 print("vk_bahis kolonlar:", kol)
 R = c.execute("""SELECT b.mid, b.taraf, b.at, b.oran, b.p, b.tutar, b.durum, b.getiri, s.ev, s.dep, s.lig, s.fark, s.pin_adil, s.dusus
                  FROM vk_bahis b LEFT JOIN vk_sinyal s ON s.mid=b.mid AND s.taraf=b.taraf ORDER BY b.at""").fetchall()
-X = {(m, t): (d, g, tu, o) for m, t, d, g, tu, o in c.execute("SELECT mid, taraf, durum, getiri, tutar, oran FROM bahis")} if "bahis" in [r[0] for r in c.execute("SELECT name FROM sqlite_master")] else {}
+try:
+    X = {(m, t): (d, g, tu, o) for m, t, d, g, tu, o in c.execute("SELECT mid, taraf, durum, getiri, tutar, oran FROM bahis")}
+except Exception as ex:
+    X = {}; print("1xBet bahis tablosu okunamadı:", ex, [r[1] for r in c.execute("PRAGMA table_info(bahis)")])
 B = []
 for mid, taraf, at, o, p, tu, d, g, ev, dep, lig, fark, adil, dus in R:
     if d not in ("kazandı", "kaybetti"):
