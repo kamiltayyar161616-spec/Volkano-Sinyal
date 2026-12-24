@@ -18,9 +18,13 @@ def _bri_al(c, iid):
         if not iid or c.execute("SELECT 1 FROM bri WHERE iid=?", (iid,)).fetchone() or time.time() - _BRI_DENE.get(iid, 0) < 600:
             return
         _BRI_DENE[iid] = time.time()
-        import requests
-        d = requests.get(f"https://sportsbookv2.iddaa.com/sportsbook/event/{iid}", timeout=8,
-                         headers={"User-Agent": "Mozilla/5.0 (Linux; Android 10) Chrome/120 Mobile Safari/537.36"}).json().get("data") or {}
+        url = f"https://sportsbookv2.iddaa.com/sportsbook/event/{iid}"
+        try:
+            import ucuz_bot as _U                       # aynı iddaa oturumu (başlıklar)
+            d = _U.SI.get(url, timeout=8).json().get("data") or {}
+        except Exception:
+            import requests
+            d = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 10) Chrome/120 Mobile Safari/537.36"}).json().get("data") or {}
         if d.get("bri"):
             c.execute("INSERT OR IGNORE INTO bri VALUES (?,?)", (iid, str(d["bri"])))
     except Exception:
