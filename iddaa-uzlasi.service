@@ -1,0 +1,12 @@
+[Unit]
+Description=SAHA Uzlasi x iddaa - iddaa canli 10+ buro uzlasisindan ayrisinca sinyal (bahis yok)
+After=network-online.target
+
+[Service]
+WorkingDirectory=/root/Volkano-Sinyal
+ExecStart=/usr/bin/python3 -u iddaa_uzlasi.py calis
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
