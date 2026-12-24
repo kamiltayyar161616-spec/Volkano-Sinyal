@@ -56,10 +56,18 @@ rapor("sabit: 38-48'den rastgele seçilmiş 6 (43..48)", lambda i: [43, 44, 45, 
 
 
 def kayan(N, K=6):
-    def f(i):
-        L = (TR + TE[:i])[-N:]
-        return [x for x, _ in Counter(x for n in L for x in n[:K]).most_common(6)]
-    return f
+    """her test çekilişi için son N çekilişin sayımı — artımlı (hızlı)"""
+    A = TR + TE
+    cnt = Counter(x for n in A[n0 - N:n0] for x in n[:K])
+    SEC = []
+    for i in range(len(TE)):
+        SEC.append([x for x, _ in cnt.most_common(6)])
+        j = n0 + i
+        for x in A[j][:K]:
+            cnt[x] += 1
+        for x in A[j - N][:K]:
+            cnt[x] -= 1
+    return lambda i: SEC[i]
 
 
 for N in (500, 2000, 10000):
