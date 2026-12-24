@@ -100,7 +100,7 @@ def sonuc_cek(c):
     c.execute("CREATE TABLE IF NOT EXISTS sonuc (iid INTEGER PRIMARY KEY, iy_ev INTEGER, iy_dep INTEGER, ev INTEGER, dep INTEGER, ham TEXT, t INTEGER)")
     now = int(time.time())
     L = c.execute("""SELECT m.iid, m.bri FROM mac m LEFT JOIN sonuc s ON s.iid=m.iid WHERE m.bri IS NOT NULL AND m.ko < ? AND m.ko > ?
-                     AND (s.iid IS NULL OR (s.ev IS NULL AND s.t < ?)) LIMIT 40""", (now - 9000, now - 4 * 86400, now - 3600)).fetchall()
+                     AND (s.iid IS NULL OR (s.ev IS NULL AND s.t < ?)) LIMIT 40""", (now - 6900, now - 4 * 86400, now - 900)).fetchall()
     for iid, bri in L:
         try:
             r = urllib.request.Request(f"https://sportfeedresultsapi.xtreme.bet/api/public/Results/Sport/sr:match:{bri}", headers={"User-Agent": "Mozilla/5.0"})
