@@ -117,7 +117,7 @@ def sonuc_cek(c):
                         pass
             return None
         ms = bul((100,), ("fulltime", "regulartime", "ended"))
-        iy = bul((6,), ("1sthalf", "firsthalf", "halftime"))
+        iy = bul((1,), ("period1", "1sthalf", "firsthalf", "halftime"))   # futbolda İY = type 1 'Period1' (25.12 doğrulandı)
         c.execute("INSERT OR REPLACE INTO sonuc VALUES (?,?,?,?,?,?,?)", (iid, iy[0] if iy else None, iy[1] if iy else None, ms[0] if ms else None, ms[1] if ms else None,
                                                                          json.dumps([(x.get("type"), x.get("typeName"), x.get("homeScore"), x.get("awayScore")) for x in P])[:600], now))
     c.commit()
