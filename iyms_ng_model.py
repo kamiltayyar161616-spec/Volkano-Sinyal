@@ -92,7 +92,7 @@ def karisim(w, venue=True, log=True):
     return f
 
 
-print("\n=== TEST (son %30, n≈%d) — en olası 1 / 2 / 3 isabeti ===" % len(TE))
+print(f"\n=== TEST (son yüzde 30, n {len(TE)}) — en olası 1 / 2 / 3 isabeti ===")
 r, n = degerlendir(TE, pA); print(f"A  sadece piyasa              : {r[1]:.1f}% / {r[2]:.1f}% / {r[3]:.1f}%   (n {n})")
 r, n = degerlendir(TE, lambda m: pT(m)[0]); print(f"T  sadece takım (ev/dep)      : {r[1]:.1f}% / {r[2]:.1f}% / {r[3]:.1f}%")
 r, n = degerlendir(TE, lambda m: pT(m, False)[0]); print(f"T  sadece takım (tüm maçlar)  : {r[1]:.1f}% / {r[2]:.1f}% / {r[3]:.1f}%")
