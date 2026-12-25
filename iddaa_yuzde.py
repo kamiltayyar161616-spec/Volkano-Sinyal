@@ -53,7 +53,7 @@ def tur(c=None):
         if e.get("sid") != SPT:
             continue
         iid = e["i"]; ko = int(float(e.get("d") or 0) / (1000 if float(e.get("d") or 0) > 1e12 else 1))
-        if not ko or ko <= now or ko - now > 48 * 3600:
+        if not ko or ko <= now:          # 25.12: 48 sa sınırı kaldırıldı — maç bültene GERÇEKTEN girdiği an kaydedilir
             continue
         yp = P.get(str(iid)) or {}
         if not yp:
