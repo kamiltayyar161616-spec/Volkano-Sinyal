@@ -12,15 +12,11 @@ def q(sql):
     return r.stdout, r.stderr
 
 
-zaman = "created_at"
-out, err = q("SELECT id, round, created_at, actual_all, certain6e_match FROM predictions WHERE pred_certain6e IS NOT NULL ORDER BY id DESC LIMIT 3000")
+J = "SELECT p.id, p.round, p.created_at, d.all_numbers, p.certain6e_match FROM predictions p JOIN draws d ON d.global_round = p.global_round WHERE p.pred_certain6e = '32,38,39,40,46,47' ORDER BY p.id"
+out, err = q(J)
 if err:
-    zaman = None
-    out, err = q("SELECT id, round, '', actual_all, certain6e_match FROM predictions WHERE pred_certain6e IS NOT NULL ORDER BY id DESC LIMIT 3000")
-# sadece sabit E olanlar: pred_certain6e'yi ayrıca kontrol et
-out2, _ = q("SELECT id, pred_certain6e FROM predictions WHERE pred_certain6e IS NOT NULL ORDER BY id DESC LIMIT 3000")
-sabit = {int(l.split("|")[0]) for l in out2.splitlines() if l and sorted(int(x) for x in l.split("|")[1].split(",") if x.strip()) == E}
-
+    print("JOIN HATA:", err[:300]); print(q("SELECT column_name FROM information_schema.columns WHERE table_name='draws'")[0]); raise SystemExit
+sabit = {int(l.split("|")[0]) for l in out.splitlines() if l}
 R = []
 for l in out.splitlines():
     p = l.split("|")
