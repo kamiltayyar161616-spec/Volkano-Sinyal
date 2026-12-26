@@ -108,9 +108,12 @@ def esle(mid, ta, tb, L):
 def _vk_ms(ta, tb, ko):
     try:
         import joe
-        ms = (((joe._vk_pazarlar(ta, tb, ko.timestamp()) or {}).get("1") or {}).get("")) or {}
-        if all(ms.get(k) for k in ("1", "X", "2")):
-            return (float(ms["1"]), float(ms["X"]), float(ms["2"]))
+        # 26.12: ham=True = CANLI pazar (vk_canli ile aynı). Eski çağrı maç önü/bayat oran veriyordu (iddaa 1.54 iken Volkano 4.2)
+        pz = (joe._vk_pazarlar(ta, tb, ko.timestamp(), ham=True) or (None,))[0] or {}
+        ms = (pz.get("1") or {}).get("") or {}
+        od = {k: (ms.get(k) or {}).get("od") for k in ("1", "X", "2")}
+        if all(od.values()):
+            return (float(od["1"]), float(od["X"]), float(od["2"]))
     except Exception:
         pass
     return None
