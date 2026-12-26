@@ -44,12 +44,13 @@ for iid, t, js in c.execute("SELECT iid, t, js FROM snap ORDER BY iid, t"):
     for mid, (st, sov, o) in json.loads(js).items():
         if st not in PZ:
             continue
-        L = [(n, odd, pct) for n, odd, pct in o.values() if odd and odd > 1 and pct is not None]
-        if len(L) < 2:
+        L = [(n, odd, pct or 0) for n, odd, pct in o.values() if odd and odd > 1]
+        tp = sum(x[2] for x in L)
+        if len(L) < 2 or tp <= 0:
             continue
         top = sum(1 / x[1] for x in L)
-        for n, odd, pct in L:
-            SER[(iid, st, str(sov), n)].append((t, odd, pct, 100 / odd / top))
+        for n, odd, pct in L:      # yüzde -> pazar içi PAY (iddaa yüzdeleri pazar içinde 100'e tamamlanmıyor, boşlar 0)
+            SER[(iid, st, str(sov), n)].append((t, odd, 100 * pct / tp, 100 / odd / top))
 
 R = defaultdict(list)          # (pazar, sinyal) -> [(tuttu, oran)]
 for (iid, st, sov, n), L in SER.items():
@@ -91,6 +92,6 @@ for pz in dict.fromkeys(p for p, _ in R):
             continue
         n = len(X); w = sum(k for k, _ in X)
         roi = sum((o - 1) if k else -1 for k, o in X) / n * 100
-        ima = sum(1 / o for _, o in X) / n * 100
+        ima = sum(1 / o for _, o in X) / n * 100    # marjlı
         print(f"  {ad:34} n {n:4} · tuttu %{100*w/n:3.0f} · ima %{ima:3.0f} · ort.oran {sum(o for _, o in X)/n:4.2f} · ROI {roi:+4.0f}%")
-print("\n(tuttu > ima ve ROI + ise o sinyal iddaa'nın önünde; n < 50 ise güvenme)")
+print("\n(oynanma = pazar içi pay; ima marjlı. Kıyas: HEPSİ satırının ROI'si (iddaa marjı). Sinyal ROI'si HEPSİ'den belirgin iyi VE 0'ın üstündeyse işe yarar; n < 50 güvenme)")
