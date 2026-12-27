@@ -105,12 +105,15 @@ def esle(mid, ta, tb, L):
     return None
 
 
-def _vk_ms(ta, tb, ko):
+def _vk_ms(iid, mac, skor):
+    """27.12: Volkano CANLI MS — botun canlı yolu (vk_canli._vk_betradar, iddaa iid -> Betradar no). Pazar '1' = 1/X/2.
+    (25-26.12'deki isimle yol maç önü oranı veriyordu: iddaa 1.36 iken Volkano 2.9)"""
     try:
-        import joe
-        # 26.12: ham=True = CANLI pazar (vk_canli ile aynı). Eski çağrı maç önü/bayat oran veriyordu (iddaa 1.54 iken Volkano 4.2)
-        pz = (joe._vk_pazarlar(ta, tb, ko.timestamp(), ham=True) or (None,))[0] or {}
-        ms = (pz.get("1") or {}).get("") or {}
+        if not iid:
+            return None
+        import vk_canli as K
+        pz, e, m = K._vk_betradar({"mac": mac, "iid": iid, "g1": skor[0], "g2": skor[1], "key": f"{iid}|uzlasi"})
+        ms = ((pz or {}).get("1") or {}).get("") or {}
         od = {k: (ms.get(k) or {}).get("od") for k in ("1", "X", "2")}
         if all(od.values()):
             return (float(od["1"]), float(od["X"]), float(od["2"]))
@@ -147,7 +150,7 @@ def mac_incele(i, x, L, c7=None):
     for b, (yas, o1, ox, o2) in H.items():
         if yas <= TAZE and min(o1, ox, o2) > 1:
             PR[b] = _novig(o1, ox, o2)
-    vk = _vk_ms(ta, tb, x["ko"]) if x.get("ko") else None
+    vk = _vk_ms(e["i"], f"{ta} - {tb}", skor)
     if vk:
         PR["Volkano"] = _novig(*vk)
     PR = {b: v for b, v in PR.items() if v}
