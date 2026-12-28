@@ -12,6 +12,7 @@ KOK = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, KOK)
 
 DB = os.path.join(KOK, "data", "iddaa_uzlasi_basket3.db")
+SON = os.path.join(KOK, "data", "uzlasi_basket_son.json")
 EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0&live=true"
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
 XB = "https://1xbet.mobi/service-api/LiveFeed/Get1x2_VZip?sports=3&count=500&lng=en&mode=4&country=1&getEmpty=true&noFilterBlockEvent=true"
@@ -216,6 +217,11 @@ def tur(c=None):
             log("SİNYAL", mac, f"{x['se']}-{x['sd']}", f"{L:g} {taraf}", f"@{o}", f"Volkano {v}", f"iddaa çizgi {mi} · uzlaşı {mu} ({fark:+}) · {', '.join(K)}")
     if c is not None:
         c.commit()
+        try:
+            json.dump({"t": int(time.time()), "iddaa": len(I), "tp": n_tp, "uz": n_uz, "xb": len(XBL), "vk": len(_VKFX["ed"])}, open(SON + ".tmp", "w"))
+            os.replace(SON + ".tmp", SON)
+        except Exception:
+            pass
     log(f"iddaa canlı {len(I)} · toplam açık {n_tp} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · Volkano canlı fikstür {len(_VKFX['ed'])} · yeni sinyal {n_sin}")
 
 
@@ -248,6 +254,38 @@ def rapor():
             V = [r for r in X if r[6]]
             vroi = sum(((r[6] - 1) if k(r) else -1) for r in V)
             print(f"  {ad:10} {len(X):4} · tuttu %{100*w/len(X):.0f} · iddaa ROI {100*roi/len(X):+.1f}%" + (f" · Volkano ({len(V)}) ROI {100*vroi/len(V):+.1f}%" if V else ""))
+
+
+def _kazandi(r):
+    return (r["h"] + r["a"] > r["cizgi"]) if r["taraf"] == "Üst" else (r["h"] + r["a"] < r["cizgi"])
+
+
+def sayfa():
+    """SAHA sekmesi verisi"""
+    d = {"G": [], "B": [], "karne": [], "yas": None, "iddaa": 0, "uz": 0, "xb": 0, "vk": 0}
+    try:
+        j = json.load(open(SON)); d.update(iddaa=j["iddaa"], uz=j["uz"], xb=j["xb"], vk=j["vk"], yas=int(time.time() - j["t"]))
+    except Exception:
+        pass
+    if not os.path.exists(DB):
+        return d
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True); c.row_factory = sqlite3.Row
+    saat = lambda t: time.strftime("%d.%m %H:%M", time.gmtime(t + 3 * 3600))
+    for r in c.execute("SELECT * FROM s WHERE h IS NULL AND t > ? ORDER BY t DESC", (time.time() - 5 * 3600,)):
+        d["G"].append(dict(r, saat=saat(r["t"])))
+    B = [dict(r) for r in c.execute("SELECT * FROM s WHERE h IS NOT NULL ORDER BY t DESC")]
+    B = [r for r in B if r["h"] + r["a"] != r["cizgi"]]
+    for r in B[:80]:
+        d["B"].append(dict(r, saat=saat(r["t"]), ok=_kazandi(r), son=f"{r['h']}-{r['a']} ({r['h'] + r['a']})"))
+    for ad, f in (("Hepsi", lambda r: True), ("Üst", lambda r: r["taraf"] == "Üst"), ("Alt", lambda r: r["taraf"] == "Alt"),
+                  ("Fark 3-5 sayı", lambda r: abs(r["fark"]) < 5), ("Fark 5+ sayı", lambda r: abs(r["fark"]) >= 5)):
+        X = [r for r in B if f(r)]
+        if X:
+            w = sum(_kazandi(r) for r in X); net = sum((r["idd"] - 1) if _kazandi(r) else -1 for r in X)
+            V = [r for r in X if r["vk"]]; vn = sum((r["vk"] - 1) if _kazandi(r) else -1 for r in V)
+            d["karne"].append({"ad": ad, "n": len(X), "w": w, "yuz": round(100 * w / len(X)), "roi": round(100 * net / len(X), 1),
+                               "vn": len(V), "vroi": round(100 * vn / len(V), 1) if V else None})
+    return d
 
 
 def calis():
