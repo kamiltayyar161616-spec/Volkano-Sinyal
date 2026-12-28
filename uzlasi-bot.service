@@ -1,0 +1,12 @@
+[Unit]
+Description=Uzlasi x iddaa -> Volkano MS bot (28.12 deneme)
+After=network-online.target iddaa-uzlasi.service
+
+[Service]
+WorkingDirectory=/root/Volkano-Sinyal
+ExecStart=/usr/bin/python3 -u uzlasi_bot.py calis
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
