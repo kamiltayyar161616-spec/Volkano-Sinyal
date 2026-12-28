@@ -56,9 +56,10 @@ def ad(mid):
         h = _get(ANALIZ.format(mid), ref="https://basket.7msport.com/")
         t = re.search(r"<title>(.*?)</title>", h, re.S | re.I)
         t = re.sub(r"\s+", " ", t.group(1)).strip() if t else ""
-        m = re.search(r"(.+?)\s+(?:VS|vs|Vs|v)\s+(.+?)(?:\s*[-|,(]|$)", t)
-        if m:
-            r = (m.group(1).strip(), m.group(2).strip(), t)
+        bas = t.split("_Analyse")[0]
+        if " VS " in bas:
+            ev, dep = bas.split(" VS ", 1)
+            r = (ev.strip(), dep.strip(), t)
     except Exception:
         pass
     AD[mid] = r
