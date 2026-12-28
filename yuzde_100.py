@@ -11,7 +11,7 @@ SON = {r[0]: (r[1], r[2]) for r in c.execute("SELECT iid, ev, dep FROM sonuc WHE
 dk = Counter(v[1] // 60 for v in MAC.values())
 YENI = {i for i, v in MAC.items() if dk[v[1] // 60] < 15}
 MS = 2 if BASKET else 1
-ESIK = 90
+ESIK = next((int(a) for a in sys.argv[1:] if a.isdigit()), 90)   # python3 yuzde_100.py 50
 
 
 def kaz(st, sov, ad, ev, dep):
@@ -49,6 +49,7 @@ for iid in SON:
                         R[(pz, adim, "YENİ giren")].append((k, odd))
                     if pz == "MS":
                         R[(pz, adim, "favori" if odd == min(x[1] for x in o.values() if x[1]) else "favori DEĞİL")].append((k, odd))
+                        R[(pz, adim, "oran <1.40" if odd < 1.40 else "oran 1.40-1.79" if odd < 1.80 else "oran 1.80+")].append((k, odd))
 print(("BASKET" if BASKET else "FUTBOL"), f"· sonuçlanan {len(SON)} · yeni giren (sonuçlanmış) {len(set(SON) & YENI)} · eşik %{ESIK}+ oynanma")
 for key in sorted(R):
     X = R[key]; n = len(X); w = sum(k for k, _ in X)
