@@ -1,7 +1,7 @@
 """29.12 (v3) Uzlaşı × iddaa — BASKETBOL, CANLI MAÇ TOPLAMI ALT/ÜST (kullanıcı: "basketbol tamamen alt üst odaklı"). SADECE KAYIT, bahis yok.
 Her kaynağın GERÇEK çizgisi (Alt/Üst'ün tam %50 olduğu toplam, marjsız, çizgiler arası doğrusal; tek çizgide 1 sayı = %3.5) hesaplanır.
 Kaynaklar (canlı, gecikmesiz): 1xBet LiveFeed (sports=3, toplam G17 T9/T10) · Volkano Betradar canlı (sportId=2, toplam pazarı 225/18)
-Ayarlar (kullanıcıya söylendi, 29.12 onay "şimdi kuralım"): TUR 20 sn · iddaa dışında en az MIN_BURO=2 büro · uzlaşı = gerçek çizgilerin MEDYANI ·
+Ayarlar (kullanıcıya söylendi, 29.12 onay "şimdi kuralım"; 29.12 ek: her büro iddaa'dan AYNI yöne ≥1.5 sayı, biri iddaa ile aynıysa sinyal yok): TUR 20 sn · iddaa dışında en az MIN_BURO=2 büro · uzlaşı = gerçek çizgilerin MEDYANI ·
   sinyal: |uzlaşı − iddaa gerçek çizgisi| ≥ ESIK_SAYI=3 → iddaa düşükse ÜST, yüksekse ALT (iddaa'nın ana çizgisinde) ·
   aynı maç + taraf bir kez · Volkano'nun aynı çizgideki oranı da kaydedilir · sonuç Volkano sonuç servisi (bri), başlamadan 3 sa sonra
   python3 uzlasi_basket.py tara · calis · rapor"""
@@ -17,7 +17,7 @@ EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
 XB = "https://1xbet.mobi/service-api/LiveFeed/Get1x2_VZip?sports=3&count=500&lng=en&mode=4&country=1&getEmpty=true&noFilterBlockEvent=true"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36", "Accept": "application/json, text/plain, */*"}
-TUR_SN, MIN_BURO, ESIK_SAYI, EGIM = 20, 2, 3.0, 0.035
+TUR_SN, MIN_BURO, ESIK_SAYI, EGIM, MIN_TEK = 20, 2, 3.0, 0.035, 1.5   # MIN_TEK 29.12: her büro iddaa'dan aynı yöne en az 1.5 sayı
 _STOP = {"bc", "bk", "kk", "sk", "bkk", "basket", "basketball", "club", "the", "de", "fc", "cb", "women", "w", "k", "u19", "u20", "u21", "ii"}
 _VKFX = {"t": 0, "ed": {}}
 
@@ -202,6 +202,8 @@ def tur(c=None):
             print(f"     uzlaşı {mu} · iddaa {mi} · fark {fark:+}")
             continue
         if abs(fark) < ESIK_SAYI:
+            continue
+        if not all((m - mi) * (1 if fark > 0 else -1) >= MIN_TEK for m in M):   # 29.12 kullanıcı: büroların HEPSİ aynı yönde (her biri ≥1.5 sayı)
             continue
         taraf = "Üst" if fark > 0 else "Alt"
         L, u, a = min(x["tp"], key=lambda z: abs(z[1] - z[2]))           # iddaa ana çizgi
