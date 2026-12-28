@@ -56,8 +56,7 @@ def _bul(ev, dep, L):
     """L: [(ev, dep, veri)] -> en iyi eşleşen veri (iki takım da benzemeli, kadın/erkek aynı olmalı)"""
     en = None
     for e2, d2, x in L:
-        if _kadin(ev + " " + dep) != _kadin(e2 + " " + d2):
-            continue
+        # 29.12: kadın filtresi kaldırıldı — 1xBet kadın maçlarında takım adında (W) yazmıyor (ligde yazıyor)
         a, b = _benz(ev, e2), _benz(dep, d2)
         if min(a, b) >= 0.5 and (a + b) / 2 >= 0.65 and (en is None or a + b > en[0]):
             en = (a + b, x)
@@ -213,7 +212,7 @@ def tur(c=None):
                     log("SİNYAL", mac, f"{x['se']}-{x['sd']}", sec, f"@{o}", f"Volkano {v}", f"iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} (+%{100*fark:.0f}, {len(P)} kaynak)")
     if c is not None:
         c.commit()
-    log(f"iddaa canlı {len(I)} · MS açık {n_ms} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · 7M taze {len(M7)} · yeni sinyal {n_sin}")
+    log(f"iddaa canlı {len(I)} · MS açık {n_ms} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · 7M taze {len(M7)} · Volkano canlı fikstür {len(_VKFX['ed'])} · yeni sinyal {n_sin}")
 
 
 def sonuclandir(c):
