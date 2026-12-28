@@ -1,161 +1,219 @@
-"""28.12 kullanıcı: Uzlaşı × iddaa — BASKETBOL. SADECE KAYIT (bahis yok).
-Uzlaşı kaynağı: NowGoal uygulama API'si (ng_basket.py) — canlı 2 yollu MS ~20-30 büro, toplam sayı ~7-10 büro.
-iddaa: canlı basket bülteni (basket_bot ile aynı uç) — MS (2 seçenek) + maç toplamı (st 140, ana çizgi).
-Ayarlar (kullanıcıya bildirildi):
-  TUR 30 sn · MS en az 10 büro · Toplam: iddaa'nın çizgisiyle AYNI çizgide en az 5 büro ·
-  uzlaşı = büroların marjsız ihtimallerinin MEDYANI (bayat tek büro ortalamayı bozmasın) ·
-  sinyal: iddaa marjsız ihtimali uzlaşının en az %10 üstünde (fark = iddaa/uzlaşı − 1 ≥ 0.10) ·
-  aynı maç + pazar + seçenek + skor bir kez · sonuç Volkano sonuç servisinden (Betradar), başlamadan 3 sa sonra
-  python3 uzlasi_basket.py calis · tara · rapor"""
-import difflib, json, os, re, sqlite3, sys, time, traceback, urllib.request
+"""29.12 (v2) Uzlaşı × iddaa — BASKETBOL, CANLI MAÇ SONUCU (2 yollu). SADECE KAYIT, bahis yok.
+NowGoal ve 7M'nin basket oranları canlıda güncellenmiyor (28.12 ölçüldü) → kaynaklar doğrudan büroların CANLI akışları:
+  1xBet   : LiveFeed Get1x2_VZip?sports=3 (liste içinde ana oranlar, maç başına istek yok)
+  Volkano : Betradar canlı fikstür (sportId=2) -> 2 seçenekli '1'/'2' pazarı
+  7M      : comlive_{3,4,8,9}.js — SADECE son TAZE_7M sn'de güncellenmiş büro oranları
+Ayarlar (kullanıcıya bildirildi; 10 bağımsız canlı büro ücretsiz kaynaklarda yok):
+  TUR 20 sn · en az MIN_BURO=3 kaynak · uzlaşı = marjsız ev ihtimallerinin MEDYANI · 7M oranı en fazla 180 sn eski ·
+  iddaa'nın 1.01 ve altı (kapalı) oranları yok sayılır · sinyal: iddaa marjsız ihtimali uzlaşının en az %10 üstü ·
+  aynı maç + seçenek bir kez · Volkano'nun o anki oranı da kaydedilir · sonuç Volkano sonuç servisinden (bri), başlamadan 3 sa sonra
+  python3 uzlasi_basket.py tara   (kayıt yok; kaynak başına eşleşme ve oranları yazar)
+  python3 uzlasi_basket.py calis · rapor"""
+import json, os, re, sqlite3, sys, time, traceback, unicodedata, urllib.request
+from difflib import SequenceMatcher
 from statistics import median
 KOK = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, KOK)
-import ng_basket as NG
 
-DB = os.path.join(KOK, "data", "iddaa_uzlasi_basket.db")
+DB = os.path.join(KOK, "data", "iddaa_uzlasi_basket2.db")
 EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0&live=true"
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
-TUR_SN, MIN_MS, MIN_AU, ESIK = 30, 10, 5, 0.10
-NGM = {}          # NowGoal id -> {"ev","dep","lig","t"}
-ESL = {}          # iddaa iid -> NowGoal id (ya da None)
+XB = "https://1xbet.mobi/service-api/LiveFeed/Get1x2_VZip?sports=3&count=500&lng=en&mode=4&country=1&getEmpty=true&noFilterBlockEvent=true"
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36", "Accept": "application/json, text/plain, */*"}
+TUR_SN, MIN_BURO, ESIK, TAZE_7M = 20, 3, 0.10, 180
+_STOP = {"bc", "bk", "kk", "sk", "bkk", "basket", "basketball", "club", "the", "de", "fc", "cb", "women", "w", "k", "u19", "u20", "u21", "ii"}
+_VKFX = {"t": 0, "ed": {}}
 
 
 def log(*a):
     print(time.strftime("%d.%m %H:%M:%S"), *a, flush=True)
 
 
-def _sess():
-    import ucuz_bot as U
-    return U.SI
+def _nz(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(w for w in re.sub(r"[^a-z0-9]+", " ", s).split() if w not in _STOP)
+
+
+def _benz(a, b):
+    a, b = _nz(a), _nz(b)
+    if not a or not b:
+        return 0.0
+    if a in b or b in a:
+        return 0.95
+    r = SequenceMatcher(None, a, b).ratio()
+    A, B = [w for w in a.split() if len(w) >= 3], [w for w in b.split() if len(w) >= 3]
+    if A and B:
+        r = max(r, 0.9 * sum(1 for x in A if any(x == y or SequenceMatcher(None, x, y).ratio() >= 0.85 for y in B)) / min(len(A), len(B)))
+    return r
+
+
+def _kadin(s):
+    s = f" {(s or '').lower()} "
+    return "(k)" in s or "(w)" in s or "women" in s
+
+
+def _bul(ev, dep, L):
+    """L: [(ev, dep, veri)] -> en iyi eşleşen veri (iki takım da benzemeli, kadın/erkek aynı olmalı)"""
+    en = None
+    for e2, d2, x in L:
+        if _kadin(ev + " " + dep) != _kadin(e2 + " " + d2):
+            continue
+        a, b = _benz(ev, e2), _benz(dep, d2)
+        if min(a, b) >= 0.5 and (a + b) / 2 >= 0.65 and (en is None or a + b > en[0]):
+            en = (a + b, x)
+    return en[1] if en else None
+
+
+def _nv(o1, o2):
+    return (1 / o1) / (1 / o1 + 1 / o2)
 
 
 def db():
     c = sqlite3.connect(DB, timeout=30)
-    c.execute("""CREATE TABLE IF NOT EXISTS s (iid INTEGER, ngid INTEGER, pazar TEXT, sec TEXT, t INTEGER, mac TEXT, lig TEXT, se INTEGER, sd INTEGER,
-                 cizgi REAL, idd REAL, p_idd REAL, p_uz REAL, fark REAL, n INTEGER, bri TEXT, ko INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (iid, pazar, sec, se, sd))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS s (iid INTEGER, sec TEXT, t INTEGER, mac TEXT, lig TEXT, se INTEGER, sd INTEGER, idd REAL,
+                 p_idd REAL, p_uz REAL, fark REAL, n INTEGER, kaynak TEXT, vk REAL, bri TEXT, ko INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (iid, sec))""")
     return c
 
 
-def _norm(s):
-    s = re.sub(r"\((w|women|u\d+)\)", "", (s or "").lower())
-    s = re.sub(r"[^a-z0-9ğüşıöç ]", " ", s)
-    return " ".join(w for w in s.split() if w not in {"bc", "bk", "kk", "basket", "basketball", "club", "the", "fc", "sk"})
-
-
-def _benz(a, b):
-    a, b = _norm(a), _norm(b)
-    return difflib.SequenceMatcher(None, a, b).ratio() if a and b else 0
-
-
-def ng_takip():
-    """canlı değişen maçları topla, yeni olanların adını bir kez çek"""
+# ---------- kaynaklar ----------
+def kaynak_xb():
     try:
-        for mid in NG.canli_degisen():
-            if mid not in NGM:
-                try:
-                    L = [x for x in NG.baslik(mid) if not x.startswith("/files") and re.search(r"[A-Za-z]", x)]
-                    say = {}
-                    for x in L:
-                        say[x] = say.get(x, 0) + 1
-                    tak = [x for x in dict.fromkeys(L) if say[x] >= 4][:2]
-                    if len(tak) == 2:
-                        NGM[mid] = {"ev": tak[0], "dep": tak[1], "t": time.time()}
-                except Exception:
-                    NGM[mid] = None
-            elif NGM[mid]:
-                NGM[mid]["t"] = time.time()
+        with urllib.request.urlopen(urllib.request.Request(XB, headers=UA), timeout=20) as f:
+            V = json.loads(f.read().decode("utf-8", "replace")).get("Value") or []
     except Exception as e:
-        log("NowGoal canlı liste hata", repr(e)[:120])
-    for mid in [k for k, v in NGM.items() if v and time.time() - v["t"] > 4 * 3600]:
-        NGM.pop(mid, None)
-
-
-def esle(iid, ev, dep):
-    if ESL.get(iid):
-        return ESL[iid]
-    en = None
-    for mid, v in NGM.items():
-        if not v:
+        log("1xBet hata", repr(e)[:100]); return []
+    out = []
+    for g in V:
+        if not g.get("O1") or not g.get("O2") or any(k in (g.get("L") or "") for k in ("Cyber", "eSports", "Esports", "NBA 2K", "Simulated", "Statistics", "3x3")):
             continue
-        a, b = _benz(ev, v["ev"]), _benz(dep, v["dep"])
-        if min(a, b) >= 0.45 and (a + b) / 2 >= 0.6 and (en is None or a + b > en[0]):
-            en = (a + b, mid)
-    if en:
-        ESL[iid] = en[1]
-    return en[1] if en else None          # eşleşmeyen tekrar denenir (NowGoal listesi doldukça)
+        E = {(o.get("G"), o.get("T")): o.get("C") for o in (g.get("E") or []) if o.get("C")}
+        ms = None
+        if E.get((101, 401)) and E.get((101, 402)):            # kazanan (uzatma dahil)
+            ms = (E[(101, 401)], E[(101, 402)])
+        elif E.get((1, 1)) and E.get((1, 3)) and not E.get((1, 2)):
+            ms = (E[(1, 1)], E[(1, 3)])
+        if ms:
+            out.append((g["O1"], g["O2"], ms))
+    return out
 
 
-def _nv(o1, o2):
-    a, b = 1 / o1, 1 / o2
-    return a / (a + b)
-
-
-def idd_pazar(d):
-    """iddaa canlı: MS (2 seçenek '1'/'2', çizgisiz) ve maç toplamı st 140 (açık, ana çizgi = oranları en yakın olan)"""
-    ms = au = None
-    for m in d.get("m", []) or []:
-        if m.get("s") != 1:
+def kaynak_7m():
+    try:
+        import b7m
+        O = b7m.oranlar()
+    except Exception as e:
+        log("7M hata", repr(e)[:100]); return []
+    out = []
+    for mid, v in O.items():
+        taze = [x["MS"] for x in v.values() if "MS" in x and x["MS"][2] <= TAZE_7M]
+        if not taze:
             continue
-        o = {str(x.get("n")).strip(): x.get("odd") for x in (m.get("o") or [])}
+        a = b7m.ad(mid)
+        if a:
+            out.append((a[0], a[1], [(t[0], t[1]) for t in taze]))
+    return out
+
+
+def vk_ms(bri):
+    """Volkano canlı basket: Betradar no -> 2 seçenekli 1/2 pazarının oranları (ev, dep) ya da None"""
+    if not bri:
+        return None
+    try:
+        import iyms_kars as IK
+        v, _ = IK._vk_fx()
+        if time.time() - _VKFX["t"] > 30:
+            F = (v.get("Offer/GetFixtures", [("sportId", 2), ("phaseFilter", "L"), ("dpId", v.DP_ID)]) or {}).get("f") or []
+            ed = {}
+            for f in F:
+                for x in f.get("v") or []:
+                    if str(x.get("pn")).lower() == "betradar" and x.get("ed"):
+                        ed[str(x["ed"])] = f
+            _VKFX.update(t=time.time(), ed=ed)
+        f = _VKFX["ed"].get(str(bri))
+        if not f:
+            return None
+        d = v.get("Offer/GetEventMarkets", [("eventIds", f.get("ai")), ("dpId", v.DP_ID)])
+        e = d[0] if isinstance(d, list) and d else (d or {})
+        for pz in e.get("m", []) or []:
+            B = {str(b.get("n")).strip().upper(): b for b in pz.get("b", []) or [] if b.get("bl") in (None, "", 0)}
+            if set(B) == {"1", "2"}:
+                o1, o2 = float(B["1"].get("od") or 0), float(B["2"].get("od") or 0)
+                if o1 > 1.01 and o2 > 1.01:
+                    return (o1, o2)
+    except Exception as e:
+        log("Volkano hata", repr(e)[:100])
+    return None
+
+
+def iddaa():
+    import ucuz_bot as U
+    S = U.SI
+    E = [e for e in (S.get(EVENTS, timeout=15).json().get("data", {}).get("events", []) or []) if e.get("il")]
+    out = []
+    for e in E:
         try:
-            if ms is None and set(o) == {"1", "2"} and not m.get("sov"):
-                ms = (float(o["1"]), float(o["2"]))
-            if m.get("st") == 140 and o.get("Alt") and o.get("Üst"):
-                L, al, us = float(str(m.get("sov")).replace(",", ".")), float(o["Alt"]), float(o["Üst"])
-                if au is None or abs(al - us) < abs(au[1] - au[2]):
-                    au = (L, al, us)
-        except (TypeError, ValueError):
+            d = S.get(DETAY.format(e["i"]), timeout=10).json().get("data") or {}
+        except Exception:
             continue
-    return ms, au
+        sc = d.get("sc") or {}
+        try:
+            se, sd = int((sc.get("ht") or {}).get("c")), int((sc.get("at") or {}).get("c"))
+        except (TypeError, ValueError):
+            continue                                         # başlamamış
+        ms = None
+        for m in d.get("m", []) or []:
+            o = {str(x.get("n")).strip(): x.get("odd") for x in (m.get("o") or [])}
+            if m.get("s") == 1 and set(o) == {"1", "2"} and not m.get("sov"):
+                try:
+                    a, b = float(o["1"]), float(o["2"])
+                except (TypeError, ValueError):
+                    continue
+                if a > 1.01 and b > 1.01:
+                    ms = (a, b); break
+        out.append({"iid": e["i"], "ev": e.get("hn") or "", "dep": e.get("an") or "", "lig": str(e.get("ci") or ""), "se": se, "sd": sd, "ms": ms,
+                    "bri": str(e.get("bri") or ""), "ko": int(float(e.get("d") or 0) / (1000 if float(e.get("d") or 0) > 1e12 else 1))})
+    return out
 
 
 def tur(c=None):
-    S = _sess()
-    ng_takip()
-    E = [e for e in (S.get(EVENTS, timeout=15).json().get("data", {}).get("events", []) or []) if e.get("il")]
-    n_es = n_sin = 0
-    for e in E:
-        iid, ev, dep = e.get("i"), e.get("hn") or "", e.get("an") or ""
-        mid = esle(iid, ev, dep)
-        if not mid:
+    I = iddaa()
+    XBL, M7 = kaynak_xb(), kaynak_7m()
+    n_ms = n_uz = n_sin = 0
+    for x in I:
+        mac = f"{x['ev']} - {x['dep']}"
+        xb = _bul(x["ev"], x["dep"], XBL)
+        m7 = _bul(x["ev"], x["dep"], M7)
+        vk = vk_ms(x["bri"])
+        P, K = [], []
+        if xb:
+            P.append(_nv(*xb)); K.append("1xBet")
+        for o in (m7 or []):
+            P.append(_nv(*o)); K.append("7M")
+        if vk:
+            P.append(_nv(*vk)); K.append("Volkano")
+        if c is None:
+            print(f"  {mac} {x['se']}-{x['sd']} · iddaa {x['ms']} · kaynak {len(P)} {K} · 1xBet {xb} · Volkano {vk} · 7M {m7}")
+        if not x["ms"]:
             continue
-        n_es += 1
-        try:
-            d = S.get(DETAY.format(iid), timeout=10).json().get("data") or {}
-            sc = d.get("sc") or {}
-            se, sd = int((sc.get("ht") or {}).get("c") or 0), int((sc.get("at") or {}).get("c") or 0)
-            ms, au = idd_pazar(d)
-            S_ = []
-            if ms:
-                B = [_nv(a, b) for a, b in NG.oran_ms(mid).values() if a > 1 and b > 1]
-                if len(B) >= MIN_MS:
-                    pu, pi = median(B), _nv(*ms)
-                    for sec, p_i, p_u, o in (("1", pi, pu, ms[0]), ("2", 1 - pi, 1 - pu, ms[1])):
-                        S_.append(("MS", sec, None, o, p_i, p_u, len(B)))
-            if au:
-                L, al, us = au
-                B = [_nv(u, a) for (cz, u, a) in NG.oran_au(mid).values() if cz == L and u > 1 and a > 1]
-                if len(B) >= MIN_AU:
-                    pu, pi = median(B), _nv(us, al)
-                    S_.append(("AU", f"{L:g} Üst", L, us, pi, pu, len(B)))
-                    S_.append(("AU", f"{L:g} Alt", L, al, 1 - pi, 1 - pu, len(B)))
-            for pz, sec, L, o, p_i, p_u, n in S_:
-                fark = p_i / p_u - 1 if p_u > 0 else 0
-                if c is None:
-                    print(f"  {ev} - {dep} {se}-{sd} {pz} {sec} @{o} iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} fark {100*fark:+.0f}% ({n} büro)")
-                if fark >= ESIK and c is not None:
-                    cur = c.execute("INSERT OR IGNORE INTO s (iid, ngid, pazar, sec, t, mac, lig, se, sd, cizgi, idd, p_idd, p_uz, fark, n, bri, ko) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                    (iid, mid, pz, sec, int(time.time()), f"{ev} - {dep}", str(e.get("ci") or ""), se, sd, L, o, round(p_i, 4), round(p_u, 4),
-                                     round(fark, 4), n, str(e.get("bri") or ""), int(float(e.get("d") or 0) / (1000 if float(e.get("d") or 0) > 1e12 else 1))))
-                    if cur.rowcount:
-                        n_sin += 1
-                        log("SİNYAL", f"{ev} - {dep}", f"{se}-{sd}", pz, sec, f"@{o}", f"iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} (+%{100*fark:.0f}, {n} büro)")
-        except Exception as ex:
-            log("maç hata", ev, "-", dep, repr(ex)[:120])
+        n_ms += 1
+        if len(P) < MIN_BURO:
+            continue
+        n_uz += 1
+        pu, pi = median(P), _nv(*x["ms"])
+        for sec, p_i, p_u, o, v in (("1", pi, pu, x["ms"][0], vk[0] if vk else None), ("2", 1 - pi, 1 - pu, x["ms"][1], vk[1] if vk else None)):
+            fark = p_i / p_u - 1 if p_u > 0 else 0
+            if c is None:
+                print(f"     {sec}: iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} fark {100*fark:+.0f}%")
+            elif fark >= ESIK:
+                cur = c.execute("INSERT OR IGNORE INTO s (iid, sec, t, mac, lig, se, sd, idd, p_idd, p_uz, fark, n, kaynak, vk, bri, ko) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (x["iid"], sec, int(time.time()), mac, x["lig"], x["se"], x["sd"], o, round(p_i, 4), round(p_u, 4), round(fark, 4), len(P),
+                                 ",".join(K), v, x["bri"], x["ko"]))
+                if cur.rowcount:
+                    n_sin += 1
+                    log("SİNYAL", mac, f"{x['se']}-{x['sd']}", sec, f"@{o}", f"Volkano {v}", f"iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} (+%{100*fark:.0f}, {len(P)} kaynak)")
     if c is not None:
         c.commit()
-    log(f"iddaa canlı {len(E)} · NowGoal canlı {sum(1 for v in NGM.values() if v)} · eşleşen {n_es} · yeni sinyal {n_sin}")
+    log(f"iddaa canlı {len(I)} · MS açık {n_ms} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · 7M taze {len(M7)} · yeni sinyal {n_sin}")
 
 
 def sonuclandir(c):
@@ -172,30 +230,26 @@ def sonuclandir(c):
     c.commit()
 
 
-def kazandi(pz, sec, h, a):
-    if pz == "MS":
-        return h > a if sec == "1" else a > h
-    L, y = sec.split()
-    return (h + a > float(L)) if y == "Üst" else (h + a < float(L))
-
-
 def rapor():
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
-    R = c.execute("SELECT pazar, sec, idd, p_uz, fark, h, a FROM s").fetchall()
-    B = [r for r in R if r[5] is not None]
+    R = c.execute("SELECT sec, idd, p_uz, fark, h, a, vk FROM s").fetchall()
+    B = [r for r in R if r[4] is not None]
     print(f"sinyal {len(R)} · biten {len(B)}")
-    for ad, f in (("Hepsi", lambda r: True), ("MS", lambda r: r[0] == "MS"), ("Toplam", lambda r: r[0] == "AU"),
-                  ("Fark %10-20", lambda r: r[4] < .2), ("Fark %20+", lambda r: r[4] >= .2)):
+    k = lambda r: (r[4] > r[5]) if r[0] == "1" else (r[5] > r[4])
+    for ad, f in (("Hepsi", lambda r: True), ("Fark %10-20", lambda r: r[3] < .2), ("Fark %20+", lambda r: r[3] >= .2)):
         X = [r for r in B if f(r)]
         if X:
-            w = sum(kazandi(r[0], r[1], r[5], r[6]) for r in X)
-            roi = sum((r[2] - 1) if kazandi(r[0], r[1], r[5], r[6]) else -1 for r in X)
-            print(f"  {ad:12} {len(X):4} · tuttu %{100*w/len(X):.0f} (uzlaşı bekl. %{100*sum(r[3] for r in X)/len(X):.0f}) · iddaa ROI {100*roi/len(X):+.1f}%")
+            w = sum(k(r) for r in X)
+            roi = sum((r[1] - 1) if k(r) else -1 for r in X)
+            V = [r for r in X if r[6]]
+            vroi = sum(((r[6] - 1) if k(r) else -1) for r in V)
+            print(f"  {ad:12} {len(X):4} · tuttu %{100*w/len(X):.0f} (uzlaşı bekl. %{100*sum(r[2] for r in X)/len(X):.0f}) · iddaa ROI {100*roi/len(X):+.1f}%"
+                  + (f" · Volkano ({len(V)}) ROI {100*vroi/len(V):+.1f}%" if V else ""))
 
 
 def calis():
-    c = db()
-    son = 0
+    c = db(); son = 0
+    log("başladı", f"· tur {TUR_SN} sn · en az {MIN_BURO} kaynak · eşik %{100*ESIK:.0f} · 7M ≤{TAZE_7M} sn")
     while True:
         t0 = time.time()
         try:
@@ -208,5 +262,4 @@ def calis():
 
 
 if __name__ == "__main__":
-    k = sys.argv[1] if len(sys.argv) > 1 else "tara"
-    {"tara": lambda: ([ (ng_takip(), time.sleep(5)) for _ in range(8)], tur(None)), "calis": calis, "rapor": rapor}[k]()
+    {"tara": lambda: tur(None), "calis": calis, "rapor": rapor}[sys.argv[1] if len(sys.argv) > 1 else "tara"]()
