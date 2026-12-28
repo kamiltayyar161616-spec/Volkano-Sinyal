@@ -1,26 +1,22 @@
-"""29.12 (v2) Uzlaşı × iddaa — BASKETBOL, CANLI MAÇ SONUCU (2 yollu). SADECE KAYIT, bahis yok.
-NowGoal ve 7M'nin basket oranları canlıda güncellenmiyor (28.12 ölçüldü) → kaynaklar doğrudan büroların CANLI akışları:
-  1xBet   : LiveFeed Get1x2_VZip?sports=3 (liste içinde ana oranlar, maç başına istek yok)
-  Volkano : Betradar canlı fikstür (sportId=2) -> 2 seçenekli '1'/'2' pazarı
-  7M      : comlive_{3,4,8,9}.js — SADECE son TAZE_7M sn'de güncellenmiş büro oranları
-Ayarlar (kullanıcıya bildirildi; 10 bağımsız canlı büro ücretsiz kaynaklarda yok):
-  TUR 20 sn · en az MIN_BURO=3 kaynak · uzlaşı = marjsız ev ihtimallerinin MEDYANI · 7M oranı en fazla 180 sn eski ·
-  iddaa'nın 1.01 ve altı (kapalı) oranları yok sayılır · sinyal: iddaa marjsız ihtimali uzlaşının en az %10 üstü ·
-  aynı maç + seçenek bir kez · Volkano'nun o anki oranı da kaydedilir · sonuç Volkano sonuç servisinden (bri), başlamadan 3 sa sonra
-  python3 uzlasi_basket.py tara   (kayıt yok; kaynak başına eşleşme ve oranları yazar)
-  python3 uzlasi_basket.py calis · rapor"""
+"""29.12 (v3) Uzlaşı × iddaa — BASKETBOL, CANLI MAÇ TOPLAMI ALT/ÜST (kullanıcı: "basketbol tamamen alt üst odaklı"). SADECE KAYIT, bahis yok.
+Her kaynağın GERÇEK çizgisi (Alt/Üst'ün tam %50 olduğu toplam, marjsız, çizgiler arası doğrusal; tek çizgide 1 sayı = %3.5) hesaplanır.
+Kaynaklar (canlı, gecikmesiz): 1xBet LiveFeed (sports=3, toplam G17 T9/T10) · Volkano Betradar canlı (sportId=2, toplam pazarı 225/18)
+Ayarlar (kullanıcıya söylendi, 29.12 onay "şimdi kuralım"): TUR 20 sn · iddaa dışında en az MIN_BURO=2 büro · uzlaşı = gerçek çizgilerin MEDYANI ·
+  sinyal: |uzlaşı − iddaa gerçek çizgisi| ≥ ESIK_SAYI=3 → iddaa düşükse ÜST, yüksekse ALT (iddaa'nın ana çizgisinde) ·
+  aynı maç + taraf bir kez · Volkano'nun aynı çizgideki oranı da kaydedilir · sonuç Volkano sonuç servisi (bri), başlamadan 3 sa sonra
+  python3 uzlasi_basket.py tara · calis · rapor"""
 import json, os, re, sqlite3, sys, time, traceback, unicodedata, urllib.request
 from difflib import SequenceMatcher
 from statistics import median
 KOK = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, KOK)
 
-DB = os.path.join(KOK, "data", "iddaa_uzlasi_basket2.db")
+DB = os.path.join(KOK, "data", "iddaa_uzlasi_basket3.db")
 EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0&live=true"
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
 XB = "https://1xbet.mobi/service-api/LiveFeed/Get1x2_VZip?sports=3&count=500&lng=en&mode=4&country=1&getEmpty=true&noFilterBlockEvent=true"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36", "Accept": "application/json, text/plain, */*"}
-TUR_SN, MIN_BURO, ESIK, TAZE_7M = 20, 3, 0.10, 180
+TUR_SN, MIN_BURO, ESIK_SAYI, EGIM = 20, 2, 3.0, 0.035
 _STOP = {"bc", "bk", "kk", "sk", "bkk", "basket", "basketball", "club", "the", "de", "fc", "cb", "women", "w", "k", "u19", "u20", "u21", "ii"}
 _VKFX = {"t": 0, "ed": {}}
 
@@ -69,9 +65,21 @@ def _nv(o1, o2):
 
 def db():
     c = sqlite3.connect(DB, timeout=30)
-    c.execute("""CREATE TABLE IF NOT EXISTS s (iid INTEGER, sec TEXT, t INTEGER, mac TEXT, lig TEXT, se INTEGER, sd INTEGER, idd REAL,
-                 p_idd REAL, p_uz REAL, fark REAL, n INTEGER, kaynak TEXT, vk REAL, bri TEXT, ko INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (iid, sec))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS s (iid INTEGER, taraf TEXT, t INTEGER, mac TEXT, lig TEXT, se INTEGER, sd INTEGER, cizgi REAL, idd REAL,
+                 m_idd REAL, m_uz REAL, fark REAL, n INTEGER, kaynak TEXT, vk REAL, bri TEXT, ko INTEGER, h INTEGER, a INTEGER, PRIMARY KEY (iid, taraf))""")
     return c
+
+
+def medyan(P):
+    """[(çizgi, Üst oranı, Alt oranı)] -> gerçek çizgi (Alt/Üst %50)"""
+    Q = sorted((L, (1 / u) / (1 / u + 1 / a)) for L, u, a in P if u and a and u > 1.01 and a > 1.01)
+    if not Q:
+        return None
+    for (L1, p1), (L2, p2) in zip(Q, Q[1:]):
+        if (p1 - 0.5) * (p2 - 0.5) <= 0 and p1 != p2 and L2 - L1 <= 6:
+            return round(L1 + (p1 - 0.5) * (L2 - L1) / (p1 - p2), 1)
+    L, p = min(Q, key=lambda x: abs(x[1] - 0.5))
+    return round(L + (p - 0.5) / EGIM, 1)
 
 
 # ---------- kaynaklar ----------
@@ -85,36 +93,18 @@ def kaynak_xb():
     for g in V:
         if not g.get("O1") or not g.get("O2") or any(k in (g.get("L") or "") for k in ("Cyber", "eSports", "Esports", "NBA 2K", "Simulated", "Statistics", "3x3")):
             continue
-        E = {(o.get("G"), o.get("T")): o.get("C") for o in (g.get("E") or []) if o.get("C")}
-        ms = None
-        if E.get((101, 401)) and E.get((101, 402)):            # kazanan (uzatma dahil)
-            ms = (E[(101, 401)], E[(101, 402)])
-        elif E.get((1, 1)) and E.get((1, 3)) and not E.get((1, 2)):
-            ms = (E[(1, 1)], E[(1, 3)])
-        if ms:
-            out.append((g["O1"], g["O2"], ms))
+        T = {}
+        for o in (g.get("E") or []):
+            if o.get("G") == 17 and o.get("T") in (9, 10) and o.get("C") and o.get("P") is not None:
+                T.setdefault(float(o["P"]), {})[o["T"]] = o["C"]
+        P = [(L, x[9], x[10]) for L, x in T.items() if 9 in x and 10 in x]
+        if P:
+            out.append((g["O1"], g["O2"], P))
     return out
 
 
-def kaynak_7m():
-    try:
-        import b7m
-        O = b7m.oranlar()
-    except Exception as e:
-        log("7M hata", repr(e)[:100]); return []
-    out = []
-    for mid, v in O.items():
-        taze = [x["MS"] for x in v.values() if "MS" in x and x["MS"][2] <= TAZE_7M]
-        if not taze:
-            continue
-        a = b7m.ad(mid)
-        if a:
-            out.append((a[0], a[1], [(t[0], t[1]) for t in taze]))
-    return out
-
-
-def vk_ms(bri):
-    """Volkano canlı basket: Betradar no -> 2 seçenekli 1/2 pazarının oranları (ev, dep) ya da None"""
+def vk_tp(bri):
+    """Volkano canlı basket toplam: Betradar no -> [(çizgi, Üst, Alt)] ya da None"""
     if not bri:
         return None
     try:
@@ -133,12 +123,21 @@ def vk_ms(bri):
             return None
         d = v.get("Offer/GetEventMarkets", [("eventIds", f.get("ai")), ("dpId", v.DP_ID)])
         e = d[0] if isinstance(d, list) and d else (d or {})
+        T = {}
         for pz in e.get("m", []) or []:
-            B = {str(b.get("n")).strip().upper(): b for b in pz.get("b", []) or [] if b.get("bl") in (None, "", 0)}
-            if set(B) == {"1", "2"}:
-                o1, o2 = float(B["1"].get("od") or 0), float(B["2"].get("od") or 0)
-                if o1 > 1.01 and o2 > 1.01:
-                    return (o1, o2)
+            if str(pz.get("id")) not in ("225", "18"):
+                continue
+            for b in pz.get("b", []) or []:
+                n = str(b.get("n") or b.get("id") or "").strip().upper()
+                try:
+                    L, od = float(b.get("bl")), float(b.get("od"))
+                except (TypeError, ValueError):
+                    continue
+                k = "U" if n.startswith(("OVER", "ÜST", "UST", "+")) else "A" if n.startswith(("UNDER", "ALT", "-")) else None
+                if k:
+                    T.setdefault(L, {})[k] = od
+        P = [(L, x["U"], x["A"]) for L, x in T.items() if "U" in x and "A" in x]
+        return P or None
     except Exception as e:
         log("Volkano hata", repr(e)[:100])
     return None
@@ -159,60 +158,65 @@ def iddaa():
             se, sd = int((sc.get("ht") or {}).get("c")), int((sc.get("at") or {}).get("c"))
         except (TypeError, ValueError):
             continue                                         # başlamamış
-        ms = None
+        P = []
         for m in d.get("m", []) or []:
+            if m.get("st") != 140 or m.get("s") != 1:
+                continue
             o = {str(x.get("n")).strip(): x.get("odd") for x in (m.get("o") or [])}
-            if m.get("s") == 1 and set(o) == {"1", "2"} and not m.get("sov"):
-                try:
-                    a, b = float(o["1"]), float(o["2"])
-                except (TypeError, ValueError):
-                    continue
-                if a > 1.01 and b > 1.01:
-                    ms = (a, b); break
-        out.append({"iid": e["i"], "ev": e.get("hn") or "", "dep": e.get("an") or "", "lig": str(e.get("ci") or ""), "se": se, "sd": sd, "ms": ms,
+            try:
+                P.append((float(str(m.get("sov")).replace(",", ".")), float(o["Üst"]), float(o["Alt"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        P = [x for x in P if x[1] > 1.01 and x[2] > 1.01]
+        out.append({"iid": e["i"], "ev": e.get("hn") or "", "dep": e.get("an") or "", "lig": str(e.get("ci") or ""), "se": se, "sd": sd, "tp": P,
                     "bri": str(e.get("bri") or ""), "ko": int(float(e.get("d") or 0) / (1000 if float(e.get("d") or 0) > 1e12 else 1))})
     return out
 
 
 def tur(c=None):
     I = iddaa()
-    XBL, M7 = kaynak_xb(), kaynak_7m()
-    n_ms = n_uz = n_sin = 0
+    XBL = kaynak_xb()
+    n_tp = n_uz = n_sin = 0
     for x in I:
         mac = f"{x['ev']} - {x['dep']}"
         xb = _bul(x["ev"], x["dep"], XBL)
-        m7 = _bul(x["ev"], x["dep"], M7)
-        vk = vk_ms(x["bri"])
-        P, K = [], []
-        if xb:
-            P.append(_nv(*xb)); K.append("1xBet")
-        for o in (m7 or []):
-            P.append(_nv(*o)); K.append("7M")
-        if vk:
-            P.append(_nv(*vk)); K.append("Volkano")
+        vk = vk_tp(x["bri"])
+        M, K = [], []
+        for ad_, P in (("1xBet", xb), ("Volkano", vk)):
+            m = medyan(P) if P else None
+            if m is not None:
+                M.append(m); K.append(f"{ad_} {m}")
+        mi = medyan(x["tp"]) if x["tp"] else None
         if c is None:
-            print(f"  {mac} {x['se']}-{x['sd']} · iddaa {x['ms']} · kaynak {len(P)} {K} · 1xBet {xb} · Volkano {vk} · 7M {m7}")
-        if not x["ms"]:
+            print(f"  {mac} {x['se']}-{x['sd']} · iddaa gerçek çizgi {mi} ({len(x['tp'])} çizgi) · {K or 'büro yok'} · 1xBet {'var' if xb else 'yok'} · Volkano {'var' if vk else 'yok (bri ' + x['bri'] + ')'}")
+        if mi is None:
             continue
-        n_ms += 1
-        if len(P) < MIN_BURO:
+        n_tp += 1
+        if len(M) < MIN_BURO:
             continue
         n_uz += 1
-        pu, pi = median(P), _nv(*x["ms"])
-        for sec, p_i, p_u, o, v in (("1", pi, pu, x["ms"][0], vk[0] if vk else None), ("2", 1 - pi, 1 - pu, x["ms"][1], vk[1] if vk else None)):
-            fark = p_i / p_u - 1 if p_u > 0 else 0
-            if c is None:
-                print(f"     {sec}: iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} fark {100*fark:+.0f}%")
-            elif fark >= ESIK:
-                cur = c.execute("INSERT OR IGNORE INTO s (iid, sec, t, mac, lig, se, sd, idd, p_idd, p_uz, fark, n, kaynak, vk, bri, ko) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                (x["iid"], sec, int(time.time()), mac, x["lig"], x["se"], x["sd"], o, round(p_i, 4), round(p_u, 4), round(fark, 4), len(P),
-                                 ",".join(K), v, x["bri"], x["ko"]))
-                if cur.rowcount:
-                    n_sin += 1
-                    log("SİNYAL", mac, f"{x['se']}-{x['sd']}", sec, f"@{o}", f"Volkano {v}", f"iddaa %{100*p_i:.0f} uzlaşı %{100*p_u:.0f} (+%{100*fark:.0f}, {len(P)} kaynak)")
+        mu = median(M)
+        fark = round(mu - mi, 1)
+        if c is None:
+            print(f"     uzlaşı {mu} · iddaa {mi} · fark {fark:+}")
+            continue
+        if abs(fark) < ESIK_SAYI:
+            continue
+        taraf = "Üst" if fark > 0 else "Alt"
+        L, u, a = min(x["tp"], key=lambda z: abs(z[1] - z[2]))           # iddaa ana çizgi
+        o = u if taraf == "Üst" else a
+        v = None
+        for L2, u2, a2 in (vk or []):
+            if L2 == L:
+                v = u2 if taraf == "Üst" else a2
+        cur = c.execute("INSERT OR IGNORE INTO s (iid, taraf, t, mac, lig, se, sd, cizgi, idd, m_idd, m_uz, fark, n, kaynak, vk, bri, ko) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (x["iid"], taraf, int(time.time()), mac, x["lig"], x["se"], x["sd"], L, o, mi, mu, fark, len(M), ", ".join(K), v, x["bri"], x["ko"]))
+        if cur.rowcount:
+            n_sin += 1
+            log("SİNYAL", mac, f"{x['se']}-{x['sd']}", f"{L:g} {taraf}", f"@{o}", f"Volkano {v}", f"iddaa çizgi {mi} · uzlaşı {mu} ({fark:+}) · {', '.join(K)}")
     if c is not None:
         c.commit()
-    log(f"iddaa canlı {len(I)} · MS açık {n_ms} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · 7M taze {len(M7)} · Volkano canlı fikstür {len(_VKFX['ed'])} · yeni sinyal {n_sin}")
+    log(f"iddaa canlı {len(I)} · toplam açık {n_tp} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · Volkano canlı fikstür {len(_VKFX['ed'])} · yeni sinyal {n_sin}")
 
 
 def sonuclandir(c):
@@ -231,24 +235,24 @@ def sonuclandir(c):
 
 def rapor():
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
-    R = c.execute("SELECT sec, idd, p_uz, fark, h, a, vk FROM s").fetchall()
-    B = [r for r in R if r[4] is not None]
+    R = c.execute("SELECT taraf, cizgi, idd, fark, h, a, vk FROM s").fetchall()
+    B = [r for r in R if r[4] is not None and r[4] + r[5] != r[1]]
     print(f"sinyal {len(R)} · biten {len(B)}")
-    k = lambda r: (r[4] > r[5]) if r[0] == "1" else (r[5] > r[4])
-    for ad, f in (("Hepsi", lambda r: True), ("Fark %10-20", lambda r: r[3] < .2), ("Fark %20+", lambda r: r[3] >= .2)):
+    k = lambda r: (r[4] + r[5] > r[1]) if r[0] == "Üst" else (r[4] + r[5] < r[1])
+    for ad, f in (("Hepsi", lambda r: True), ("Üst", lambda r: r[0] == "Üst"), ("Alt", lambda r: r[0] == "Alt"),
+                  ("Fark 3-5", lambda r: abs(r[3]) < 5), ("Fark 5+", lambda r: abs(r[3]) >= 5)):
         X = [r for r in B if f(r)]
         if X:
             w = sum(k(r) for r in X)
-            roi = sum((r[1] - 1) if k(r) else -1 for r in X)
+            roi = sum((r[2] - 1) if k(r) else -1 for r in X)
             V = [r for r in X if r[6]]
             vroi = sum(((r[6] - 1) if k(r) else -1) for r in V)
-            print(f"  {ad:12} {len(X):4} · tuttu %{100*w/len(X):.0f} (uzlaşı bekl. %{100*sum(r[2] for r in X)/len(X):.0f}) · iddaa ROI {100*roi/len(X):+.1f}%"
-                  + (f" · Volkano ({len(V)}) ROI {100*vroi/len(V):+.1f}%" if V else ""))
+            print(f"  {ad:10} {len(X):4} · tuttu %{100*w/len(X):.0f} · iddaa ROI {100*roi/len(X):+.1f}%" + (f" · Volkano ({len(V)}) ROI {100*vroi/len(V):+.1f}%" if V else ""))
 
 
 def calis():
     c = db(); son = 0
-    log("başladı", f"· tur {TUR_SN} sn · en az {MIN_BURO} kaynak · eşik %{100*ESIK:.0f} · 7M ≤{TAZE_7M} sn")
+    log("başladı", f"· ALT/ÜST · tur {TUR_SN} sn · en az {MIN_BURO} büro · eşik {ESIK_SAYI:g} sayı")
     while True:
         t0 = time.time()
         try:
