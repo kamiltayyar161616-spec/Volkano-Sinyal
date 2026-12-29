@@ -1,6 +1,8 @@
 """29.12 (v3) Uzlaşı × iddaa — BASKETBOL, CANLI MAÇ TOPLAMI ALT/ÜST (kullanıcı: "basketbol tamamen alt üst odaklı"). SADECE KAYIT, bahis yok.
 Her kaynağın GERÇEK çizgisi (Alt/Üst'ün tam %50 olduğu toplam, marjsız, çizgiler arası doğrusal; tek çizgide 1 sayı = %3.5) hesaplanır.
 Kaynaklar (canlı, gecikmesiz): 1xBet LiveFeed (sports=3, toplam G17 T9/T10) · Volkano Betradar canlı (sportId=2, toplam pazarı 225/18)
+29.12 v4: + Flashscore oran karşılaştırması (GB/DE/PL, ~15-20 büro: bet365, Betfair, William Hill, Ladbrokes, Unibet...; sadece AKTİF çizgiler) ·
+  maç başına TEK sinyal · ≤3 büroda hepsi, fazlasında %80'i aynı yönde ≥1.5 sayı
 Ayarlar (kullanıcıya söylendi, 29.12 onay "şimdi kuralım"; 29.12 ek: her büro iddaa'dan AYNI yöne ≥1.5 sayı, biri iddaa ile aynıysa sinyal yok): TUR 20 sn · iddaa dışında en az MIN_BURO=2 büro · uzlaşı = gerçek çizgilerin MEDYANI ·
   sinyal: |uzlaşı − iddaa gerçek çizgisi| ≥ ESIK_SAYI=3 → iddaa düşükse ÜST, yüksekse ALT (iddaa'nın ana çizgisinde) ·
   aynı maç + taraf bir kez · Volkano'nun aynı çizgideki oranı da kaydedilir · sonuç Volkano sonuç servisi (bri), başlamadan 3 sa sonra
@@ -17,9 +19,14 @@ EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=2&type=0&version=0
 DETAY = "https://sportsbookv2.iddaa.com/sportsbook/event/{}"
 XB = "https://1xbet.mobi/service-api/LiveFeed/Get1x2_VZip?sports=3&count=500&lng=en&mode=4&country=1&getEmpty=true&noFilterBlockEvent=true"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36", "Accept": "application/json, text/plain, */*"}
-TUR_SN, MIN_BURO, ESIK_SAYI, EGIM, MIN_TEK = 20, 2, 3.0, 0.035, 1.5   # MIN_TEK 29.12: her büro iddaa'dan aynı yöne en az 1.5 sayı
+TUR_SN, MIN_BURO, ESIK_SAYI, EGIM, MIN_TEK, AYNI_YON = 20, 2, 3.0, 0.035, 1.5, 0.80   # MIN_TEK 29.12: her büro iddaa'dan aynı yöne en az 1.5 sayı
 _STOP = {"bc", "bk", "kk", "sk", "bkk", "basket", "basketball", "club", "the", "de", "fc", "cb", "women", "w", "k", "u19", "u20", "u21", "ii"}
 _VKFX = {"t": 0, "ed": {}}
+FS_LIST = "https://global.flashscore.ninja/2/x/feed/f_3_0_3_en_1"
+FS_ODDS = "https://global.ds.lsapp.eu/odds/pq_graphql?_hash=oce&eventId={}&projectId=2&geoIpCode={}&geoIpSubdivisionCode={}"
+FS_H = {"User-Agent": "Mozilla/5.0", "x-fsign": "SW9D1eZo"}
+FS_GEO = (("GB", "GBENG"), ("DE", "DEBE"), ("PL", "PL14"))          # 29.12: en çok büro bu üç ülkede (GB 16 toplam büro)
+_FSC = {}
 
 
 def log(*a):
@@ -104,6 +111,61 @@ def kaynak_xb():
     return out
 
 
+def fs_canli():
+    """Flashscore canlı basket listesi -> [(ev, dep, eventId)]"""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(FS_LIST, headers=FS_H), timeout=15) as f:
+            t = f.read().decode("utf-8", "replace")
+    except Exception as e:
+        log("Flashscore liste hata", repr(e)[:100]); return []
+    out, x = [], {}
+    for p in t.split("¬"):
+        k, _, v = p.partition("÷")
+        if k == "~AA":
+            if x.get("AB") == "2" and x.get("AE") and x.get("AF"):
+                out.append((x["AE"], x["AF"], x["id"]))
+            x = {"id": v}
+        elif k in ("AB", "AE", "AF"):
+            x[k] = v
+    if x.get("AB") == "2" and x.get("AE") and x.get("AF"):
+        out.append((x["AE"], x["AF"], x["id"]))
+    return out
+
+
+def fs_tp(eid):
+    """Flashscore oran karşılaştırması -> {büro adı: [(çizgi, Üst, Alt)]} (sadece AKTİF çizgiler; uzatmalı toplam öncelikli)"""
+    if eid in _FSC and time.time() - _FSC[eid][0] < 15:
+        return _FSC[eid][1]
+    R = {}
+    for geo, sub in FS_GEO:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(FS_ODDS.format(eid, geo, sub), headers=FS_H), timeout=15) as f:
+                d = json.loads(f.read().decode())["data"]["findOddsByEventId"]
+        except Exception:
+            continue
+        B = {b["bookmaker"]["id"]: b["bookmaker"]["name"] for b in (d.get("settings") or {}).get("bookmakers") or []}
+        for o in d.get("odds") or []:
+            if o.get("bettingType") != "OVER_UNDER" or o.get("bettingScope") not in ("FULL_TIME_OVER_TIME", "FULL_TIME"):
+                continue
+            ad = B.get(o.get("bookmakerId")) or str(o.get("bookmakerId"))
+            if ad.lower().startswith("1xbet"):
+                continue                                              # 1xBet zaten kendi akışından
+            T = {}
+            for x in o.get("odds") or []:
+                if not x.get("active"):
+                    continue
+                try:
+                    L, od = float((x.get("handicap") or {}).get("value")), float(x.get("value"))
+                except (TypeError, ValueError):
+                    continue
+                T.setdefault(L, {})[x.get("selection")] = od
+            P = [(L, v["OVER"], v["UNDER"]) for L, v in T.items() if "OVER" in v and "UNDER" in v]
+            if P and (ad not in R or o.get("bettingScope") == "FULL_TIME_OVER_TIME"):
+                R[ad] = P
+    _FSC[eid] = (time.time(), R)
+    return R
+
+
 def vk_tp(bri):
     """Volkano canlı basket toplam: Betradar no -> [(çizgi, Üst, Alt)] ya da None"""
     if not bri:
@@ -177,19 +239,22 @@ def iddaa():
 def tur(c=None):
     I = iddaa()
     XBL = kaynak_xb()
+    FSL = fs_canli()
     n_tp = n_uz = n_sin = 0
     for x in I:
         mac = f"{x['ev']} - {x['dep']}"
         xb = _bul(x["ev"], x["dep"], XBL)
         vk = vk_tp(x["bri"])
         M, K = [], []
-        for ad_, P in (("1xBet", xb), ("Volkano", vk)):
+        fe = _bul(x["ev"], x["dep"], FSL)
+        FS = fs_tp(fe) if fe else {}
+        for ad_, P in [("1xBet", xb), ("Volkano", vk)] + sorted(FS.items()):
             m = medyan(P) if P else None
             if m is not None:
                 M.append(m); K.append(f"{ad_} {m}")
         mi = medyan(x["tp"]) if x["tp"] else None
         if c is None:
-            print(f"  {mac} {x['se']}-{x['sd']} · iddaa gerçek çizgi {mi} ({len(x['tp'])} çizgi) · {K or 'büro yok'} · 1xBet {'var' if xb else 'yok'} · Volkano {'var' if vk else 'yok (bri ' + x['bri'] + ')'}")
+            print(f"  {mac} {x['se']}-{x['sd']} · iddaa gerçek çizgi {mi} ({len(x['tp'])} çizgi) · {len(K)} büro {K[:6] if K else 'büro yok'} · Flashscore {'var' if fe else 'yok'} · 1xBet {'var' if xb else 'yok'} · Volkano {'var' if vk else 'yok (bri ' + x['bri'] + ')'}")
         if mi is None:
             continue
         n_tp += 1
@@ -203,7 +268,8 @@ def tur(c=None):
             continue
         if abs(fark) < ESIK_SAYI:
             continue
-        if not all((m - mi) * (1 if fark > 0 else -1) >= MIN_TEK for m in M):   # 29.12 kullanıcı: büroların HEPSİ aynı yönde (her biri ≥1.5 sayı)
+        ayni = sum(1 for m in M if (m - mi) * (1 if fark > 0 else -1) >= MIN_TEK)
+        if ayni < (len(M) if len(M) <= 3 else AYNI_YON * len(M)):       # 29.12: ≤3 büroda HEPSİ, fazlasında %80'i aynı yönde ≥1.5 sayı
             continue
         taraf = "Üst" if fark > 0 else "Alt"
         L, u, a = min(x["tp"], key=lambda z: abs(z[1] - z[2]))           # iddaa ana çizgi
@@ -212,11 +278,13 @@ def tur(c=None):
         for L2, u2, a2 in (vk or []):
             if L2 == L:
                 v = u2 if taraf == "Üst" else a2
+        if c.execute("SELECT 1 FROM s WHERE iid=?", (x["iid"],)).fetchone():
+            continue                                                     # 29.12: maç başına TEK sinyal (ilk gelen)
         cur = c.execute("INSERT OR IGNORE INTO s (iid, taraf, t, mac, lig, se, sd, cizgi, idd, m_idd, m_uz, fark, n, kaynak, vk, bri, ko) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (x["iid"], taraf, int(time.time()), mac, x["lig"], x["se"], x["sd"], L, o, mi, mu, fark, len(M), ", ".join(K), v, x["bri"], x["ko"]))
+                        (x["iid"], taraf, int(time.time()), mac, x["lig"], x["se"], x["sd"], L, o, mi, mu, fark, len(M), ", ".join(K)[:900], v, x["bri"], x["ko"]))
         if cur.rowcount:
             n_sin += 1
-            log("SİNYAL", mac, f"{x['se']}-{x['sd']}", f"{L:g} {taraf}", f"@{o}", f"Volkano {v}", f"iddaa çizgi {mi} · uzlaşı {mu} ({fark:+}) · {', '.join(K)}")
+            log("SİNYAL", mac, f"{x['se']}-{x['sd']}", f"{L:g} {taraf}", f"@{o}", f"Volkano {v}", f"iddaa çizgi {mi} · uzlaşı {mu} ({fark:+}) · {len(M)} büro, {ayni} aynı yönde")
     if c is not None:
         c.commit()
         try:
@@ -224,7 +292,7 @@ def tur(c=None):
             os.replace(SON + ".tmp", SON)
         except Exception:
             pass
-    log(f"iddaa canlı {len(I)} · toplam açık {n_tp} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · Volkano canlı fikstür {len(_VKFX['ed'])} · yeni sinyal {n_sin}")
+    log(f"iddaa canlı {len(I)} · toplam açık {n_tp} · uzlaşılı {n_uz} · 1xBet {len(XBL)} · Flashscore canlı {len(FSL)} · Volkano canlı fikstür {len(_VKFX['ed'])} · yeni sinyal {n_sin}")
 
 
 def sonuclandir(c):
