@@ -1,0 +1,13 @@
+[Unit]
+Description=Hiz olcumu: gol/kilit hangi kaynakta once (sadece okur, bahis yok)
+After=network-online.target
+
+[Service]
+WorkingDirectory=/root/Volkano-Sinyal
+ExecStart=/usr/bin/python3 -u hiz_olc.py calis
+Restart=always
+RestartSec=10
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
