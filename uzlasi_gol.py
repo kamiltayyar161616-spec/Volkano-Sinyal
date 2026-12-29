@@ -12,7 +12,8 @@ fk = "fark" if "fark" in kol else None
 ok_ = next((x for x in ("idd", "oran", "iddaa") if x in kol), None)
 if not (sec and hk):
     sys.exit("taraf/sonuç kolonu bulunamadı")
-R = c.execute(f"SELECT iid, t, g1, g2, {sec}, {hk}, {ak}, {fk or 'NULL'}, {ok_ or 'NULL'} FROM s WHERE {hk} IS NOT NULL").fetchall()
+print("pazarlar:", c.execute("SELECT pazar, COUNT(*) FROM s GROUP BY pazar").fetchall(), "· sec örnek:", [x[0] for x in c.execute("SELECT DISTINCT sec FROM s LIMIT 8")])
+R = c.execute(f"SELECT iid, t, g1, g2, {sec}, {hk}, {ak}, {fk or 'NULL'}, {ok_ or 'NULL'} FROM s WHERE {hk} IS NOT NULL AND (pazar IN ('MS','1','ms','Maç Sonucu') OR {sec} IN ('1','X','2','0'))").fetchall()
 u = sqlite3.connect(f"file:{K}ucuz_bot.db?mode=ro", uri=True)
 G = {"≤2 dk gol": [], "2-10 dk gol": [], "10 dk+ / gol yok": []}
 for iid, t, g1, g2, s_, h, a, f, o in R:
