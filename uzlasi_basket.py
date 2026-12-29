@@ -330,6 +330,9 @@ def _kazandi(r):
     return (r["h"] + r["a"] > r["cizgi"]) if r["taraf"] == "Üst" else (r["h"] + r["a"] < r["cizgi"])
 
 
+GORUNUR_FARK = 5      # 29.12 kullanıcı onayı: Canlı/Bitenler listesinde sadece |fark| ≥ 5 sayı; karne tüm grupları gösterir
+
+
 def sayfa():
     """SAHA sekmesi verisi"""
     d = {"G": [], "B": [], "karne": [], "yas": None, "iddaa": 0, "uz": 0, "xb": 0, "vk": 0}
@@ -342,10 +345,11 @@ def sayfa():
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True); c.row_factory = sqlite3.Row
     saat = lambda t: time.strftime("%d.%m %H:%M", time.gmtime(t + 3 * 3600))
     for r in c.execute("SELECT * FROM s WHERE h IS NULL AND t > ? ORDER BY t DESC", (time.time() - 5 * 3600,)):
-        d["G"].append(dict(r, saat=saat(r["t"])))
+        if abs(r["fark"]) >= GORUNUR_FARK:                     # 29.12 kullanıcı: sekmede sadece fark 5+ (kayıt hepsini tutar)
+            d["G"].append(dict(r, saat=saat(r["t"])))
     B = [dict(r) for r in c.execute("SELECT * FROM s WHERE h IS NOT NULL ORDER BY t DESC")]
     B = [r for r in B if r["h"] + r["a"] != r["cizgi"]]
-    for r in B[:80]:
+    for r in [x for x in B if abs(x["fark"]) >= GORUNUR_FARK][:80]:
         d["B"].append(dict(r, saat=saat(r["t"]), ok=_kazandi(r), son=f"{r['h']}-{r['a']} ({r['h'] + r['a']})"))
     for ad, f in (("Hepsi", lambda r: True), ("Üst", lambda r: r["taraf"] == "Üst"), ("Alt", lambda r: r["taraf"] == "Alt"),
                   ("Fark 3-5 sayı", lambda r: abs(r["fark"]) < 5), ("Fark 5+ sayı", lambda r: abs(r["fark"]) >= 5)):
