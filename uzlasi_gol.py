@@ -25,10 +25,11 @@ for iid, t, g1, g2, s_, h, a, f, o in R:
 print(f"sonuçlu sinyal {len(R)}\n")
 for fe, ad in ((None, "TÜM"), (0.20, "fark ≥ 0.20 (botun kuralı)")):
     print(f"== {ad}")
-    for g, L in G.items():
-        L = [z for z in L if fe is None or (z[1] is not None and abs(z[1]) >= fe)]
+    F = {g: [z for z in L if fe is None or (z[1] is not None and abs(z[1]) >= fe)] for g, L in G.items()}
+    top = max(1, sum(len(v) for v in F.values()))
+    for g, L in F.items():
         if not L:
             continue
         w = sum(z[0] for z in L); P = [z for z in L if z[2]]
         roi = f" · iddaa ROI {100*sum((z[2]-1) if z[0] else -1 for z in P)/len(P):+.0f}%" if P else ""
-        print(f"  {g:18} {len(L):4} (%{100*len(L)/max(1,sum(len(v) for v in G.values())):.0f}) · tuttu %{100*w/len(L):.0f}{roi}")
+        print(f"  {g:18} {len(L):4} (%{100*len(L)/top:.0f}) · tuttu %{100*w/len(L):.0f}{roi}")
