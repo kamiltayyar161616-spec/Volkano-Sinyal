@@ -1,12 +1,14 @@
 """BOTUN Volkano bahisleri kâr/zarar — SADECE OKUR (GetMyTicketDetails). Manuel kuponlar sayılmaz: yalnız botun kaydındaki (iddaa_oynanan.jsonl) biletler.
-Kullanım: python3 vk_kar.py [GG.AA]   (varsayılan: dün 00:00'dan şimdiye, Türkiye saati)"""
+Kullanım: python3 vk_kar.py [GG.AA]   (varsayılan: dün 00:00'dan şimdiye, Türkiye saati) · python3 vk_kar.py tum = başından beri"""
 import sys, json, time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0, "/root/Volkano-Sinyal"); import vk_canli as K
 V = K.V
 TR = timezone(timedelta(hours=3))
-if len(sys.argv) > 1:
+if len(sys.argv) > 1 and sys.argv[1] == "tum":   # 30.12: botun başından beri
+    bas = datetime(2026, 12, 1, tzinfo=TR); bit = datetime.now(TR) + timedelta(minutes=1)
+elif len(sys.argv) > 1:
     g, a = map(int, sys.argv[1].split("."))
     bas = datetime(datetime.now(TR).year, a, g, tzinfo=TR); bit = bas + timedelta(days=1)
 else:
