@@ -4,7 +4,7 @@ After=network-online.target iddaa-uzlasi.service
 
 [Service]
 WorkingDirectory=/root/Volkano-Sinyal
-ExecStart=/usr/bin/python3 -u alt_vk.py calis calis
+ExecStart=/usr/bin/python3 -u alt_vk.py calis
 Restart=always
 RestartSec=10
 
