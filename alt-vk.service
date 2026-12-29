@@ -1,0 +1,12 @@
+[Unit]
+Description=Alternatif sinyal Volkano takim toplam kaydi (bahis yok)
+After=network-online.target iddaa-uzlasi.service
+
+[Service]
+WorkingDirectory=/root/Volkano-Sinyal
+ExecStart=/usr/bin/python3 -u alt_vk.py calis calis
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
