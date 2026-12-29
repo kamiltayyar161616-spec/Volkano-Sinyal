@@ -1,0 +1,12 @@
+[Unit]
+Description=Uzlasi basket MAC ONCESI kayit (iddaa toplam vs Flashscore burolari)
+After=network-online.target
+
+[Service]
+WorkingDirectory=/root/Volkano-Sinyal
+ExecStart=/usr/bin/python3 -u on_basket.py calis
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
