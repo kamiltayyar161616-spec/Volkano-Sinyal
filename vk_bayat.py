@@ -11,12 +11,17 @@ v, _ = IK._vk_fx()
 MAC = {}
 for sid, ad, n in ((1, "FUTBOL", 12), (2, "BASKET", 6)):
     F = (v.get("Offer/GetFixtures", [("sportId", sid), ("phaseFilter", "L"), ("dpId", v.DP_ID)]) or {}).get("f") or []
-    for f in [f for f in F if f.get("s") == "InProgress" or sid == 2][:n]:
+    if sid == 1:
+        from collections import Counter
+        print("canlı fikstür (spor no: maç):", dict(Counter(str(f.get("si")) for f in F)))
+    for f in [f for f in F if str(f.get("si")) == str(sid) and f.get("s") == "InProgress"][:n]:
         P = f.get("p") or []
         MAC[f["ai"]] = (ad, " - ".join((x.get("n") or x.get("name") or "?") if isinstance(x, dict) else str(x) for x in P)[:34])
 print("izlenen:", {a: sum(1 for x in MAC.values() if x[0] == a) for a in ("FUTBOL", "BASKET")})
+if not any(a == "FUTBOL" for a, _ in MAC.values()):
+    print("ŞU AN CANLI FUTBOL YOK — futbol sonucu için akşam tekrar çalıştır")
 if not MAC:
-    sys.exit("canlı maç yok")
+    sys.exit()
 durum = {"em": 0, "hata": None}
 
 
@@ -98,6 +103,7 @@ yz = lambda L: 100 * sum(L) / len(L)
 for a in ("FUTBOL", "BASKET"):
     if YAS.get(a):
         print(f"{a}: SAYFA yaşı ortalama {mean(YAS[a]):.0f} sn · ortanca {median(YAS[a]):.0f} · en çok {max(YAS[a]):.0f} · 30 sn'den eski %{yz([y > 30 for y in YAS[a]]):.0f}")
+    print(f"   {a}: karşılaştırılabilen maç {sum(1 for i in ILK.values() if i[0] == a and i[2] is not None and i[3] is not None)}")
     if FARK.get(a):
         print(f"   ana toplam çizgisi soketten farklı: %{yz([f > 0 for f in FARK[a]]):.0f} (ortalama fark {mean(FARK[a]):.2f})")
     if ORANF.get(a):
