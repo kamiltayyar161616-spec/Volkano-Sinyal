@@ -15,14 +15,9 @@
          --ao-kart:#14254a; --ao-ust:#26384a; --ao-cizgi:#27406f; --ao-vurgu:#35c9f5; --ao-art:#3ee08f; --ao-eks:#c3a4ff; }
   body{ background:#0b1733; font-family:'Space Grotesk',sans-serif; } header{ background:rgba(11,23,51,.95); }
   .ao{ max-width:760px; margin:0 auto; padding:0 16px; font-variant-numeric:tabular-nums; }
-  .ao-top{ padding:22px 0 18px; } .ao-top h1{ margin:0; font-size:15px; font-weight:500; color:var(--chalk-dim); }
-  .ao-bal b{ display:block; font-size:40px; font-weight:700; line-height:1.15; letter-spacing:-.02em; margin-top:4px; } .ao-bal b.p{ color:var(--ao-art); } .ao-bal b.m{ color:var(--ao-eks); }
-  .ao-top p{ margin:8px 0 0; font-size:13px; line-height:1.6; color:var(--chalk-dim); }
   .ao-bar{ display:grid; grid-template-columns:1fr 1fr; gap:4px; background:#081127; border-radius:12px; padding:4px; margin-top:14px; }
   .ao-bar a{ min-height:44px; display:flex; align-items:center; justify-content:center; color:var(--chalk-dim); text-decoration:none; font-weight:500; font-size:15px; border-radius:9px; }
   .ao-bar a.on{ background:#2f6f8f; color:#f1f2f3; font-weight:600; }
-  .ao-num{ display:grid; grid-template-columns:repeat(4,1fr); background:var(--ao-kart); border-radius:12px; margin-bottom:18px; }
-  .ao-num div{ padding:14px 4px 12px; text-align:center; } .ao-num b{ display:block; font-size:18px; font-weight:600; } .ao-num small{ font-size:12px; color:var(--chalk-faint); }
   .ao-tabs{ display:flex; border-bottom:1px solid var(--ao-cizgi); margin-bottom:16px; }
   .ao-tabs a{ flex:1; min-height:46px; display:flex; align-items:center; justify-content:center; color:var(--chalk-dim); text-decoration:none; font-size:14.5px; font-weight:500; border-bottom:2px solid transparent; margin-bottom:-1px; }
   .ao-tabs a.on{ color:#f1f2f3; font-weight:600; border-bottom-color:var(--ao-vurgu); }
@@ -40,9 +35,6 @@
   .ao svg{ width:100%; height:120px; display:block; background:var(--ao-kart); border-radius:14px; }
   .ao-dip{ color:var(--chalk-faint); font-size:12px; line-height:1.65; margin:22px 0 0; }
   a:focus-visible{ outline:2px solid var(--ao-vurgu); outline-offset:2px; }
-  .ao-kasa{ background:linear-gradient(135deg,#23617c,#2b7a75); border-radius:16px; padding:18px 18px 16px; margin:16px 0; } .ao.ters .ao-kasa{ background:linear-gradient(135deg,#54478a,#7a5a96); } .ao.ters .ao-bar a.on{ background:#65549a; }
-  .ao-kasa .ao-top{ padding:0; } .ao-kasa .ao-top h1,.ao-kasa .ao-top p{ color:#dcecef; }
-  .ao-kasa .ao-num{ background:rgba(10,22,32,.28); margin:16px 0 0; } .ao-kasa .ao-num small{ color:#d3e3e8; }
   .tk{ border-left:5px solid var(--r); } .tk.ms{ --r:#5aa2ff; --z:#2a4470; } .tk.cs{ --r:#23dcc0; --z:#1f4f52; } .tk.gl{ --r:#ffc53d; --z:#54452a; }
   .tk .tk-p{ background:var(--z); } .tk .tk-p b{ color:var(--r); } .tk .tk-p span small{ color:#d2dce4; } .tk .tk-c u{ background:var(--r); }
   .tk-l em{ padding:4px 11px; border-radius:20px; background:#2c5a78; color:#dff1fa; } .tk-l em.kazandi{ background:#2f7a52; color:#e6f8ed; } .tk-l em.kaybetti{ background:#5c4b87; color:#efe8fb; } .tk-l em.iade,.tk-l em.sira{ background:#45566a; color:#e4ebf1; }
@@ -50,12 +42,14 @@
   .ao table{ font-size:12.5px; } .ao th,.ao td{ padding-left:3px; padding-right:3px; } .ao td:last-child,.ao th:last-child{ padding-right:0; }
   body{ background:radial-gradient(700px 420px at 90% 0,#1b3a86 0,transparent 70%),#0b1733; }
   .ao-bar a.on{ background:linear-gradient(90deg,#1f7bff,#14b8d4); } .ao.ters .ao-bar a.on{ background:linear-gradient(90deg,#6a4dff,#b44dff); }
-  .ao-kasa{ background:linear-gradient(120deg,#1b6dff,#0fb5c9 60%,#1fd39a); box-shadow:0 12px 30px rgba(15,140,220,.28); } .ao.ters .ao-kasa{ background:linear-gradient(120deg,#5a3dff,#9a45ff 60%,#c65bff); box-shadow:0 12px 30px rgba(120,70,255,.3); }
-  .ao-kasa .ao-top h1,.ao-kasa .ao-top p,.ao-kasa .ao-num small{ color:#fff; } .ao-kasa .ao-bal b{ font-size:46px; color:#fff; } .ao-kasa .ao-num{ background:rgba(6,16,44,.42); } .ao-kasa .ao-num b{ color:#fff; font-size:19px; }
   .tk{ border-left:0; border-radius:18px; background:linear-gradient(180deg,#182d5a,#12224a); } .tk.ms{ --r:#5aa2ff; --z:linear-gradient(90deg,#3d8bff,#69b4ff); } .tk.cs{ --r:#23dcc0; --z:linear-gradient(90deg,#14c8b0,#4be8c8); } .tk.gl{ --r:#ffc53d; --z:linear-gradient(90deg,#ffb224,#ffd75e); }
   .tk .tk-p{ background:var(--z); padding:12px 16px; border-radius:13px; } .tk .tk-p b,.tk .tk-p span i{ color:#08152f; } .tk .tk-p b{ font-size:26px; } .tk .tk-p span i{ font-size:18px; font-weight:700; } .tk .tk-p span small{ color:#12264d; font-weight:500; }
   .tk-l em{ background:#1f7bff; color:#fff; } .tk-l em.kazandi{ background:#22c879; color:#04210f; } .tk-l em.kaybetti{ background:#8a63f2; color:#fff; } .tk-l em.canli{ background:#35e0ff; color:#04222c; } .tk-l em.canli::before{ content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:#04222c; margin-right:6px; animation:aon 1.4s infinite; } @keyframes aon{ 50%{ opacity:.25; } } @media (prefers-reduced-motion:reduce){ .tk-l em.canli::before{ animation:none; } }
   .tk-s{ font-size:26px; } .tk-w{ display:flex; gap:14px; align-items:center; margin-top:14px; } .tk-w .tk-g{ margin:0; flex:1; min-width:0; } .hl{ position:relative; flex:0 0 66px; height:66px; border-radius:50%; background:conic-gradient(var(--r) calc(var(--p)*1%),#29437a 0); display:grid; place-items:center; } .hl::before{ content:""; position:absolute; inset:7px; border-radius:50%; background:#15284f; } .hl b{ position:relative; font-size:17px; font-weight:700; color:#fff; }
+  .ao-bar{ margin-top:12px; padding:3px; border-radius:10px; } .ao-bar a{ min-height:40px; font-size:14px; border-radius:8px; } .ao-bar a.on,.ao.ters .ao-bar a.on{ background:#24437f; color:#fff; }
+  .kb{ background:#14254a; border:1px solid #27406f; border-radius:12px; padding:11px 14px; margin:10px 0 6px; }
+  .kb-u{ display:flex; justify-content:space-between; align-items:baseline; } .kb h1{ margin:0; font-size:14px; font-weight:500; color:var(--chalk-dim); } .kb-u b{ font-size:22px; font-weight:700; color:#fff; letter-spacing:-.01em; }
+  .kb-a{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 8px; margin-top:5px; font-size:12px; color:var(--chalk-faint); } .kb-a b{ color:#fff; font-weight:600; } .kb-a b.p{ color:var(--ao-art); } .kb-a b.m{ color:var(--ao-eks); }
   .ao svg{ background:linear-gradient(180deg,#182d5a,#12224a); } .ao-tabs a.on{ color:#fff; border-bottom-width:3px; }
 </style>
 {% endblock %}
@@ -83,10 +77,10 @@
 <div class="ao {{ d.kasa }}">
   <nav class="ao-bar"><a href="?kasa=ana&sekme={{ d.sekme }}" class="{{ 'on' if d.kasa == 'ana' }}">Ana kuponlar</a><a href="?kasa=ters&sekme={{ d.sekme }}" class="{{ 'on' if d.kasa == 'ters' }}">Ters bitenler</a></nav>
   {% if d.hata %}<div class="ao-no" style="margin-top:18px">Sayfa verisi okunamadı: {{ d.hata }}</div>{% else %}
-  <section class="ao-kasa"><div class="ao-top"><h1>Açılış Oranları kasası</h1>
-    <div class="ao-bal"><b>{{ '%.2f'|format(d.K.kasa) }} €</b></div>
-    <p>{% if d.O.n %}100 € ile başladı, vergi sonrası {{ '%.2f'|format(d.K.vergili) }} €.{% else %}100 € ile başladı, henüz sonuçlanan kupon yok.{% endif %}<br>{{ d.gecmis }} geçmiş maçla karşılaştırılıyor{% if d.yas is not none %}, son tarama {{ d.yas }} dk önce{% endif %}.</p></div>
-  {% if d.O.n %}<div class="ao-num"><div><b>{{ d.O.n }}</b><small>biten</small></div><div><b>%{{ '%.0f'|format(d.O.pct) }}</b><small>tuttu</small></div><div><b>{{ '%.2f'|format(d.O.oran) }}</b><small>ort. oran</small></div><div><b>{{ '%+.1f'|format(d.O.roi) }}%</b><small>getiri</small></div></div>{% endif %}</section>
+  <section class="kb">
+    <div class="kb-u"><h1>Kasa</h1><b>{{ '%.2f'|format(d.K.kasa) }} €</b></div>
+    <div class="kb-a">{% if d.O.n %}<span><b>{{ d.O.n }}</b> biten</span><span><b>%{{ '%.0f'|format(d.O.pct) }}</b> tuttu</span><span>Getiri <b class="{{ 'p' if d.O.roi > 0 else 'm' if d.O.roi < 0 else '' }}">{{ '%+.1f'|format(d.O.roi) }}%</b></span><span>Vergili <b>{{ '%.2f'|format(d.K.vergili) }} €</b></span>{% else %}<span>Henüz sonuçlanan kupon yok</span>{% if d.yas is not none %}<span>Son tarama {{ d.yas }} dk önce</span>{% endif %}{% endif %}</div>
+  </section>
   <nav class="ao-tabs">{% for s, ad, n in (('aktif','Aktif',d.aktif|length),('biten','Biten',d.O.n),('sirada','Bekleyen',d.sirada|length),('karne','Karne',none)) %}<a href="?kasa={{ d.kasa }}&sekme={{ s }}" class="{{ 'on' if d.sekme == s }}">{{ ad }}{% if n %}&nbsp;{{ n }}{% endif %}</a>{% endfor %}</nav>
   {% if d.sekme == 'aktif' %}{% for r in d.aktif %}{{ kart(r) }}{% else %}<div class="ao-no">Açık kupon yok.<br>Maç bültene girdiği anda kupon kesilir. Volkano'nun açmasını bekleyenler Bekleyen bölümünde.</div>{% endfor %}
   {% elif d.sekme == 'biten' %}{% for r in d.biten %}{{ kart(r) }}{% else %}<div class="ao-no">Henüz sonuçlanan kupon yok.</div>{% endfor %}
@@ -95,7 +89,7 @@
     {% if d.O.n %}<h2>Kasa</h2><svg viewBox="0 -4 300 80" preserveAspectRatio="none" role="img" aria-label="Kasanın kupon kupon gidişi"><polyline points="{{ d.ciz }}" fill="none" stroke="#35e0ff" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <h2>Seçeneğe göre</h2>{{ tablo('Seçenek', d.kar) }}<h2>Volkano oranına göre</h2>{{ tablo('Oran', d.bant) }}{% else %}<div class="ao-no">Karne ilk kupon sonuçlanınca dolar.</div>{% endif %}
   {% endif %}
-  <p class="ao-dip">Kuponlar sanaldır. Halka, seçeneğin geçmişte tutma oranıdır. "Vergi sonrası" kasada %12 yalnızca toplam kârdan düşülür; karnedeki "Vergili" sütununda her kazanan kupondan ayrı düşülür.</p>
+  <p class="ao-dip">Kuponlar sanaldır. Halka, seçeneğin geçmişte tutma oranıdır. Üstteki "Vergili" tutarda %12 yalnızca toplam kârdan düşülür; karnedeki "Vergili" sütununda her kazanan kupondan ayrı düşülür.</p>
   {% endif %}
 </div>
 {% endblock %}
