@@ -3,11 +3,12 @@ BİREBİR açılış: maçın iddaa açılışındaki 1, X ve 2 oranının her b
   ANA : bu üç gruptan birinde ≥%88 tutan HER seçenek (1, X, 2, 1X, X2, 12, 1.5 Üst, 2.5 Üst, 2.5 Alt, 3.5 Alt) -> Volkano oranıyla ayrı tekli. Aynı seçenek birden çok gruptan çıkarsa tek kupon, tutma oranı en yüksek grup yazılır
   TERS: favorinin açılış oranı birebir aynı olan maçlarda en sık gelen sonuç favori DEĞİLSE -> o sonuç (1 / X / 2)
 Geçmiş: nowgoal.db'deki iddaa açılışları + skor, saatte bir yenilenir.
-Kupon 1 €, iki ayrı kasa 100 €. Kupon maça son 60 dk'da, o anki gerçek Volkano oranıyla kesilir (oran yoksa 5 dk'da bir tekrar denenir).
+Kupon 1 €, iki ayrı kasa 100 €. Maç iddaa bültenine İLK GİRDİĞİ anda seçim bir kez yapılır (sonra değişmez) ve o anki gerçek Volkano oranıyla kupon kesilir.
+Volkano maçı/seçeneği henüz açmadıysa 5 dk'da bir bakılır, açtığı an oynanır; başlayana kadar açmazsa oynanmaz.
   python3 acilis_oran.py calis · rapor"""
 import json, os, sqlite3, sys, time, traceback
 KOK = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, KOK); D = os.path.join(KOK, "data"); DB = os.path.join(D, "acilis_oran_birebir.db")
-EN_AZ, ESIK, TUTAR, KASA0, PENCERE, TEKRAR, VERGI = 20, .88, 1.0, 100.0, 3600, 300, .12
+EN_AZ, ESIK, TUTAR, KASA0, TEKRAR, VERGI = 20, .88, 1.0, 100.0, 300, .12
 AD = {"1": "1", "X": "X", "2": "2", "1X": "1X", "X2": "X2", "12": "12", "U1.5": "Üst 1.5", "U2.5": "Üst 2.5", "A2.5": "Alt 2.5", "A3.5": "Alt 3.5"}
 PAZAR = {"1": "Maç sonucu", "X": "Maç sonucu", "2": "Maç sonucu", "1X": "Çifte şans", "X2": "Çifte şans", "12": "Çifte şans"}
 W = {"1": lambda h, a: h > a, "X": lambda h, a: h == a, "2": lambda h, a: h < a, "1X": lambda h, a: h >= a, "X2": lambda h, a: h <= a, "12": lambda h, a: h != a,
@@ -99,15 +100,19 @@ def ilk_oran(c, iid):
 
 def tara(c):
     now = int(time.time()); L = gecmis(); y = ro("iddaa_yuzde.db"); ac = 0
-    for iid, ev, dep, ko in y.execute("SELECT iid, ev, dep, ko FROM mac WHERE ko > ? AND ko < ?", (now, now + 86400)).fetchall():
+    for iid, ev, dep, ko in y.execute("SELECT iid, ev, dep, ko FROM mac WHERE ko > ? ORDER BY ko", (now,)).fetchall():
         r = c.execute("SELECT * FROM mac WHERE iid=?", (iid,)).fetchone()
         if not r or r["durum"] == "bekliyor":
-            o = [r["o1"], r["ox"], r["o2"]] if r else ilk_oran(y, iid)
-            if not o: continue
-            n, dag, S = incele(o, L)
-            c.execute("""INSERT INTO mac VALUES (?,?,?,?,?,?,?,?,?,?,NULL,NULL,'bekliyor') ON CONFLICT(iid) DO UPDATE SET ko=excluded.ko, n=excluded.n, dag=excluded.dag, secim=excluded.secim""",
-                      (iid, ko, ev, dep, *o, n, json.dumps(dag), json.dumps(S))); c.commit()
-            if not S or ko - now > PENCERE or (r and r["vk_t"] and now - r["vk_t"] < TEKRAR): continue
+            if r: S = json.loads(r["secim"] or "[]")
+            else:
+                o = ilk_oran(y, iid)
+                if not o: continue
+                n, dag, S = incele(o, L)
+                c.execute("INSERT INTO mac VALUES (?,?,?,?,?,?,?,?,?,?,NULL,NULL,?)", (iid, ko, ev, dep, *o, n, json.dumps(dag), json.dumps(S), "bekliyor" if S else "yok")); c.commit()
+            if not S:
+                if r: c.execute("UPDATE mac SET durum='yok' WHERE iid=?", (iid,))
+                continue
+            if r and r["vk_t"] and now - r["vk_t"] < TEKRAR: continue
             try: V = volkano(ev, dep, ko)
             except Exception as ex: V = None; print("Volkano", type(ex).__name__, str(ex)[:80], flush=True)
             c.execute("UPDATE mac SET vk=?, vk_t=? WHERE iid=?", (json.dumps(V), now, iid)); eksik = 0
@@ -165,7 +170,7 @@ def sayfa(kasa="ana", sekme="aktif"):
         for ks, s, t, gn, yer in json.loads(m["secim"] or "[]"):
             if ks == kasa and not any(k["iid"] == m["iid"] and k["sec"] == s for k in K):
                 vk = (json.loads(m["vk"]) if m["vk"] else None); S.append({"ev": m["ev"], "dep": m["dep"], "saat": sa(m["ko"]), "pazar": PAZAR.get(s, "Toplam gol"), "sec": AD[s], "tut": t, "n": gn, "pct": 100 * t / gn, "yer": yer, "ay": m[{"1": "o1", "X": "ox", "2": "o2"}[yer]], "ac": [m["o1"], m["ox"], m["o2"]],
-                                                            "not": "Maça 60 dk kala oran alınır" if not m["vk_t"] else "Volkano'da maç bulunamadı" if vk is None else "Volkano bu seçeneği açmamış"})
+                                                            "not": "Volkano oranına bakılacak" if not m["vk_t"] else ("Volkano maçı henüz açmadı" if vk is None else "Volkano bu seçeneği henüz açmadı") + ", 5 dakikada bir bakılıyor"})
     k = kasa_durum(c, kasa); g = k["net"]; k["vergili"] = KASA0 + (g * (1 - VERGI) if g > 0 else g); o = ozet(bit)
     kar = [dict(ad=AD[s], **ozet([r for r in bit if r["sec"] == s])) for s in AD if any(r["sec"] == s for r in bit)]
     bant = [dict(ad=ad, **ozet(L)) for ad, L in ((f"{a:.2f} – {b:.2f}" if b < 50 else f"{a:.2f} üstü", [r for r in bit if a <= r["oran"] < b]) for a, b in ((1, 1.05), (1.05, 1.1), (1.1, 1.15), (1.15, 1.25), (1.25, 1.5), (1.5, 2.5), (2.5, 4), (4, 99))) if L]
@@ -193,7 +198,7 @@ def rapor():
     c = db()
     for k in ("ana", "ters"):
         d = sayfa(k); o = d["O"]; print(f"{k.upper():5} kasa {d['K']['kasa']:.2f} € · açık {d['K']['acik']} · biten {o['n']} · tuttu %{o['pct']:.0f} · ROI %{o['roi']:+.1f} (vergili %{o['vroi']:+.1f}) · sırada {len(d['sirada'])}")
-    print("geçmiş maç", d["gecmis"], "· son tarama", d["yas"], "dk önce · 24 saatte incelenen", c.execute("SELECT COUNT(*), SUM(n>=20) FROM mac WHERE ko>?", (time.time(),)).fetchone()[0:2])
+    print("geçmiş maç", d["gecmis"], "· son tarama", d["yas"], "dk önce · bültende incelenen, kurala uyan", c.execute("SELECT COUNT(*), SUM(durum<>'yok') FROM mac WHERE ko>?", (time.time(),)).fetchone()[0:2])
 
 
 if __name__ == "__main__": {"calis": calis, "rapor": rapor}[sys.argv[1] if len(sys.argv) > 1 else "rapor"]()
