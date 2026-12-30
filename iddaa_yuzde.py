@@ -38,6 +38,7 @@ def db():
 
 
 SON, ILK = {}, {}
+MSO = {}      # YAMA42: maçın son görülen maç sonucu oranları
 
 
 def tur(c=None):
@@ -70,7 +71,12 @@ def tur(c=None):
         if now - ILK.get(iid, now) < YENI_SN:          # bültene yeni giren maç: ilk 1 saat dakikada bir
             ara = 60
         ilk = not son
-        if not ilk and now - son < ara - 30:
+        ms = tuple(o.get("odd") for m in e.get("m", []) if m.get("st") == (1 if SPOR == "futbol" else 2) for o in m.get("o", []))
+        degisti = bool(ms) and iid in MSO and MSO[iid] != ms          # YAMA42: oran değiştiği dakika kaydet
+        if ms:
+            MSO[iid] = ms
+        zamani = ilk or now - son >= ara - 30
+        if not zamani and not degisti:
             continue
         js = {}
         for m in e.get("m", []):
@@ -91,7 +97,8 @@ def tur(c=None):
                 n_ilk += 1
                 ILK[iid] = now
             c.execute("INSERT OR REPLACE INTO snap VALUES (?,?,?,?,?)", (iid, now, int(ilk), ep if isinstance(ep, (int, float)) else None, json.dumps(js, separators=(",", ":"))))
-        SON[iid] = now
+        if zamani:          # YAMA42: değişim kaydı eski tempoyu kaydırmasın
+            SON[iid] = now
         n_yaz += 1
     if c is not None:
         c.commit()
