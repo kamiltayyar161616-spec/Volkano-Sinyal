@@ -9,7 +9,9 @@ BAS = "2026-12-30T15:00"; now = datetime.now(timezone.utc).isoformat()
 def ok(v): return len(v) == 3 and all(v) and min(v) > 1 and .95 <= sum(1 / x for x in v) <= 1.45
 def vk3(s):
     try:
-        v = json.loads(s); v = v.get("1") if isinstance(v.get("1"), dict) else v; v = v.get("") if isinstance(v.get(""), dict) else v
+        v = json.loads(s)
+        if isinstance(v.get("odds"), list): return [float(x) for x in v["odds"][:3]]
+        v = v.get("1") if isinstance(v.get("1"), dict) else v; v = v.get("") if isinstance(v.get(""), dict) else v
         return [float(x.get("od") if isinstance(x, dict) else x) for x in (v["1"], v["X"], v["2"])]
     except Exception: return None
 def bul(q, a):
