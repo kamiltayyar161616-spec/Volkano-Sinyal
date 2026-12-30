@@ -11,30 +11,30 @@
       if (a && b) { b.innerHTML = a.innerHTML; window.scrollTo(0, y); } }).catch(function(){}); }, 60000); })();
 </script>
 <style>
-  :root{ --navy-deep:#111a24; --navy:#19242f; --navy-soft:#1c2834; --navy-line:#2d3c4b; --amber:#79b0de; --amber-bright:#9cc8ec; --turf-bright:#79b0de; --chalk:#eff4f8; --chalk-dim:#aebdca; --chalk-faint:#8a9baa;
-         --ao-kart:#19242f; --ao-ust:#202d3a; --ao-cizgi:#2d3c4b; --ao-vurgu:#79b0de; --ao-art:#62c794; --ao-eks:#ea8279; }
-  body{ background:#111a24; font-family:'Space Grotesk',sans-serif; } header{ background:rgba(17,26,36,.94); }
+  :root{ --navy-deep:#1d2226; --navy:#262c31; --navy-soft:#292f35; --navy-line:#383f46; --amber:#93a9b8; --amber-bright:#c3d0d9; --turf-bright:#93a9b8; --chalk:#e9ebec; --chalk-dim:#b4babf; --chalk-faint:#949ca3;
+         --ao-kart:#262c31; --ao-ust:#2f363c; --ao-cizgi:#383f46; --ao-vurgu:#93a9b8; --ao-art:#94b59d; --ao-eks:#c4b191; }
+  body{ background:#1d2226; font-family:'Space Grotesk',sans-serif; } header{ background:rgba(29,34,38,.95); }
   .ao{ max-width:760px; margin:0 auto; padding:0 16px; font-variant-numeric:tabular-nums; }
   .ao-top{ padding:22px 0 18px; } .ao-top h1{ margin:0; font-size:15px; font-weight:500; color:var(--chalk-dim); }
   .ao-bal b{ display:block; font-size:40px; font-weight:700; line-height:1.15; letter-spacing:-.02em; margin-top:4px; } .ao-bal b.p{ color:var(--ao-art); } .ao-bal b.m{ color:var(--ao-eks); }
   .ao-top p{ margin:8px 0 0; font-size:13px; line-height:1.6; color:var(--chalk-dim); }
-  .ao-bar{ display:grid; grid-template-columns:1fr 1fr; gap:4px; background:#0c131b; border-radius:12px; padding:4px; margin-top:14px; }
+  .ao-bar{ display:grid; grid-template-columns:1fr 1fr; gap:4px; background:#171b1f; border-radius:12px; padding:4px; margin-top:14px; }
   .ao-bar a{ min-height:44px; display:flex; align-items:center; justify-content:center; color:var(--chalk-dim); text-decoration:none; font-weight:500; font-size:15px; border-radius:9px; }
-  .ao-bar a.on{ background:#2a3a4a; color:#fff; font-weight:600; }
+  .ao-bar a.on{ background:#3a4249; color:#f1f2f3; font-weight:600; }
   .ao-num{ display:grid; grid-template-columns:repeat(4,1fr); background:var(--ao-kart); border-radius:12px; margin-bottom:18px; }
   .ao-num div{ padding:14px 4px 12px; text-align:center; } .ao-num b{ display:block; font-size:18px; font-weight:600; } .ao-num small{ font-size:12px; color:var(--chalk-faint); }
   .ao-tabs{ display:flex; border-bottom:1px solid var(--ao-cizgi); margin-bottom:16px; }
   .ao-tabs a{ flex:1; min-height:46px; display:flex; align-items:center; justify-content:center; color:var(--chalk-dim); text-decoration:none; font-size:14.5px; font-weight:500; border-bottom:2px solid transparent; margin-bottom:-1px; }
-  .ao-tabs a.on{ color:#fff; font-weight:600; border-bottom-color:var(--ao-vurgu); }
+  .ao-tabs a.on{ color:#f1f2f3; font-weight:600; border-bottom-color:var(--ao-vurgu); }
   .tk{ background:var(--ao-kart); border-radius:14px; overflow:hidden; margin-bottom:12px; }
   .tk-b{ padding:16px 16px 14px; } .tk-l{ display:flex; justify-content:space-between; align-items:center; font-size:13px; color:var(--chalk-faint); margin-bottom:10px; }
   .tk-l em{ font-style:normal; font-weight:600; font-size:12.5px; color:var(--ao-vurgu); } .tk-l em.kazandi{ color:var(--ao-art); } .tk-l em.kaybetti{ color:var(--ao-eks); } .tk-l em.iade,.tk-l em.sira{ color:var(--chalk-dim); }
   .tk-m{ display:flex; justify-content:space-between; gap:14px; align-items:center; } .tk-t{ font-size:17px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; min-width:0; } .tk-s{ font-size:22px; font-weight:700; white-space:nowrap; }
   .tk-p{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; background:var(--ao-ust); border-radius:10px; padding:11px 14px; }
   .tk-p span small{ display:block; font-size:12px; color:var(--chalk-faint); } .tk-p span i{ font-style:normal; font-size:16px; font-weight:600; } .tk-p b{ font-size:22px; font-weight:700; color:var(--amber-bright); }
-  .tk-g{ margin-top:14px; font-size:13px; color:var(--chalk-dim); line-height:1.6; } .tk-g b{ color:#fff; font-weight:600; }
-  .tk-c{ height:4px; background:#2f3f4e; border-radius:2px; position:relative; margin:0 0 10px; } .tk-c u{ position:absolute; left:0; top:0; bottom:0; background:var(--ao-vurgu); border-radius:2px; } .tk-c s{ position:absolute; top:-4px; width:2px; height:12px; background:#eff4f8; }
-  .tk-f{ display:flex; justify-content:space-between; border-top:1px solid var(--ao-cizgi); padding:11px 16px 13px; font-size:13px; color:var(--chalk-dim); } .tk-f b{ color:#fff; font-weight:600; } .tk-f b.p{ color:var(--ao-art); } .tk-f b.m{ color:var(--ao-eks); }
+  .tk-g{ margin-top:14px; font-size:13px; color:var(--chalk-dim); line-height:1.6; } .tk-g b{ color:#f1f2f3; font-weight:600; }
+  .tk-c{ height:4px; background:#3c444b; border-radius:2px; position:relative; margin:0 0 10px; } .tk-c u{ position:absolute; left:0; top:0; bottom:0; background:var(--ao-vurgu); border-radius:2px; } .tk-c s{ position:absolute; top:-4px; width:2px; height:12px; background:#e9ebec; }
+  .tk-f{ display:flex; justify-content:space-between; border-top:1px solid var(--ao-cizgi); padding:11px 16px 13px; font-size:13px; color:var(--chalk-dim); } .tk-f b{ color:#f1f2f3; font-weight:600; } .tk-f b.p{ color:var(--ao-art); } .tk-f b.m{ color:var(--ao-eks); }
   .ao-no{ text-align:center; color:var(--chalk-dim); font-size:14px; line-height:1.65; padding:40px 20px; background:var(--ao-kart); border-radius:14px; }
   .ao h2{ font-size:15px; font-weight:600; margin:24px 0 8px; } .ao-tw{ overflow-x:auto; } .ao table{ width:100%; border-collapse:collapse; font-size:13.5px; } .ao th{ text-align:right; font-weight:500; color:var(--chalk-faint); font-size:12px; padding:8px 6px; } .ao td{ text-align:right; padding:12px 6px; border-top:1px solid var(--ao-cizgi); white-space:nowrap; } .ao th:first-child,.ao td:first-child{ text-align:left; padding-left:0; } .ao td.p{ color:var(--ao-art); } .ao td.m{ color:var(--ao-eks); }
   .ao svg{ width:100%; height:120px; display:block; background:var(--ao-kart); border-radius:14px; }
@@ -68,7 +68,7 @@
   <nav class="ao-bar"><a href="?kasa=ana&sekme={{ d.sekme }}" class="{{ 'on' if d.kasa == 'ana' }}">Ana kuponlar</a><a href="?kasa=ters&sekme={{ d.sekme }}" class="{{ 'on' if d.kasa == 'ters' }}">Ters bitenler</a></nav>
   {% if d.hata %}<div class="ao-no" style="margin-top:18px">Sayfa verisi okunamadı: {{ d.hata }}</div>{% else %}
   <div class="ao-top"><h1>Açılış Oranları kasası</h1>
-    <div class="ao-bal"><b class="{{ 'p' if d.K.kasa > 100 else 'm' if d.K.kasa < 100 else '' }}">{{ '%.2f'|format(d.K.kasa) }} €</b></div>
+    <div class="ao-bal"><b>{{ '%.2f'|format(d.K.kasa) }} €</b></div>
     <p>{% if d.O.n %}100 € ile başladı, vergi sonrası {{ '%.2f'|format(d.K.vergili) }} €.{% else %}100 € ile başladı, henüz sonuçlanan kupon yok.{% endif %}<br>{{ d.gecmis }} geçmiş maçla karşılaştırılıyor{% if d.yas is not none %}, son tarama {{ d.yas }} dk önce{% endif %}.</p></div>
   {% if d.O.n %}<div class="ao-num"><div><b>{{ d.O.n }}</b><small>biten</small></div><div><b>%{{ '%.0f'|format(d.O.pct) }}</b><small>tuttu</small></div><div><b>{{ '%.2f'|format(d.O.oran) }}</b><small>ort. oran</small></div><div><b>{{ '%+.1f'|format(d.O.roi) }}%</b><small>getiri</small></div></div>{% endif %}
   <nav class="ao-tabs">{% for s, ad, n in (('aktif','Aktif',d.aktif|length),('biten','Biten',d.O.n),('sirada','Bekleyen',d.sirada|length),('karne','Karne',none)) %}<a href="?kasa={{ d.kasa }}&sekme={{ s }}" class="{{ 'on' if d.sekme == s }}">{{ ad }}{% if n %}&nbsp;{{ n }}{% endif %}</a>{% endfor %}</nav>
@@ -76,7 +76,7 @@
   {% elif d.sekme == 'biten' %}{% for r in d.biten %}{{ kart(r) }}{% else %}<div class="ao-no">Henüz sonuçlanan kupon yok.</div>{% endfor %}
   {% elif d.sekme == 'sirada' %}{% for r in d.sirada %}{{ kart(r, True) }}{% else %}<div class="ao-no">Volkano'nun açmasını bekleyen maç yok.</div>{% endfor %}
   {% else %}
-    {% if d.O.n %}<h2>Kasa</h2><svg viewBox="0 -4 300 80" preserveAspectRatio="none" role="img" aria-label="Kasanın kupon kupon gidişi"><polyline points="{{ d.ciz }}" fill="none" stroke="#79b0de" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    {% if d.O.n %}<h2>Kasa</h2><svg viewBox="0 -4 300 80" preserveAspectRatio="none" role="img" aria-label="Kasanın kupon kupon gidişi"><polyline points="{{ d.ciz }}" fill="none" stroke="#93a9b8" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <h2>Seçeneğe göre</h2>{{ tablo('Seçenek', d.kar) }}<h2>Volkano oranına göre</h2>{{ tablo('Oran', d.bant) }}{% else %}<div class="ao-no">Karne ilk kupon sonuçlanınca dolar.</div>{% endif %}
   {% endif %}
   <p class="ao-dip">Kuponlar sanaldır. Çubukta mavi geçmişte tutma oranı, beyaz çizgi bu Volkano oranının başa başıdır. "Vergi sonrası" kasada %12 yalnızca toplam kârdan düşülür; karnedeki "Vergili" sütununda her kazanan kupondan ayrı düşülür.</p>
