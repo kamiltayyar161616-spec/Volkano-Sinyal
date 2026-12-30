@@ -20,20 +20,38 @@ def db():
     c = sqlite3.connect(DB, timeout=30)
     c.execute("""CREATE TABLE IF NOT EXISTS v (key TEXT, ofs INTEGER, t INTEGER, gecikme INTEGER, mac TEXT, yon TEXT, cz REAL,
                  ust REAL, alt REAL, durum TEXT, cizgiler TEXT, PRIMARY KEY (key, ofs))""")
+    try:
+        c.execute("ALTER TABLE v ADD COLUMN src TEXT")       # 'akis' = canlı akış (30.12); boş = eski, bayat sayfa, raporda sayılmaz
+    except sqlite3.OperationalError:
+        pass
+    c.commit()
     return c
+
+
+AK = {}
+
+
+def akis(mid):
+    """pazar başına ayrı canlı akış (vk_akis.py aynen, sadece pazar no farklı)"""
+    if mid not in AK:
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("vk_akis_" + mid, os.path.join(KOK, "vk_akis.py"))
+        m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); m.PZ = mid; m.basla(); AK[mid] = m
+    return AK[mid]
 
 
 def vk_takim(iid, mac, g1, g2, yon):
     import vk_canli as K
-    pz, _, _ = K._vk_betradar({"mac": mac, "iid": iid, "g1": g1, "g2": g2, "key": f"{iid}|alt"})
-    if not pz:
+    _, _, m = K._vk_betradar({"mac": mac, "iid": iid, "g1": g1, "g2": g2, "key": f"{iid}|alt"})      # sadece maç numarası için
+    if not m or not m.get("ai"):
         return None, None, "eslesmedi", ""
     mid = "19" if yon == "EV" else "20"
     cz = (g1 if yon == "EV" else g2) + 0.5
-    P = pz.get(mid) or {}
-    L = sorted(float(b) for b in P if b not in ("", None))
-    sec = P.get(str(cz)) or P.get(f"{cz:g}") or {}
-    u, a = (sec.get("OVER") or {}).get("od"), (sec.get("UNDER") or {}).get("od")
+    P = akis(mid).cizgiler(m["ai"])
+    if P is None:
+        return None, None, "bekle", ""                       # akış bu maçı henüz vermedi
+    L = sorted(P)
+    u, a = (e[0] if e and e[1] == "O" else None for e in ((P.get(cz) or {}).get(t) for t in ("over", "under")))
     if u:
         return float(u), (float(a) if a else None), "ok", json.dumps(L)
     return None, None, ("gol" if L and min(L) > cz else "yok"), json.dumps(L)
@@ -52,8 +70,12 @@ def tur(c):
                 u, a, d, L = vk_takim(iid, mac, g1, g2, yon)
             except Exception as e:
                 u, a, d, L = None, None, "hata", repr(e)[:80]
+            if d == "bekle":
+                if now - t - o < 45:
+                    break                                    # sonraki turda yeniden dene
+                d = "yok"
             cz = (g1 if yon == "EV" else g2) + 0.5
-            c.execute("INSERT OR IGNORE INTO v VALUES (?,?,?,?,?,?,?,?,?,?,?)", (key, o, now, now - t, mac, yon, cz, u, a, d, L))
+            c.execute("INSERT OR IGNORE INTO v (key, ofs, t, gecikme, mac, yon, cz, ust, alt, durum, cizgiler, src) VALUES (?,?,?,?,?,?,?,?,?,?,?,'akis')", (key, o, now, now - t, mac, yon, cz, u, a, d, L))
             c.commit()
             log(f"{'ilk' if o == 0 else '60sn'} · {mac} · {yon} Üst {cz:g} · Volkano {u or '-'} · {d} · gecikme {now - t} sn")
             break                                             # aynı turda ikinci ofs'u alma
@@ -63,7 +85,7 @@ def rapor():
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     s = sqlite3.connect(f"file:{SDB}?mode=ro", uri=True)
     S = {k: (kaz, pin, gs) for k, kaz, pin, gs in s.execute("SELECT key, kaz, pin, gol_sn FROM s WHERE tip='ana' AND dk < 31")}
-    V = c.execute("SELECT key, ofs, ust, durum, gecikme FROM v").fetchall()
+    V = c.execute("SELECT key, ofs, ust, durum, gecikme FROM v WHERE src='akis'").fetchall()
     print(f"kayıt {len(V)} · sinyal {len({v[0] for v in V})}")
     for o in OFS:
         X = [v for v in V if v[1] == o]
@@ -84,7 +106,7 @@ def rapor():
 
 
 def calis():
-    c = db()
+    c = db(); akis("19"); akis("20")
     log("başladı · alternatif sinyaller (0-30 dk) · Volkano takım toplam Üst · ofs 0 / 60 sn · tur 15 sn")
     while True:
         try:
