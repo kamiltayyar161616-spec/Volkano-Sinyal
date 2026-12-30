@@ -9,7 +9,7 @@ import vk_canli_skor as SK
 PZ = "18"
 CANLI_SN = 30                       # canlı maç listesi kaç sn'de bir yenilenir (yeni maça abonelik)
 SAGLIK_SN = 60
-O, _kl = {}, threading.Lock()       # ai -> {(bahis, çizgi): [oran, durum, zaman]}
+O, _kl = {}, threading.Lock()       # ai -> {(bahis, çizgi): [oran, durum, zaman, ham bahis]}
 D = {"bagli": False, "son": 0.0, "em": 0, "hata": None, "kopma": 0}
 _iste, _abone = set(), set()
 ORNEK = {"ilk": [], "em": [], "sil": [], "yas": []}
@@ -47,8 +47,8 @@ def _isle(o, ilk):
                     k = (str(b.get("id")).lower(), float(b.get("bl")))
                 except (TypeError, ValueError):
                     continue
-                e = x.get(k) or [None, None, 0]
-                x[k] = [float(b["od"]) if b.get("od") else e[0], b.get("s") or e[1], time.time()]
+                e = x.get(k) or [None, None, 0, {}]
+                x[k] = [float(b["od"]) if b.get("od") else e[0], b.get("s") or e[1], time.time(), {**e[3], **b}]
         O[i] = x
 
 
@@ -161,6 +161,36 @@ def oran(ai, cz, taraf="over"):
     return (e[0], e[1] == "O", time.time() - e[2]) if e and e[0] else None
 
 
+def cizgiler(ai):
+    """-> {çizgi: {"over"/"under": [oran, durum, zaman, ham]}} · None: akış hazır değil ya da bu maç henüz gelmedi · {}: pazar kapalı/kaldırıldı"""
+    if not hazir():
+        return None
+    _iste.add(ai)
+    with _kl:
+        x = O.get(ai)
+        if x is None:
+            return None
+        out = {}
+        for (t, cz), e in x.items():
+            out.setdefault(cz, {})[t] = list(e)
+        return out
+
+
+def iz(ai):
+    """değişiklik izi: herhangi bir Üst oranı/durumu değişince değişir"""
+    c = cizgiler(ai)
+    return None if c is None else tuple(sorted((cz, x["over"][0], x["over"][1]) for cz, x in c.items() if "over" in x))
+
+
+def durum():
+    with _kl:
+        n = sum(1 for x in O.values() if x)
+    return f"{'bağlı' if hazir() else 'BAĞLI DEĞİL'} · abone maç {len(_abone)} · oranı olan {n} · mesaj {D['em']} · kopma {D['kopma']} · hata {D['hata']}"
+
+
+SINAV = "/root/vk_akis_sinav.json"
+
+
 def sina():
     import iyms_kars as IK
     v, _ = IK._vk_fx()
@@ -217,6 +247,9 @@ def sina():
     for ilk, ad_ in ((True, "ilk abonelik cevabı"), (False, "akış mesajı")):
         Y = sorted(y for k, y in ORNEK["yas"] if k == ilk)
         print(f"  {ad_} yaşı: " + (f"ortanca {Y[len(Y)//2]:.0f} sn · en çok {Y[-1]:.0f} ({len(Y)})" if Y else "damga yok"))
+    ok = top >= 50 and ayni / top >= .95 and durumf / top <= .02
+    json.dump({"ok": ok, "t": int(time.time()), "top": top, "ayni": ayni, "durum": durumf}, open(SINAV, "w"))
+    print("SINAV:", "GEÇTİ" if ok else "GEÇMEDİ", "(en az 50 bahis, %95 aynı, açık/kapalı farkı en çok %2)")
     print("fark örnekleri:"); [print("  ", x) for x in orn[:8]]
     for k in ("ilk", "em", "sil"):
         print(k, "ham:", *(ORNEK[k][:1] or ["-"]))
