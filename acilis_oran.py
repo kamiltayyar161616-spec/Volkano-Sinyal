@@ -1,7 +1,7 @@
 """AÇILIŞ ORANLARI (30.12 kullanıcı isteği) — SANAL tekli kuponlar, gerçek bahis yok.
 BİREBİR açılış: maçın iddaa açılışındaki 1, X ve 2 oranının her biri için, geçmişte o oranı virgülüne kadar AYNI açılmış maçlar (en az 20; yakın oran sayılmaz).
   ANA : bu üç gruptan birinde ≥%88 tutan HER seçenek (1, X, 2, 1X, X2, 12, 1.5 Üst, 2.5 Üst, 2.5 Alt, 3.5 Alt) -> Volkano oranıyla ayrı tekli. Aynı seçenek birden çok gruptan çıkarsa tek kupon, tutma oranı en yüksek grup yazılır
-  TERS: favorinin açılış oranı birebir aynı olan maçlarda en sık gelen sonuç favori DEĞİLSE -> o sonuç (1 / X / 2)
+  TERS: favorinin açılış oranı birebir aynı olan maçlarda en sık gelen sonuç favori DEĞİLSE -> o sonuç (1 / X / 2) + ayrı kupon olarak favorinin tersine çifte şans (ev favoriyse X2, deplasman favoriyse 1X)
 Geçmiş: nowgoal.db'deki iddaa açılışları + skor, saatte bir yenilenir.
 Kupon 1 €, iki ayrı kasa 100 €. Maç iddaa bültenine İLK GİRDİĞİ anda seçim bir kez yapılır (sonra değişmez) ve o anki gerçek Volkano oranıyla kupon kesilir.
 Volkano maçı/seçeneği henüz açmadıysa 5 dk'da bir bakılır, açtığı an oynanır; başlayana kadar açmazsa oynanmaz.
@@ -56,7 +56,8 @@ def incele(o, L):
             if v / n >= ESIK and (k not in S or (v / n, n) > (S[k][2] / S[k][3], S[k][3])): S[k] = ("ana", k, v, n, "1X2"[t])
         if t == (0 if o[0] <= o[2] else 2):
             fav = "1X2"[t]; e = max("1X2", key=lambda k: dag[k])
-            if e != fav and dag[e] > dag[fav]: en = [("ters", e, dag[e], n, fav)]
+            if e != fav and dag[e] > dag[fav]: 
+                dc = "X2" if fav == "1" else "1X"; en = [("ters", e, dag[e], n, fav), ("ters", dc, dag[dc], n, fav)]
     return nm, {}, list(S.values()) + en
 
 
@@ -184,8 +185,20 @@ def sayfa(kasa="ana", sekme="aktif"):
             "gecmis": B.get("gecmis", "0"), "yas": int((now - son) / 60) if son else None, "gun": sa(now, "%d.%m.%Y"), "hata": None}
 
 
+def ters_tamamla(c):
+    """30.12: çifte şans sonradan eklendi — başlamamış maçlardaki ters seçimlere de ekle"""
+    for m in c.execute("SELECT * FROM mac WHERE ko > ? AND secim LIKE '%ters%'", (int(time.time()),)).fetchall():
+        S = json.loads(m["secim"]); T = [x for x in S if x[0] == "ters"]
+        if len(T) != 1: continue
+        yeni = [list(x) for x in incele([m["o1"], m["ox"], m["o2"]], gecmis())[2] if x[0] == "ters" and x[1] in ("1X", "X2")]
+        if yeni: c.execute("UPDATE mac SET secim=?, durum='bekliyor', vk_t=NULL WHERE iid=?", (json.dumps(S + yeni), m["iid"]))
+    c.commit()
+
+
 def calis():
     c = db()
+    try: ters_tamamla(c)
+    except Exception: traceback.print_exc()
     while True:
         try:
             a, s = tara(c), sonucla(c)
