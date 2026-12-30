@@ -1,0 +1,16 @@
+  /* bk-piyasa-yama5 */
+  .pz-kutu{background:var(--card2);border:1px solid var(--border);border-radius:9px;overflow:hidden}
+  .pz-o,.pz-s{display:grid;gap:4px;align-items:center;padding:8px 10px;border-top:1px solid var(--border);font-size:.74rem;font-variant-numeric:tabular-nums}
+  .pz-o{grid-template-columns:1.05fr .8fr 1.15fr .9fr 1.15fr}
+  .pz-s{grid-template-columns:1.6fr .75fr .8fr .7fr 1.35fr}
+  .pz-bas{border-top:0;background:#ffffff08;font-size:.62rem;font-weight:700;color:var(--muted);padding:6px 10px}
+  .pz-c{text-align:center;font-weight:700}
+  .pz-r{text-align:right;font-weight:600;white-space:nowrap}
+  .pz-r span,.pz-et span{color:var(--muted);font-weight:400}
+  .pz-et{white-space:nowrap}
+  .pz-o small{display:block;font-size:.58rem;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+  .pz-ana{background:#e3b34114;box-shadow:inset 3px 0 0 var(--yellow)}
+  .pz-cubuk{grid-column:1/-1;display:grid;gap:2px;margin-top:2px}
+  .pz-cub{height:3px;border-radius:2px;background:#ffffff10;overflow:hidden}
+  .pz-cub i{display:block;height:100%;border-radius:2px}
+  .pz-not{font-size:.6rem;color:var(--muted);margin:4px 2px 9px}
