@@ -9,9 +9,11 @@ import vk_canli_skor as SK
 PZ = "18"
 CANLI_SN = 30                       # canlı maç listesi kaç sn'de bir yenilenir (yeni maça abonelik)
 SAGLIK_SN = 60
+TAZE_SN = 10                        # sinyali olan maçta tam liste bu kadar sn'de bir yeniden istenir (kalkan çizgi eskide kalmasın)
 O, _kl = {}, threading.Lock()       # ai -> {(bahis, çizgi): [oran, durum, zaman, ham bahis]}
 D = {"bagli": False, "son": 0.0, "em": 0, "hata": None, "kopma": 0}
 _iste, _abone = set(), set()
+_ilgi, _tz = {}, {}                 # ai -> son sorulma / son tam liste isteği
 ORNEK = {"ilk": [], "em": [], "sil": [], "yas": []}
 
 
@@ -78,6 +80,10 @@ def _oturum(liste):
             if yeni:
                 n += 1; _abone.update(yeni)
                 SK._gonder(ws, "SB_EM", [{"events": [{"eventId": i, "marketIds": [PZ]} for i in yeni], "clientType": SK.CLIENT, "lang": SK.LANG}], n)
+            tz = [i for i, t in list(_ilgi.items()) if now - t < 60 and i in _abone and now - _tz.get(i, 0) >= TAZE_SN and i not in yeni]
+            if tz:
+                n += 1; _tz.update({i: now for i in tz})
+                SK._gonder(ws, "SB_EM", [{"events": [{"eventId": i, "marketIds": [PZ]} for i in tz], "clientType": SK.CLIENT, "lang": SK.LANG}], n)
             if now - t_p > 15:
                 t_p = now; ws.send(json.dumps({"type": 6}) + SK.RS)
             if now - D["son"] > SAGLIK_SN:
@@ -165,7 +171,7 @@ def cizgiler(ai):
     """-> {çizgi: {"over"/"under": [oran, durum, zaman, ham]}} · None: akış hazır değil ya da bu maç henüz gelmedi · {}: pazar kapalı/kaldırıldı"""
     if not hazir():
         return None
-    _iste.add(ai)
+    _iste.add(ai); _ilgi[ai] = time.time()
     with _kl:
         x = O.get(ai)
         if x is None:
