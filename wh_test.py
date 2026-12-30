@@ -1,6 +1,6 @@
 """SADECE OKUR. William Hill News skor tahminleri geçmişte ne kazandırırdı?  python3 /root/wh_test.py
 Tahmin: news.williamhill.com yazıları ("Prediction: ... Burnley 0-2 Chelsea") · Sonuç + piyasa ortalama oranı: football-data.co.uk
-Skor tahmininden iki bahis çıkar: taraf (1/X/2) ve 2.5 Alt/Üst. Vergi: kârın %12'si. Sayfalar arası 1 sn, en çok 500 yazı, önbellek /root/wh_cache."""
+Skor tahmininden iki bahis çıkar: taraf (1/X/2) ve 2.5 Alt/Üst. Vergi: kârın %12'si. Sayfalar arası 1 sn, en çok 2000 yazı, önbellek /root/wh_cache."""
 import csv, hashlib, html, io, math, os, re, sys, time, unicodedata, urllib.error, urllib.request, urllib.robotparser
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
@@ -8,9 +8,9 @@ from statistics import mean
 KOK = os.environ.get("WH_KOK", "https://news.williamhill.com")
 FD = os.environ.get("FD_KOK", "https://www.football-data.co.uk/mmz4281")
 CACHE = os.environ.get("WH_CACHE", "/root/wh_cache"); os.makedirs(CACHE, exist_ok=True)
-ARA, EN_COK = float(os.environ.get("WH_ARA", 1)), 500
+ARA, EN_COK = float(os.environ.get("WH_ARA", 1)), 2000
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120.0 Safari/537.36"}
-LIG, SEZON = ("E0", "E1", "E2", "E3", "EC", "SC0", "D1", "SP1", "I1", "F1"), ("2425", "2526", "2627")
+LIG, SEZON = ("E0", "E1", "E2", "E3", "EC", "SC0", "D1", "SP1", "I1", "F1"), ("1920", "2021", "2122", "2223", "2324", "2425", "2526", "2627")
 
 
 def al(u, omur=10 ** 9):
@@ -67,6 +67,12 @@ AY = {a: i + 1 for i, a in enumerate("jan feb mar apr may jun jul aug sep oct no
 
 
 def tarih(u, t):
+    m = re.search(r"(\d{1,2})(?:st|nd|rd|th)?-([a-z]{3})[a-z]*-(20\d\d)", u)        # v2: önce adresteki maç günü
+    if m and m[2] in AY:
+        try:
+            return datetime(int(m[3]), AY[m[2]], int(m[1])) - timedelta(days=1)
+        except ValueError:
+            pass
     m = re.search(r'"datePublished"\s*:\s*"(\d{4}-\d\d-\d\d)', t) or re.search(r'article:published_time"\s+content="(\d{4}-\d\d-\d\d)', t)
     if m:
         return datetime.strptime(m[1], "%Y-%m-%d")
@@ -101,7 +107,7 @@ def tahminler(t):
 TA = {"man united": "manchester united", "man utd": "manchester united", "man city": "manchester city", "nott'm forest": "nottingham forest",
       "spurs": "tottenham hotspur", "tottenham": "tottenham hotspur", "wolves": "wolverhampton", "wolverhampton wanderers": "wolverhampton",
       "sheffield weds": "sheffield wednesday", "qpr": "queens park rangers", "west brom": "west bromwich albion", "psg": "paris sg", "paris saint germain": "paris sg",
-      "hearts": "heart of midlothian", "mk dons": "milton keynes dons", "ath madrid": "atletico madrid", "ath bilbao": "athletic bilbao", "inter milan": "inter", "ac milan": "milan"}
+      "hibs": "hibernian", "hearts": "heart of midlothian", "mk dons": "milton keynes dons", "ath madrid": "atletico madrid", "ath bilbao": "athletic bilbao", "inter milan": "inter", "ac milan": "milan"}
 
 
 def nz(s):
@@ -168,9 +174,9 @@ def ozet(ad, B):
 def main():
     A = adresler(); print(f"tahmin yazısı {len(A)} (en yeni {EN_COK} okunur)")
     yil = lambda u: (re.findall(r"20\d\d", u) or ["0"])[-1]
-    A = sorted(A, key=yil, reverse=True)[:EN_COK]
+    A = sorted(A, key=yil, reverse=True)[:EN_COK]; ESKI = set(A[:500])      # ilk testte okunan 500 yazı
     M = fikstur(); print(f"sonuç dosyasında maç {len(M)}")
-    T, bos, eslesmeyen, hata = {}, 0, [], 0
+    T, YER, bos, eslesmeyen, hata = {}, {}, 0, [], 0
     for i, u in enumerate(A):
         try:
             t = al(u)
@@ -185,7 +191,7 @@ def main():
         for e, d, x, y in P:
             m = bul(e, d, g, M)
             if m:
-                T.setdefault((m["g"], m["ev"]), (m, x, y))
+                T.setdefault((m["g"], m["ev"]), (m, x, y)); YER.setdefault((m["g"], m["ev"]), u in ESKI)
             else:
                 eslesmeyen.append(f"{g:%d.%m.%y} {e} {x}-{y} {d}")
         if i % 50 == 49:
@@ -214,6 +220,13 @@ def main():
     print("  -- karşılaştırma"); ozet("aynı maçlarda hep favori", [f[:5] for f in F])
     print("\n== 2.5 ALT / ÜST (tahmin edilen skordan)")
     ozet("hepsi", U[0] + U[1]); ozet("Üst dediği", U[0]); ozet("Alt dediği", U[1])
+    print("\n== ASIL SINAV: ilk testte OKUNMAYAN yazılar")
+    yeni = lambda L: [b for b, k in L if not YER[k]]
+    Z = {0: [], 1: [], 2: []}
+    for k3, (m, x, y) in T.items():
+        if all(m["o"]):
+            q = [1 / o for o in m["o"]]; k = yon(x, y); Z[k].append(((m["g"], yon(m["h"], m["a"]) == k, m["o"][k], q[k] / sum(q), []), k3))
+    ozet("beraberlik dediği (karar satırı)", yeni(Z[1])); ozet("ev sahibi dediği", yeni(Z[0])); ozet("deplasman dediği", yeni(Z[2]))
     print("\nKural (baştan): en az 100 bahis, z ≥ 2, vergiden sonra artı ve iki yarıda da artı. (eski/yeni) parantez içinde.")
 
 
