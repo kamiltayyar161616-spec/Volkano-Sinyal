@@ -1,12 +1,12 @@
 """30.12 kullanıcı: Volkano ve iddaa HANGİ BÜRODAN GERİDE KALIYOR? NowGoal'daki BÜTÜN bürolar (33 ile sınırlı değil), geçmiş maçlar.
 SAHA'nın hiçbir dosyasını/veritabanını DEĞİŞTİRMEZ (salt okunur açar). Kendi indirdiği: /root/geride/ham.db
-Kaynak: NowGoal 1x2 dosyası (her büronun her oran değişikliği, dakikalı) + vk_seri.db (Volkano'ya BAKTIĞIMIZ anlar) + iddaa (NowGoal serisi; iddaa_yuzde.db ile saat kontrolü)
+Kaynak: NowGoal 1x2 dosyası (her büronun her oran değişikliği, dakikalı) + vk_seri.db (Volkano'ya BAKTIĞIMIZ anlar) + iddaa_yuzde.db (iddaa'ya BAKTIĞIMIZ anlar, 25.12'den beri; NowGoal'daki iddaa donuk çıktı, kullanılmıyor)
 Sinyal: büro son W dk'da bir tarafın oranını en az D düşürdü, hedef (Volkano/iddaa) aynı sürede kıpırdamadı (±%1).
 Sonra: hedef de düşürdü mü (takip), yoksa yükseltti mi (ters); o an hedefte oynasaydık ne olurdu.
   python3 geride.py dene          5 maçla deneme
   python3 geride.py indir 1500    en yeni 1500 maç (maç arası 1 sn)
   python3 geride.py rapor"""
-import gzip, json, os, re, shutil, sqlite3, sys, time, urllib.request
+import gzip, json, os, re, shutil, sqlite3, sys, time, unicodedata, urllib.request
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -87,6 +87,25 @@ def volkano():
     return V
 
 
+def iddaa():
+    """mid -> [(t, [1,X,2])] kendi iddaa kaydımız; eşleştirme: kars.db + noww.db, yoksa aynı saat + takım adı"""
+    c = ro("iddaa_yuzde.db"); Y = defaultdict(list); E = {}
+    for i, t, js in c.execute("SELECT iid, t, js FROM snap ORDER BY iid, t"):
+        o = next(([x[2].get(q, [0, 0])[1] for q in "123"] for x in json.loads(js).values() if x[0] == 1), None)
+        if o and all(o) and gecerli(o): Y[i].append((t, o))
+    for p, q in (("noww.db", "SELECT iid, mid FROM k WHERE mid IS NOT NULL"), ("iyms_kars/kars.db", "SELECT i, mid FROM k WHERE i IS NOT NULL")):
+        try: E.update(ro(p).execute(q).fetchall())
+        except Exception as e: print(p, str(e)[:60])
+    f = lambda x: {w for w in re.sub("[^a-z0-9 ]", " ", unicodedata.normalize("NFKD", str(x).lower().replace("ı", "i")).encode("ascii", "ignore").decode()).split() if len(w) > 3}
+    g = defaultdict(list)
+    for m, h, a, k in ro("nowgoal.db").execute("SELECT mid, home, away, kickoff_utc FROM ng_match WHERE kickoff_utc >= '2026-12-24' AND home IS NOT NULL"): g[ts(k)].append((m, f(h), f(a)))
+    for i, h, a, k in c.execute("SELECT iid, ev, dep, ko FROM mac"):
+        if i not in E:
+            u = [z[0] for z in g.get(k, []) if z[1] & f(h) and z[2] & f(a)]
+            if len(u) == 1: E[i] = u[0]
+    return {int(E[i]): v for i, v in Y.items() if i in E}
+
+
 def sonuclar():
     return {int(m): (h, a, ts(k)) for m, h, a, k in ro("nowgoal.db").execute("SELECT mid, ft_h, ft_a, kickoff_utc FROM ng_match WHERE ft_h IS NOT NULL AND kickoff_utc IS NOT NULL")}
 
@@ -100,7 +119,7 @@ def indir(n):
     os.makedirs(EV, exist_ok=True); h = sqlite3.connect(HAM, timeout=60)
     h.execute("CREATE TABLE IF NOT EXISTS h (mid INTEGER PRIMARY KEY, t REAL, b BLOB)")
     var = {m for (m,) in h.execute("SELECT mid FROM h")}; S = sonuclar(); V = volkano()
-    L = sorted((m for m in V if m in S), key=lambda m: -S[m][2])[:n]; L = [m for m in L if m not in var]
+    L = sorted((m for m in V if m in S), key=lambda m: -S[m][2])[:n]; L = [m for m in dict.fromkeys(L + [m for m in iddaa() if m in S]) if m not in var]
     print(f"Volkano serisi olan sonuçlu maç {sum(m in S for m in V)} · indirilecek {len(L)}", flush=True)
     url = adres(); hata = ok = 0
     for i, m in enumerate(L, 1):
@@ -143,9 +162,9 @@ def olc(H, zaman, son_t, B):
 
 
 def rapor():
-    S = sonuclar(); V = volkano(); h = sqlite3.connect(f"file:{HAM}?mode=ro", uri=True)
+    S = sonuclar(); V = volkano(); I = iddaa(); h = sqlite3.connect(f"file:{HAM}?mode=ro", uri=True)
     R = {"VOLKANO": defaultdict(list), "iddaa": defaultdict(list)}; G = {"VOLKANO": defaultdict(list), "iddaa": defaultdict(list)}
-    nm = nb = nid = 0; NB = defaultdict(int); IDS = {}
+    nm = nb = nid = 0; NB = defaultdict(int)
     for mid, b in h.execute("SELECT mid, b FROM h").fetchall():
         if mid not in S: continue
         a, d, ko = S[mid]; r = 0 if a > d else 1 if a == d else 2
@@ -163,7 +182,8 @@ def rapor():
         v = [z for z in V.get(mid, []) if z[0] < ko]
         if len(v) > 1: HD["VOLKANO"] = (([z[0] for z in v], [z[1] for z in v]), [z[0] for z in v])
         ia = next((x for x in X if x.lower().startswith("iddaa")), None)
-        if ia: HD["iddaa"] = (X[ia], None); nid += 1; IDS[mid] = X[ia]
+        v = [z for z in I.get(mid, []) if z[0] < ko]
+        if len(v) > 1: HD["iddaa"] = (([z[0] for z in v], [z[1] for z in v]), [z[0] for z in v]); nid += 1
         for hd, (H, zm) in HD.items():
             ortak = {}
             for ad, B in X.items():
@@ -210,19 +230,6 @@ def rapor():
         print("-- aynı anda kaç büro düşürdü")
         for kac in (1, 3, 5, 10, 20, 40):
             if len(G[hd][kac]) >= (20 if nm > 300 else 1): sat(f"≥{kac} büro", G[hd][kac], vergi)
-    # saat kontrolü: NowGoal'daki iddaa, bizim iddaa kaydımızdan kaç dk geç?
-    try:
-        ESL = {i: m for m, i in ro("iyms_kars/kars.db").execute("SELECT mid, i FROM k WHERE i IS NOT NULL")}; say = defaultdict(lambda: [0, 0])
-        for iid, t, js in ro("iddaa_yuzde.db").execute("SELECT iid, t, js FROM snap"):
-            m = ESL.get(iid)
-            if m not in IDS: continue
-            o = next(([x[2].get(q, [0, 0])[1] for q in "123"] for x in json.loads(js).values() if x[0] == 1), None)
-            if not o or not all(o): continue
-            for g in (-60, -30, 0, 10, 20, 30, 60, 120):
-                n = an(IDS[m], t + g * 60)
-                if n and t + g * 60 < S[m][2]: say[g][1] += 1; say[g][0] += max(abs(a / b - 1) for a, b in zip(n, o)) < .006
-        print("\niddaa saat kontrolü (bizim kayıt anı + dk → NowGoal'daki iddaa aynı mı): " + " · ".join(f"{g:+}dk %{100*a/b:.0f} (n={b})" for g, (a, b) in sorted(say.items()) if b))
-    except Exception as e: print("iddaa saat kontrolü yapılamadı:", str(e)[:100])
     v = [len(V[m]) for m in V if m in S]; print(f"Volkano: maç başına ortanca {median(v) if v else 0:.0f} kayıt")
 
 
