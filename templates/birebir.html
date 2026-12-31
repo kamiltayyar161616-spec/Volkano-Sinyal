@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Birebir Değişim{% endblock %}
+{% block page_tag %}BİREBİR DEĞİŞİM{% endblock %}
+{% block subtitle %}iddaa'nın <b>ilk</b> oranı ile <b>şimdiki</b> oranı alınır. Favorinin oranı geçmişte <b>virgülüne kadar aynı</b> değişimi yaşamış maçlar bulunur ve nasıl bittikleri gösterilir. iddaa oranı her değiştiğinde maç başlayana kadar yeniden hesaplanır. <b>Yüksek değişim:</b> 1, X ya da 2'den biri ilk orana göre %10 veya daha fazla oynamış maçlar. "Beklenen", o maçların kendi oranlarının söylediği yüzdedir.{% endblock %}
+{% block extra_style %}
+<script>
+(function(){ if (window.__bb) return; window.__bb = 1;
+  setInterval(function(){ if (document.hidden) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){ if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html"), a = d.querySelector("main"), b = document.querySelector("main");
+      if (a && b) { b.innerHTML = a.innerHTML; window.scrollTo(0, y); } }).catch(function(){}); }, 60000); })();
+</script>
+<style>
+  :root{ --navy-deep:#0b1733; --navy:#14254a; --navy-soft:#172b54; --navy-line:#27406f; --amber:#35c9f5; --amber-bright:#6fdcff; --turf-bright:#35c9f5; --chalk:#e9ebec; --chalk-dim:#b9c8e6; --chalk-faint:#93a6cc; --b1:#4f8fe6; --bx:#8a86c9; --b2:#2fb3a3; }
+  body{ background:#0b1733; font-family:'Space Grotesk',sans-serif; } header{ background:rgba(11,23,51,.95); }
+  .bb{ max-width:760px; margin:0 auto; padding:0 16px; font-variant-numeric:tabular-nums; } .bb h1{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .bb-t{ display:flex; border-bottom:1px solid #27406f; margin:8px 0 12px; } .bb-t a{ flex:1; min-height:46px; display:flex; align-items:center; justify-content:center; color:var(--chalk-dim); text-decoration:none; font-size:14px; font-weight:500; border-bottom:3px solid transparent; margin-bottom:-1px; white-space:nowrap; } .bb-t a.on{ color:#fff; font-weight:600; border-bottom-color:#35c9f5; }
+  .bk{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+  .bk-u{ display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--chalk-faint); } .bk-u b{ color:var(--chalk); font-weight:600; } .bk-m{ font-size:15.5px; font-weight:600; line-height:1.35; margin:4px 0 9px; overflow-wrap:anywhere; display:flex; justify-content:space-between; gap:12px; } .bk-m strong{ font-size:18px; white-space:nowrap; }
+  .bo{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; } .bo div{ background:#0f1e40; border:1px solid transparent; border-radius:8px; padding:6px 8px; font-size:12px; color:var(--chalk-faint); white-space:nowrap; } .bo div.h{ border-color:#35c9f5; } .bo b{ display:block; font-size:15.5px; font-weight:600; color:#fff; } .bo i{ font-style:normal; } .bo .as{ color:#6fdcff; } .bo .yu{ color:#c3b4f2; }
+  .bs{ margin-top:10px; font-size:13.5px; color:var(--chalk-dim); line-height:1.5; } .bs b{ color:#fff; font-weight:600; } .bs.az{ color:var(--chalk-faint); }
+  .bc{ display:flex; gap:2px; height:22px; border-radius:6px; overflow:hidden; margin-top:7px; } .bc span{ display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; color:#071226; min-width:0; overflow:hidden; } .bc .s0{ background:var(--b1); } .bc .s1{ background:var(--bx); } .bc .s2{ background:var(--b2); }
+  .bv{ margin-top:9px; padding-top:8px; border-top:1px solid #22396a; font-size:12.5px; color:var(--chalk-faint); line-height:1.6; } .bv b{ color:var(--chalk); font-weight:600; }
+  .bn{ color:#0b1733; background:#6fdcff; border-radius:5px; padding:1px 7px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .bb-o{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:11px 14px; margin-bottom:12px; font-size:13.5px; color:var(--chalk-dim); line-height:1.6; } .bb-o b{ color:#fff; }
+  .bb-n{ text-align:center; color:var(--chalk-dim); font-size:14px; line-height:1.65; padding:36px 20px; background:#14254a; border-radius:12px; } .bb-d{ color:var(--chalk-faint); font-size:12px; line-height:1.6; margin-top:16px; } a:focus-visible{ outline:2px solid #35c9f5; outline-offset:2px; }
+</style>
+{% endblock %}
+{% block content %}
+{% macro o(v) %}{{ '%.2f'|format(v) if v else '-' }}{% endmacro %}
+<div class="bb"><h1>Birebir Değişim</h1>
+  {% if d.hata %}<div class="bb-n" style="margin-top:18px">Sayfa henüz hazır değil: {{ d.hata }}</div>{% else %}
+  <nav class="bb-t">{% for s, ad, n in (('yuksek','Yüksek değişim',d.ny),('tum','Tüm maçlar',d.nt),('biten','Sonuçlar',d.nb)) %}<a href="?sekme={{ s }}" class="{{ 'on' if d.sekme == s }}">{{ ad }}&nbsp;{{ n }}</a>{% endfor %}</nav>
+  {% if d.sekme == 'biten' and d.ob[1] %}<div class="bb-o">Son 2 gün, en çok gelen sonuç: <b>{{ d.ob[0] }} / {{ d.ob[1] }}</b> tuttu (%{{ (100*d.ob[0]/d.ob[1])|round|int }}){% if d.oy[1] %}<br>Yüksek değişim olanlarda: <b>{{ d.oy[0] }} / {{ d.oy[1] }}</b>{% endif %}</div>{% endif %}
+  {% for r in d.L %}
+  <article class="bk">
+    <div class="bk-u"><span><b>{{ r.gun }} {{ r.saat }}</b>{% if not r.skor and r.kalan < 180 %} · {{ r.kalan }} dk kaldı{% endif %}</span><span>{% if r.skor %}{% if not r.az %}{{ 'Tuttu' if r.bildi else 'Tutmadı' }}{% endif %}{% elif r.deg %}{{ r.deg }} değişti{% endif %}</span></div>
+    <div class="bk-m"><span>{{ r.ev }} – {{ r.dep }}</span>{% if r.skor %}<strong>{{ r.skor }}</strong>{% endif %}</div>
+    <div class="bo">{% for k in (0,1,2) %}<div class="{{ 'h' if r.buyuk and r.b == k }}">{{ '1X2'[k] }} · {{ o(r.ilk[k]) }}<b>{{ o(r.son[k]) }}{% if r.f[k] %} <i class="{{ 'as' if r.f[k] < 0 else 'yu' }}" style="font-size:12.5px">{{ '↓' if r.f[k] < 0 else '↑' }}%{{ r.f[k]|abs }}</i>{% endif %}</b></div>{% endfor %}</div>
+    {% if r.g.n %}
+    <div class="bs {{ 'az' if r.az }}">{% if r.az %}Geçmişi az: {{ r.g.n }} maç{% else %}En çok <b>{{ r.e }}</b> gelmiş: <b>{{ r.en }} / {{ r.g.n }}</b> maç, <b>%{{ r.pct }}</b> (beklenen %{{ r.bek }}){% for y in r.yok %} <span class="bn">{{ y }} hiç gelmemiş</span>{% endfor %}{% endif %}</div>
+    <div class="bc" role="img" aria-label="1: {{ r.g.d[0] }}, X: {{ r.g.d[1] }}, 2: {{ r.g.d[2] }}">{% for k in (0,1,2) %}{% if r.g.d[k] %}<span class="s{{ k }}" style="flex:{{ r.g.d[k] }}">{{ '1X2'[k] }}{% if r.g.d[k] / r.g.n > 0.12 %}:&nbsp;{{ r.g.d[k] }}{% endif %}</span>{% endif %}{% endfor %}</div>
+    {% else %}<div class="bs az">Bu değişim geçmişte hiç görülmemiş</div>{% endif %}
+    <div class="bv">{% if r.g.n and not r.az %}Geçmişte 1.5 Üst <b>%{{ (100*r.g.u15/r.g.n)|round|int }}</b> · 2.5 Üst <b>%{{ (100*r.g.u25/r.g.n)|round|int }}</b><br>{% endif %}
+      {% if r.vk and r.vk['1'] %}Volkano <b>{{ o(r.vk['1']) }} / {{ o(r.vk['X']) }} / {{ o(r.vk['2']) }}</b><br>1.5 Alt/Üst <b>{{ o(r.vk['A1.5']) }} / {{ o(r.vk['U1.5']) }}</b> · 2.5 <b>{{ o(r.vk['A2.5']) }} / {{ o(r.vk['U2.5']) }}</b>{% else %}Volkano'da yok{% endif %}</div>
+  </article>
+  {% else %}<div class="bb-n">{{ {'yuksek':'Şu an %10 ve üstü oynamış maç yok.','tum':'Önümüzdeki 24 saatte maç yok.','biten':'Henüz sonuçlanan maç yok.'}[d.sekme] }}</div>{% endfor %}
+  <p class="bb-d">Üstteki küçük oran ilk oran, büyük oran şimdiki orandır. Çubuk, aynı değişimi yaşamış maçların 1 / X / 2 dağılımıdır. Sayfa dakikada bir kendini yeniler. Bu sayfa bahis oynamaz.</p>
+  {% endif %}
+</div>
+{% endblock %}
