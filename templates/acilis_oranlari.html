@@ -79,7 +79,7 @@
   {% if d.hata %}<div class="ao-no" style="margin-top:18px">Sayfa verisi okunamadı: {{ d.hata }}</div>{% else %}
   <section class="kb">
     <div class="kb-u"><h1>Kasa</h1><b>{{ '%.2f'|format(d.K.kasa) }} €</b></div>
-    <div class="kb-a">{% if d.O.n %}<span><b>{{ d.O.n }}</b> biten</span><span><b>%{{ '%.0f'|format(d.O.pct) }}</b> tuttu</span><span>Getiri <b class="{{ 'p' if d.O.roi > 0 else 'm' if d.O.roi < 0 else '' }}">{{ '%+.1f'|format(d.O.roi) }}%</b></span><span>Vergili <b>{{ '%.2f'|format(d.K.vergili) }} €</b></span>{% else %}<span>Henüz sonuçlanan kupon yok</span>{% if d.yas is not none %}<span>Son tarama {{ d.yas }} dk önce</span>{% endif %}{% endif %}</div>
+    <div class="kb-a">{% if d.O.n %}<span><b>{{ d.O.n }}</b> biten</span><span><b>%{{ '%.0f'|format(d.O.pct) }}</b> tuttu</span>{% set by = d.K.kasa - 100 %}<span>Kasa <b class="{{ 'p' if by > 0 else 'm' if by < 0 else '' }}">{{ '%+.1f'|format(by) }}%</b></span><span>Vergili <b>{{ '%.2f'|format(d.K.vergili) }} €</b></span>{% else %}<span>Henüz sonuçlanan kupon yok</span>{% if d.yas is not none %}<span>Son tarama {{ d.yas }} dk önce</span>{% endif %}{% endif %}</div>
   </section>
   <nav class="ao-tabs">{% for s, ad, n in (('aktif','Aktif',d.aktif|length),('biten','Biten',d.O.n),('sirada','Bekleyen',d.sirada|length),('karne','Karne',none)) %}<a href="?kasa={{ d.kasa }}&sekme={{ s }}" class="{{ 'on' if d.sekme == s }}">{{ ad }}{% if n %}&nbsp;{{ n }}{% endif %}</a>{% endfor %}</nav>
   {% if d.sekme == 'aktif' %}{% for r in d.aktif %}{{ kart(r) }}{% else %}<div class="ao-no">Açık kupon yok.<br>Maç bültene girdiği anda kupon kesilir. Volkano'nun açmasını bekleyenler Bekleyen bölümünde.</div>{% endfor %}
@@ -89,7 +89,7 @@
     {% if d.O.n %}<h2>Kasa</h2><svg viewBox="0 -4 300 80" preserveAspectRatio="none" role="img" aria-label="Kasanın kupon kupon gidişi"><polyline points="{{ d.ciz }}" fill="none" stroke="#35e0ff" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <h2>Seçeneğe göre</h2>{{ tablo('Seçenek', d.kar) }}<h2>Volkano oranına göre</h2>{{ tablo('Oran', d.bant) }}{% else %}<div class="ao-no">Karne ilk kupon sonuçlanınca dolar.</div>{% endif %}
   {% endif %}
-  <p class="ao-dip">Kuponlar sanaldır. Halka, seçeneğin geçmişte tutma oranıdır. Üstteki "Vergili" tutarda %12 yalnızca toplam kârdan düşülür; karnedeki "Vergili" sütununda her kazanan kupondan ayrı düşülür.</p>
+  <p class="ao-dip">Kuponlar sanaldır. Üstteki yüzde 100 €'luk kasanın büyümesidir; karnedeki "Getiri" yatırılan paraya göredir. Halka, seçeneğin geçmişte tutma oranıdır. Üstteki "Vergili" tutarda %12 yalnızca toplam kârdan düşülür; karnedeki "Vergili" sütununda her kazanan kupondan ayrı düşülür.</p>
   {% endif %}
 </div>
 {% endblock %}
