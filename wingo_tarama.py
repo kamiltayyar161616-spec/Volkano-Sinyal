@@ -118,7 +118,9 @@ def tara(F, t, rd, bag, zt, tam):
     for bas, k, ad in K:
         k = k.astype(np.int64); ok = np.nonzero(k >= 0)[0]; q = k[ok] * 2 + es[ok]; G = int(k.max()) + 1; n = np.bincount(q, minlength=2 * G).reshape(G, 2); iyi = np.nonzero((n.sum(1) >= EN_AZ) & (n[:, 0] >= EN_AZ * .4) & (n[:, 1] >= EN_AZ * .2))[0]
         if not len(iyi): continue
-        o = np.argsort(q, kind="stable"); u, b = np.unique(q[o], return_index=True); S = np.zeros((2 * G, Y.shape[1]), np.float32); S[u] = np.add.reduceat(Y[ok[o]], b, axis=0, dtype=np.float32); S = S.reshape(G, 2, -1)[iyi]; n = n[iyi]; R.append((bas, [ad(int(g)) for g in iyi] if tam else len(iyi), n, S))
+        o = np.argsort(q, kind="stable"); u, b = np.unique(q[o], return_index=True); S = np.zeros((2 * G, Y.shape[1]), np.float32); so = ok[o]
+        for c0 in range(0, Y.shape[1], 55): S[u, c0:c0 + 55] = np.add.reduceat(Y[:, c0:c0 + 55][so].astype(np.float32), b, axis=0)
+       ; S = S.reshape(G, 2, -1)[iyi]; n = n[iyi]; R.append((bas, [ad(int(g)) for g in iyi] if tam else len(iyi), n, S))
     n = np.concatenate([r[2] for r in R]).astype(float); S = np.concatenate([r[3] for r in R]); aile = np.repeat(np.arange(len(R)), [len(r[2]) for r in R]); E = n[:, :, None] * P; z = (S - E) / np.sqrt(n[:, :, None] * V); zt_ = (S - E).sum(1) / np.sqrt(n.sum(1)[:, None] * V); yet = E.sum(1) >= 5
     del K; H = []; puanlar = [np.zeros((N, 48), np.float32) for _ in range(2)]
     for j, ad in enumerate(HAV): H.append(Y[:, j * 48:(j + 1) * 48])
