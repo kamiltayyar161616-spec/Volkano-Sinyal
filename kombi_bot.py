@@ -1,6 +1,7 @@
 """KOMBİ BOT (01.01 kullanıcı): Açılış Oranları ANA kuponlarından Volkano'da GERÇEK PARAYLA kombine.
 Kurallar: başlama saatine göre sırala, aynı maçtan tek seçim (geçmişte en çok tutan), TAM 5 MAÇ (01.01 kullanıcı; önce 4) ve toplam en az 2.00 olunca gönder (5 maçın toplamı 2.00'nin altındaysa düşük oranlı maç bekler, sıradaki denenir). Her maç bir kez.
 ZAMAN (01.01 kullanıcı): kupon, içindeki İLK maçın başlamasına 30 dk kala oynanır; diğer 4 maç ondan sonra başlayan en yakın maçlardır.
+AYNI GÜN (01.01 kullanıcı): 5 maçın hepsi aynı günün maçı; gün sabah 06:00'dan ertesi 06:00'ya. Gün sonunda 5 maç dolmazsa kalanlar oynanmaz.
 24 saat içinde başlayacak, başlamasına en az 5 dk olan maçlar · kupon 0.50 € · oran göndermeden hemen önce yeniden okunur, değişirse kabul YOK · 5 dk'da bir bakar
 Günlük en çok kupon sayısını başlatırken kullanıcı verir (gün = Türkiye günü) · üst üste 3 ret gelirse kendini durdurur · cevabı belirsiz kalan kupon tekrar gönderilmez
   python3 kombi_bot.py dene (GÖNDERMEZ) · basla 5 (GERÇEK PARA, günde en çok 5) · dur · rapor"""
@@ -54,6 +55,7 @@ def kupon_bul(kullanilan, yok=None):
     """-> [(seçim, oran, satır)], toplam · tam MAC maç ve en az 2.00; başlama saati en erken olanlar. Yoksa None"""
     G, L, yakin = [], adaylar(kullanilan), time.time() + KALA
     if not L or L[0]["ko"] > yakin: return None, f"sıradaki maç {sa(L[0]['ko'])}, {KALA // 60} dk kala bakılacak" if L else "24 saat içinde uygun maç yok"
+    gun = lambda ko: (ko + 10800 - 21600) // 86400; L = [r for r in L if gun(r["ko"]) == gun(L[0]["ko"])]      # aynı günün maçları (06:00-06:00, gece maçları o günden sayılır)
     for r in L:
         od, b = oku(r)
         if not od:
@@ -63,7 +65,7 @@ def kupon_bul(kullanilan, yok=None):
             o = od * math.prod(x[1] for x in u)
             if o >= HEDEF and u[0][0]["ko"] <= yakin: return [*u, (r, od, b)], o
         G.append((r, od, b))
-    return None, f"{MAC} maçla 2.00 çıkmıyor (oranı okunan {len(G)} maç var)"
+    return None, f"{MAC} maçla 2.00 çıkmıyor (bugün oranı okunan {len(G)} maç kaldı)"
 
 
 def metin(G): return " + ".join(f"{r['mac'].replace('|', ' - ')} {AD.get(r['sec'], r['sec'])} @{od:.2f}" for r, od, _ in G)
@@ -85,7 +87,7 @@ def gonder(G):
 
 
 def calis():
-    log("KOMBİ BOT başladı, günde en çok", open(AYAR).read().strip(), "kupon"); ret = 0; once = ""
+    log(f"KOMBİ BOT başladı · {MAC} maç · ilk maça {KALA // 60} dk kala · aynı günün maçları · günde en çok", open(AYAR).read().strip(), "kupon"); ret = 0; once = ""
     while True:
         try:
             if not os.path.exists(AYAR): log("durduruldu"); return
