@@ -35,7 +35,14 @@ GER &= {y for v in ISLER.values() for y in v}
 # parayla oynayan / çalışan servisler
 if not DENE:
     for u in re.findall(r"^\s*(\S+\.service)", c("systemctl", "list-units", "--type=service", "--state=running", "--no-legend", "--plain").stdout, re.M):
-        if re.search(r"\b(vk_bot|bingo_gercek|volki)\.py", c("systemctl", "show", u, "-p", "ExecStart").stdout): dur(f"{u} çalışıyor ve kaldırılacak sekmelere bağlı")
+        e = c("systemctl", "show", u, "-p", "ExecStart").stdout; e = (re.search(r"argv\[\]=([^;]*)", e) or [0, e])[1]
+        if re.search(r"\b(bingo_gercek|volki)\.py", e): dur(f"{u} çalışıyor ve kaldırılacak sekmelere bağlı ({e.strip()})")
+        if "vk_bot.py" in e:                                       # Değer 90 / Joe kuponlarını oynayan eski bot: parayla oynuyorsa dur, kuru moddaysa devam (servise dokunulmaz)
+            import json
+            R = [json.loads(x) for x in (oku("/root/volkano-bot/oynanan.jsonl") if os.path.exists("/root/volkano-bot/oynanan.jsonl") else "").splitlines() if x.startswith("{")]
+            g = [x for x in R if x.get("durum") == "oynandi"]; son = f"son gerçek kupon {time.strftime('%d.%m %H:%M', time.gmtime(g[-1]['t'] + 10800))}, toplam {len(g)}" if g else "gerçek kupon yok"
+            if re.search(r"vk_bot\.py\s+canli", e) and os.path.exists("/root/volkano-bot/CANLI"): dur(f"{u} GERÇEK PARA modunda, Değer 90 kuponlarını oynuyor ({son})")
+            print(f"  {u}: gerçek para göndermiyor ({son}), engel değil, çalışmaya devam ediyor")
 ps = os.environ.get("PS") or c("ps", "-eo", "args").stdout
 IBF = {os.path.basename(f)[:-3]: oku(f) for f in glob.glob(IB + "/*.py")}
 canli = {m for m in IBF if re.search(rf"\b{re.escape(m)}\.py", ps + "\n" + "\n".join(x for x in cron.splitlines() if not x.startswith("#"))) and m not in ("deger_tablo", "deger_tara")}
