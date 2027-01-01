@@ -20,9 +20,9 @@ def baslat():
         print("numpy yükleniyor (sadece bu klasöre)...", flush=True); subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--target", C + "/lib", "--break-system-packages", "numpy"])
         if subprocess.run([sys.executable, "-c", f"import sys;sys.path.insert(0,'{C}/lib');import numpy"]).returncode: sys.exit("numpy kurulamadı, hiçbir şey başlamadı")
     bos = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read())[1]) // 1024; print(f"boş bellek {bos} MB")
-    if bos < 900: sys.exit("DUR: boş bellek az, botu riske atmamak için başlatmadım. Bu satırı Claude'a at.")
+    if bos < 600: sys.exit("DUR: boş bellek az, botu riske atmamak için başlatmadım. Bu satırı Claude'a at.")
     subprocess.run(["systemctl", "stop", "wingo-tarama"], capture_output=True); subprocess.run(["systemctl", "reset-failed", "wingo-tarama"], capture_output=True)
-    r = subprocess.run(["systemd-run", "--unit=wingo-tarama", "-p", "Nice=19", "-p", "CPUWeight=10", "-p", "MemoryMax=1000M", "-E", "OMP_NUM_THREADS=1", "-E", "OPENBLAS_NUM_THREADS=1", sys.executable, "-u", os.path.abspath(__file__), "calis", bit], capture_output=True, text=True)
+    r = subprocess.run(["systemd-run", "--unit=wingo-tarama", "-p", "Nice=19", "-p", "CPUWeight=10", "-p", "MemoryMax=450M", "-p", "MemorySwapMax=0", "-p", "OOMScoreAdjust=1000", "-E", "MALLOC_MMAP_THRESHOLD_=1000000", "-E", "OMP_NUM_THREADS=1", "-E", "OPENBLAS_NUM_THREADS=1", sys.executable, "-u", os.path.abspath(__file__), "calis", bit], capture_output=True, text=True)
     if r.returncode: sys.exit("başlatılamadı: " + r.stderr[-300:])
     print(f"BAŞLADI, geri planda {bit}'a kadar çalışacak. Termux'u kapatabilirsin. İlk 75 saniye:", flush=True); time.sleep(75); durum()
 
@@ -64,14 +64,14 @@ def hedefler(F):
     for ad, x in (("ilk top", f), ("son top", s)):
         ek(ad, "küçük (1-24)", x <= 24, .5); ek(ad, "büyük (25-48)", x > 24, .5); ek(ad, "tek", x % 2 == 1, .5); ek(ad, "çift", x % 2 == 0, .5)
     top = b.sum(1); ek("ilk 5 toplamı", "küçük (122 ve altı)", top <= 122, .5); ek("ilk 5 toplamı", "büyük (123 ve üstü)", top > 122, .5); tk = (b % 2).sum(1); ek("ilk 5'te", "tek çoğunlukta", tk >= 3, .5); ek("ilk 5'te", "çift çoğunlukta", tk < 3, .5)
-    return A, np.concatenate(T, 1).astype(np.float32), np.array(P, np.float32), pos
+    return A, np.concatenate(T, 1), np.array(P, np.float32), pos
 
 
 def kosullar(F, pos, t, rd, bag, zt):
     """her çekiliş için ÖNCEDEN bilinen durumlar -> [(başlık, kod dizisi, ad fonksiyonu)]"""
     import numpy as np
     N = len(F); L = []; on = lambda x, k=1: np.r_[np.full(k, -1), x[:-k]].astype(np.int64); bg = bag; b2 = bag & np.r_[False, bag[:-1]]; b3 = b2 & np.r_[False, False, bag[:-2]]
-    def ek(baslik, x, ad, m=None): x = np.asarray(x, np.int64).copy(); x[~m if m is not None else x < 0] = -1; L.append((baslik, x, ad))
+    def ek(baslik, x, ad, m=None): x = np.asarray(x, np.int64).copy(); x[~m if m is not None else x < 0] = -1; L.append((baslik, x.astype(np.int16), ad))
     tr = t + 10800; h, dk, sn = (tr // 3600 % 24).astype(int), (tr // 60 % 60).astype(int), (tr % 60).astype(int); g = ((tr // 86400 + 3) % 7).astype(int); ay = np.array([time.gmtime(x).tm_mday for x in tr]); G = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
     ek("saat", h, lambda k: f"saat {k:02}", zt); ek("gün", g, lambda k: G[k], zt); ek("dakika", dk, lambda k: f"dakika {k:02}", zt); ek("saniye", sn, lambda k: f"saniye {k:02}", zt); ek("ayın günü", ay, lambda k: f"ayın {k}'i", zt); ek("gün × saat", g * 24 + h, lambda k: f"{G[k // 24]} saat {k % 24:02}", zt); ek("günün 10 dakikalık dilimi", h * 6 + dk // 10, lambda k: f"{k // 6:02}:{k % 6}0-{k % 6}9", zt)
     for m in (7, 8, 10, 12, 48): ek("tur numarası", rd % m, lambda k, m=m: f"tur no {m}'e bölününce {k} kalan", rd > 0)
@@ -98,40 +98,38 @@ HAV = ("ilk sayı", "ilk 5'te", "son sayı", "35'in içinde")
 def sayilar(F, pos, bag):
     """her çekiliş × 48 sayı için geçmişten gelen özellikler (sıcak/soğuk, bekleme, içeride/dışarıda, sıra, uzaklık) -> [(başlık, N×48 kod, ad)]"""
     import numpy as np
-    N = len(F); i = np.arange(N)[:, None]; L = []; x = np.arange(1, 49)[None, :]; bg = bag[:, None]; M = {"ilk sayı": pos == 1, "ilk 5": (pos > 0) & (pos < 6), "35 top": pos > 0}
-    def ek(ad, k, f, m=None): k = np.broadcast_to(k, (N, 48)).astype(np.int16).copy(); k[np.broadcast_to(~m, (N, 48)) if m is not None else k < 0] = -1; k[:2000] = -1; L.append((ad, k, f))
+    N = len(F); i = np.arange(N)[:, None]; x = np.arange(1, 49)[None, :]; bg = bag[:, None]; M = {"ilk sayı": pos == 1, "ilk 5": (pos > 0) & (pos < 6), "35 top": pos > 0}
+    def ek(ad, k, f, m=None): k = np.broadcast_to(k, (N, 48)).astype(np.int16).copy(); k[np.broadcast_to(~m, (N, 48)) if m is not None else k < 0] = -1; k[:2000] = -1; return ad, k, f
     kay = lambda A: np.vstack([np.zeros((1, 48), A.dtype), A[:-1]])
     for ad, m in M.items():
         s = np.maximum.accumulate(np.where(m, i, -1), 0); s = np.vstack([np.full((1, 48), -1), s[:-1]]); y = np.where(s < 0, -1, i - s)
-        E = {"ilk sayı": [1, 2, 3, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 9999], "ilk 5": [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 40, 50, 70, 9999], "35 top": [1, 2, 3, 4, 5, 6, 7, 9999]}[ad]; ek(f"bekleme ({ad})", np.where(y < 0, -1, np.searchsorted(E, y, side="right") - 1), lambda k, E=E, ad=ad: f"{ad}: {E[k]}{'' if E[k + 1] == E[k] + 1 else '+' if E[k + 1] == 9999 else f'-{E[k + 1] - 1}'} turdur gelmiyor" if E[k] > 1 else f"{ad}: bir önceki turda geldi")
+        E = {"ilk sayı": [1, 2, 3, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 9999], "ilk 5": [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 40, 50, 70, 9999], "35 top": [1, 2, 3, 4, 5, 6, 7, 9999]}[ad]; yield ek(f"bekleme ({ad})", np.where(y < 0, -1, np.searchsorted(E, y, side="right") - 1), lambda k, E=E, ad=ad: f"{ad}: {E[k]}{'' if E[k + 1] == E[k] + 1 else '+' if E[k + 1] == 9999 else f'-{E[k + 1] - 1}'} turdur gelmiyor" if E[k] > 1 else f"{ad}: bir önceki turda geldi")
         c = np.vstack([np.zeros((1, 48), np.int32), np.cumsum(m, 0, dtype=np.int32)])
         for w in (10, 50, 200, 1000):
-            b = np.maximum(np.arange(N) - w, 0); z = c[np.arange(N)] - c[b]; o = np.argsort(np.argsort(-(z + np.random.default_rng(w).random((N, 48)) * .5), 1), 1); ek("sıcak/soğuk", np.minimum(o // 4, 11), lambda k, w=w, ad=ad: f"son {w} turda {ad} sıklığında {k * 4 + 1}-{k * 4 + 4}. sıra{' (EN SICAK)' if k == 0 else ' (EN SOĞUK)' if k == 11 else ''}")
-    d = np.maximum.accumulate(np.where(pos == 0, i, -1), 0); d = np.vstack([np.full((1, 48), -1), d[:-1]]); ek("üst üste içeride", np.minimum(i - 1 - d, 12), lambda k: f"{k}{'+' if k == 12 else ''} turdur üst üste 35'in içinde")
-    p = kay(pos); ek("önceki sıradaki yeri", p, lambda k: f"önceki turda {k}. sırada çıktı" if k else "önceki turda çıkmadı", bg); f = np.r_[0, F[:-1, 0]][:, None]; ek("önceki ilk topa uzaklık", x - f + 48, lambda k: f"önceki ilk top {k - 48:+d}", bg); ek("önceki ilk topla ilişki", (x % 8 == f % 8) + 2 * (x % 10 == f % 10) + 4 * (x + f == 49), lambda k: " ".join(a for a, z in (("aynı renk", k & 1), ("aynı son rakam", k & 2), ("ayna (49-x)", k & 4)) if z) or "ilişkisiz", bg)
-    T = F[:, :5].sum(1, dtype=np.int64); ek("önceki toplamdan türeyen", (np.r_[0, T[:-1]][:, None] % 48 - x) % 48, lambda k: f"(ilk 5 toplamı mod 48) - {k}", bg); q = np.vstack([np.zeros((2, 48), np.int8), pos[:-2]]); ek("son iki turda içeride/dışarıda", (p > 0) * 2 + (q > 0), lambda k: {0: "son iki turda DIŞARIDA", 1: "iki önce içeride, sonra dışarıda", 2: "iki önce dışarıda, sonra içeride", 3: "son iki turda içeride"}[k], bg)
-    return L
+            b = np.maximum(np.arange(N) - w, 0); z = c[np.arange(N)] - c[b]; o = np.argsort(np.argsort(-(z + np.random.default_rng(w).random((N, 48)) * .5), 1), 1); yield ek("sıcak/soğuk", np.minimum(o // 4, 11), lambda k, w=w, ad=ad: f"son {w} turda {ad} sıklığında {k * 4 + 1}-{k * 4 + 4}. sıra{' (EN SICAK)' if k == 0 else ' (EN SOĞUK)' if k == 11 else ''}")
+    d = np.maximum.accumulate(np.where(pos == 0, i, -1), 0); d = np.vstack([np.full((1, 48), -1), d[:-1]]); yield ek("üst üste içeride", np.minimum(i - 1 - d, 12), lambda k: f"{k}{'+' if k == 12 else ''} turdur üst üste 35'in içinde")
+    p = kay(pos); yield ek("önceki sıradaki yeri", p, lambda k: f"önceki turda {k}. sırada çıktı" if k else "önceki turda çıkmadı", bg); f = np.r_[0, F[:-1, 0]][:, None]; yield ek("önceki ilk topa uzaklık", x - f + 48, lambda k: f"önceki ilk top {k - 48:+d}", bg); yield ek("önceki ilk topla ilişki", (x % 8 == f % 8) + 2 * (x % 10 == f % 10) + 4 * (x + f == 49), lambda k: " ".join(a for a, z in (("aynı renk", k & 1), ("aynı son rakam", k & 2), ("ayna (49-x)", k & 4)) if z) or "ilişkisiz", bg)
+    T = F[:, :5].sum(1, dtype=np.int64); yield ek("önceki toplamdan türeyen", (np.r_[0, T[:-1]][:, None] % 48 - x) % 48, lambda k: f"(ilk 5 toplamı mod 48) - {k}", bg); q = np.vstack([np.zeros((2, 48), np.int8), pos[:-2]]); yield ek("son iki turda içeride/dışarıda", (p > 0) * 2 + (q > 0), lambda k: {0: "son iki turda DIŞARIDA", 1: "iki önce içeride, sonra dışarıda", 2: "iki önce dışarıda, sonra içeride", 3: "son iki turda içeride"}[k], bg)
 
 
 def tara(F, t, rd, bag, zt, tam):
     import numpy as np
     A, Y, P, pos = hedefler(F); N = len(F); es = (np.arange(N) >= int(N * ESKI)).astype(np.int64); K = kosullar(F, pos, t, rd, bag, zt); R = []; V = P * (1 - P)
     for bas, k, ad in K:
-        ok = np.nonzero(k >= 0)[0]; q = k[ok] * 2 + es[ok]; G = int(k.max()) + 1; n = np.bincount(q, minlength=2 * G).reshape(G, 2); iyi = np.nonzero((n.sum(1) >= EN_AZ) & (n[:, 0] >= EN_AZ * .4) & (n[:, 1] >= EN_AZ * .2))[0]
+        k = k.astype(np.int64); ok = np.nonzero(k >= 0)[0]; q = k[ok] * 2 + es[ok]; G = int(k.max()) + 1; n = np.bincount(q, minlength=2 * G).reshape(G, 2); iyi = np.nonzero((n.sum(1) >= EN_AZ) & (n[:, 0] >= EN_AZ * .4) & (n[:, 1] >= EN_AZ * .2))[0]
         if not len(iyi): continue
-        o = np.argsort(q, kind="stable"); u, b = np.unique(q[o], return_index=True); S = np.zeros((2 * G, Y.shape[1]), np.float32); S[u] = np.add.reduceat(Y[ok[o]], b, axis=0); S = S.reshape(G, 2, -1)[iyi]; n = n[iyi]; R.append((bas, [ad(int(g)) for g in iyi] if tam else len(iyi), n, S))
+        o = np.argsort(q, kind="stable"); u, b = np.unique(q[o], return_index=True); S = np.zeros((2 * G, Y.shape[1]), np.float32); S[u] = np.add.reduceat(Y[ok[o]], b, axis=0, dtype=np.float32); S = S.reshape(G, 2, -1)[iyi]; n = n[iyi]; R.append((bas, [ad(int(g)) for g in iyi] if tam else len(iyi), n, S))
     n = np.concatenate([r[2] for r in R]).astype(float); S = np.concatenate([r[3] for r in R]); aile = np.repeat(np.arange(len(R)), [len(r[2]) for r in R]); E = n[:, :, None] * P; z = (S - E) / np.sqrt(n[:, :, None] * V); zt_ = (S - E).sum(1) / np.sqrt(n.sum(1)[:, None] * V); yet = E.sum(1) >= 5
-    top = [(bas, k, ad) for bas, k, ad in sayilar(F, pos, bag)]; H = []
-    for j, ad in enumerate(HAV): H.append(Y[:, j * 48:(j + 1) * 48] > .5)
+    del K; H = []; puanlar = [np.zeros((N, 48), np.float32) for _ in range(2)]
+    for j, ad in enumerate(HAV): H.append(Y[:, j * 48:(j + 1) * 48])
     SR = []
-    for bas, k, ad in top:
-        ok = k >= 0; q = k.astype(np.int32) * 2 + es[:, None].astype(np.int32); G = int(k.max()) + 1; nn = np.bincount(q[ok], minlength=2 * G).reshape(G, 2); hh = np.stack([np.bincount(q[ok & h], minlength=2 * G).reshape(G, 2) for h in H], 2); SR.append((bas, k if tam else None, ad, nn, hh))
+    for bas, k, ad in sayilar(F, pos, bag):
+        ok = k >= 0; q = k.astype(np.int32) * 2 + es[:, None].astype(np.int32); G = int(k.max()) + 1; nn = np.bincount(q[ok], minlength=2 * G).reshape(G, 2); hh = np.stack([np.bincount(q[ok & h], minlength=2 * G).reshape(G, 2) for h in H], 2); SR.append((bas, None, ad, nn, hh))
+        for j in (0, 1): p = P[j * 48]; w = np.log((hh[:, 0, j] + 200 * p) / ((nn[:, 0] + 200) * p)); puanlar[j] += np.r_[w, 0].astype(np.float32)[k]
     # birleşik motor: bütün sayı özelliklerinin eski dönemdeki sapmaları toplanır, yeni dönemde her turda en yüksek puanlı sayı seçilir
     motor = {}
     for j, ad in ((0, "ilk sayı"), (1, "ilk 5'te")):
-        p = P[j * 48]; puan = np.zeros((N, 48), np.float32)
-        for (bas, k, _), (_, _, _, nn, hh) in zip(top, SR): w = np.log((hh[:, 0, j] + 200 * p) / ((nn[:, 0] + 200) * p)); puan += np.where(k >= 0, np.r_[w, 0][k], 0)
-        sec = puan.argmax(1); ix = np.nonzero(es == 1)[0]; motor[ad] = [int(H[0][ix, sec[ix]].sum()), int(H[1][ix, sec[ix]].sum()), len(ix)]
+        sec = puanlar[j].argmax(1); ix = np.nonzero(es == 1)[0]; motor[ad] = [int(H[0][ix, sec[ix]].sum()), int(H[1][ix, sec[ix]].sum()), len(ix)]
     sm = lambda nn, hh: [((hh[:, :, j] - nn * P[j * 48]) / np.sqrt(np.maximum(nn * P[j * 48] * (1 - P[j * 48]), 1e-9)), ((hh[:, :, j] - nn * P[j * 48]).sum(1)) / np.sqrt(np.maximum(nn.sum(1) * P[j * 48] * (1 - P[j * 48]), 1e-9))) for j in range(4)]
     sayi = [(bas, ad, nn, hh, sm(nn, hh)) for bas, _, ad, nn, hh in SR]; para = np.zeros(z.shape[::2], bool)
     for j, ad in enumerate(HAV[:3]):
