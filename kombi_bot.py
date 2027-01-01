@@ -42,8 +42,8 @@ def oku(r):
         D = [v[""] for v in pz.values() if set(v.get("") or {}) == {"1X", "X2", "12"}]; f = {k: 1 / sum(1 / ms[z]["od"] for z in k) for k in ("1X", "X2", "12")}
         if D: x = min(D, key=lambda q: sum(abs(q[k]["od"] / f[k] - 1) for k in f)).get(s)
     if not x or x["od"] <= 1: return None, f"bu seçenek kapalı (açık pazar {len(pz)})"
-    g_, _ = V._govde(x["b"], x["m"], x["od"], e, m, TUTAR, None, False); b = g_["TicketBets"][0]; b["BetCode"] = b.get("BetCode") or x["b"].get("bc") or (e or {}).get("bc"); b["LeagueId"] = b.get("LeagueId") or (e or {}).get("lei")
-    eksik = [k for k in ("EventId", "EventStartTime", "EventMarketBetId", "LeagueId", "MarketId") if not b.get(k)]
+    g_, _ = V._govde(x["b"], x["m"], x["od"], e, m, TUTAR, None, False); b = g_["TicketBets"][0]; b["BetCode"] = b.get("BetCode") or x["b"].get("bc") or (e or {}).get("bc"); b["LeagueId"] = b.get("LeagueId") or (e or {}).get("lei"); b["MarketName"] = b.get("MarketName") or ("1X2" if s in "1X2" else "Total" if s[0] in "UA" else "Double chance")   # boş gidince Volkano kuponu almıyor; 1X2/Total canlı botta kabul edilen adlar
+    eksik = [k for k in ("EventId", "EventStartTime", "EventMarketBetId", "LeagueId", "MarketId", "MarketName", "EventMarketBetName") if not b.get(k)]
     if eksik: return None, f"eksik alan {eksik}"
     if b.get("IsLive"): return None, "maç başlamış"
     return x["od"], b
