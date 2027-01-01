@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Basket Alt{% endblock %}
+{% block page_tag %}BASKET ALT{% endblock %}
+{% block subtitle %}Canlı basketbolda iddaa bir Alt'ı ucuza verince sinyal olur. Volkano'da o çizginin 3-6 sayı <b>üstünde</b> hâlâ 1.85 ve üstü veren en yüksek çizgiye sanal Alt kuponu açılır. Çeyrekte yalnız ilk sinyal. Kupon sabit 2 €, başlangıç kasası 100 €, kazançtan %12 vergi düşülür. Gerçek bahis yoktur.{% endblock %}
+{% block extra_style %}
+<script>
+(function(){ if (window.__ba) return; window.__ba = 1;
+  setInterval(function(){ if (document.hidden) return;
+    fetch(location.href, {cache:"no-store"}).then(function(r){ return r.ok ? r.text() : null; }).then(function(h){ if (!h) return;
+      var y = window.scrollY, d = new DOMParser().parseFromString(h, "text/html"), a = d.querySelector("main"), b = document.querySelector("main");
+      if (a && b) { b.innerHTML = a.innerHTML; window.scrollTo(0, y); } }).catch(function(){}); }, 60000); })();
+</script>
+<style>
+  :root{ --navy-deep:#0b1733; --navy:#14254a; --navy-soft:#172b54; --navy-line:#27406f; --amber:#35c9f5; --amber-bright:#6fdcff; --chalk:#e9ebec; --chalk-dim:#b9c8e6; --chalk-faint:#93a6cc; --iyi:#58c9a5; --kotu:#e58a80; }
+  body{ background:#0b1733; font-family:'Space Grotesk',sans-serif; } header{ background:rgba(11,23,51,.95); }
+  .ba{ max-width:760px; margin:0 auto; padding:12px 16px 0; font-variant-numeric:tabular-nums; } .ba h1{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } .ba h2{ font-size:15px; font-weight:600; margin:20px 0 9px; color:#fff; }
+  .bo{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:14px; } .bo-k{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; } .bo-k span{ color:var(--chalk-dim); font-size:13.5px; } .bo-k b{ font-size:28px; font-weight:700; color:#fff; white-space:nowrap; }
+  .bo-3{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; } .bo-3 div{ background:#0f1e40; border-radius:8px; padding:8px 10px; font-size:12px; color:var(--chalk-faint); } .bo-3 b{ display:block; font-size:16.5px; font-weight:600; color:#fff; margin-top:2px; white-space:nowrap; }
+  .il{ height:8px; border-radius:4px; background:#0f1e40; overflow:hidden; margin-top:13px; } .il i{ display:block; height:100%; background:#35c9f5; } .ac{ font-size:12.5px; color:var(--chalk-dim); line-height:1.6; margin-top:7px; } .ac b{ color:#fff; font-weight:600; }
+  .iyi{ color:var(--iyi) !important; } .kotu{ color:var(--kotu) !important; }
+  .kp{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:12px 14px; margin-bottom:9px; } .kp-u{ display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--chalk-faint); } .kp-m{ font-size:15px; font-weight:600; line-height:1.35; margin:4px 0; color:var(--chalk); overflow-wrap:anywhere; }
+  .kp-b{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:14.5px; color:#fff; font-weight:600; } .kp-b span:last-child{ white-space:nowrap; } .kp-b em{ font-style:normal; color:#6fdcff; } .kp-a{ font-size:12.5px; color:var(--chalk-faint); line-height:1.55; margin-top:5px; }
+  .bn{ text-align:center; color:var(--chalk-dim); font-size:14px; line-height:1.65; padding:26px 18px; background:#14254a; border-radius:12px; }
+</style>
+{% endblock %}
+{% block content %}
+{% macro z(v) %}{{ '%g'|format(v) }}{% endmacro %}
+<div class="ba"><h1>Basket Alt</h1>
+{% if d.hata %}<div class="bn">Sayfa açılamadı: {{ d.hata }}</div>{% else %}
+  <section class="bo">
+    <div class="bo-k"><span>Sanal kasa</span><b>{{ '%.2f'|format(d.kasa) }} €</b></div>
+    <div class="bo-3"><div>Biten kupon<b>{{ d.k.n }}</b></div><div>Tuttu<b>{% if d.k.pct is not none %}%{{ d.k.pct }}{% else %}-{% endif %}</b></div><div>Kazanç<b class="{{ 'iyi' if d.k.kar > 0 else 'kotu' if d.k.kar < 0 }}">{% if d.k.n %}{{ '%+.2f'|format(d.k.kar) }} €{% else %}-{% endif %}</b></div></div>
+    <div class="il"><i style="width:{{ [100, (100 * d.k.n / d.hedef)|round|int]|min }}%"></i></div>
+    <div class="ac">{% if d.kalan %}Karar için <b>{{ d.kalan }}</b> kupon daha lazım.{% else %}<b>{{ d.hedef }} kupon doldu, karar verilebilir.</b>{% endif %}{% if d.k.n %} Ortalama oran <b>{{ '%.2f'|format(d.k.oran) }}</b>, yatırılana göre <b>{{ '%+.1f'|format(d.k.roi) }}%</b>.{% endif %}{% if d.acik %} Açık kuponlarda <b>{{ '%g'|format(d.acik_t) }} €</b>.{% endif %}</div>
+    {% if d.cz|length > 1 %}<div class="ac">{% for c, k in d.cz %}+{{ c }} sayı: <b>{{ k.w }}/{{ k.k }}</b>{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+  </section>
+  {% if d.bot is not none and d.bot > 15 %}<div class="bn" style="margin-top:10px">Basket kaydı {{ d.bot }} dakikadır yenilenmedi, yeni kupon gelmeyebilir.</div>{% endif %}
+  <h2>Açık kuponlar ({{ d.acik }})</h2>
+  {% for r in d.A %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig }}</span></div><div class="kp-m">{{ r.mac }}</div>
+    <div class="kp-b"><span>{{ r.ne }} <em>{{ z(r.cizgi) }} Alt</em></span><span>{{ '%.2f'|format(r.o) }}</span></div>
+    <div class="kp-a">{{ r.dk }}, skor {{ r.skor }} iken. Sinyal çizgisi {{ z(r.sinyal) }}, {{ r.k }} sayı üstü alındı.{% if r.simdi %} Son görülen skor {{ r.simdi }} (toplam {{ r.top }}).{% endif %}</div></article>
+  {% else %}<div class="bn">Şu an açık kupon yok. Canlı maçta uygun sinyal gelince burada çıkar.</div>{% endfor %}
+  {% if d.B %}<h2>Biten kuponlar</h2>{% endif %}
+  {% for r in d.B %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig }}</span></div><div class="kp-m">{{ r.mac }} {{ r.son }}</div>
+    <div class="kp-b"><span>{{ r.ne }} <em>{{ z(r.cizgi) }} Alt</em> · {{ '%.2f'|format(r.o) }}</span><span class="{{ 'iyi' if r.kaz else 'kotu' if r.kaz is not none }}">{{ 'İade' if r.kaz is none else 'Tuttu' if r.kaz else 'Yattı' }} {{ '%+.2f'|format(r.kar) }} €</span></div>
+    <div class="kp-a">{{ r.dk }}, skor {{ r.skor }} iken. Toplam {{ r.top }} oldu. Kasa {{ '%.2f'|format(r.kasa) }} €</div></article>{% endfor %}
+  {% if d.g.n %}<h2>Kuraldan önceki kayıtlar</h2><div class="bo ac" style="margin:0">{{ d.gbas }} ile {{ d.basla }} arası aynı kuralla oynansaydı: <b>{{ d.g.n }}</b> kupon, <b>%{{ d.g.pct }}</b> tuttu, yatırılana göre <b>{{ '%+.1f'|format(d.g.roi) }}%</b>. Kural bu kayıtlara bakılarak seçildiği için kasaya katılmaz, asıl sınav yukarıdaki yeni kuponlar.</div>{% endif %}
+{% endif %}</div>
+{% endblock %}
