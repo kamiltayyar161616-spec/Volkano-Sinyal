@@ -2,7 +2,7 @@
 1) Açılış oranıyla sonucu en iyi bilen site  2) Açılışta en düşük Kelly verdiği sonuç en çok kazanan site  3) Beklenmedik biten (sürpriz, dönüş) maçlarda oran değişimiyle bunu en belirgin gösteren site  4) Sbobet ve Bet-at-home: ne yapıyor, istikrarlı mı, anormalliği var mı
 Kelly = sitenin oranı × piyasanın (diğer sitelerin ortancası) ihtimali. Düşük Kelly = site o sonuca piyasadan az ödüyor. Payı farklı siteler karışmasın diye 'göreli Kelly' = o sonucun Kelly'si / sitenin üç sonuç ortalaması.
   python3 acilis_tarama.py baslat [08:00] · durum · dur        Sonuç: /root/acilis_tarama/OZET.txt, SBOBET.txt, BETATHOME.txt"""
-import json, math, os, re, sqlite3, subprocess, sys, time, traceback, warnings
+import json, math, os, pickle, re, sqlite3, subprocess, sys, time, traceback, warnings
 C = os.environ.setdefault("CIKTI", "/root/acilis_tarama"); sys.path[:0] = [p for p in ("/root/tam_tarama/lib", "/root/wingo_tarama/lib") if os.path.isdir(p)]
 ESKI, IKI = .6, ("Sbobet", "Bet-at-home"); warnings.simplefilter("ignore"); sa = lambda: time.strftime("%d.%m %H:%M", time.gmtime(time.time() + 10800))
 
@@ -12,7 +12,7 @@ def yaz(s):
 
 
 def baslat():
-    bit = sys.argv[2] if len(sys.argv) > 2 else "08:00"; os.makedirs(C, exist_ok=True); open(C + "/ilerleme.txt", "w").close()
+    bit = sys.argv[2] if len(sys.argv) > 2 else "08:00"; os.makedirs(C, exist_ok=True); open(C + "/ilerleme.txt", "w").close(); [os.remove(f"{C}/{f}") for f in ("kayit.pkl", "OZET.txt", "SBOBET.txt", "BETATHOME.txt", "GRUPLAR.csv") if os.path.exists(f"{C}/{f}")]
     try: import numpy
     except ImportError: sys.exit("numpy bulunamadı, hiçbir şey başlamadı. Bu satırı Claude'a at.")
     if not os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tam_tarama.py")): sys.exit("tam_tarama.py yanında yok, hiçbir şey başlamadı.")
@@ -21,7 +21,8 @@ def baslat():
     bos = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read())[1]) // 1024; print(f"boş bellek {bos} MB")
     if bos < 750: sys.exit("DUR: boş bellek az, botları riske atmamak için başlatmadım. Bu satırı Claude'a at.")
     subprocess.run(["systemctl", "stop", "acilis-tarama"], capture_output=True); subprocess.run(["systemctl", "reset-failed", "acilis-tarama"], capture_output=True)
-    r = subprocess.run(["systemd-run", "--unit=acilis-tarama", "-p", "Nice=19", "-p", "CPUWeight=10", "-p", "IOSchedulingClass=idle", "-p", "MemoryMax=700M", "-p", "MemorySwapMax=0", "-p", "OOMScoreAdjust=1000", "-E", "CIKTI=" + C, "-E", "MALLOC_MMAP_THRESHOLD_=1000000", "-E", "OMP_NUM_THREADS=1", "-E", "OPENBLAS_NUM_THREADS=1", sys.executable, "-u", os.path.abspath(__file__), "calis", bit], capture_output=True, text=True)
+    hh, mm = map(int, bit.split(":")); t = time.time(); son = (t + 10800) // 86400 * 86400 - 10800 + hh * 3600 + mm * 60; son += 86400 * (son < t + 300)
+    r = subprocess.run(["systemd-run", "--unit=acilis-tarama", "-p", "Restart=on-failure", "-p", "RestartSec=120", "-p", "StartLimitIntervalSec=0", "-E", f"BITTS={son:.0f}", "-p", "Nice=19", "-p", "CPUWeight=10", "-p", "IOSchedulingClass=idle", "-p", "MemoryMax=700M", "-p", "MemorySwapMax=0", "-p", "OOMScoreAdjust=1000", "-E", "CIKTI=" + C, "-E", "MALLOC_MMAP_THRESHOLD_=1000000", "-E", "OMP_NUM_THREADS=1", "-E", "OPENBLAS_NUM_THREADS=1", sys.executable, "-u", os.path.abspath(__file__), "calis", bit], capture_output=True, text=True)
     if r.returncode: sys.exit("başlatılamadı: " + r.stderr[-300:])
     print(f"BAŞLADI, geri planda {bit}'a kadar çalışacak. Termux'u kapatabilirsin. İlk 90 saniye:", flush=True); time.sleep(90); durum()
 
@@ -51,7 +52,7 @@ def etki(LL, w, tur=12):
 
 def calis():
     import numpy as np, tam_tarama as T
-    t0 = time.time(); hh, mm = map(int, (sys.argv[2] if len(sys.argv) > 2 else "08:00").split(":")); g = (t0 + 10800) // 86400 * 86400 - 10800; BIT = g + hh * 3600 + mm * 60; BIT += 86400 * (BIT < t0 + 300); BIT = min(BIT, t0 + float(os.environ.get("SURE", 1e9)))
+    t0 = time.time(); hh, mm = map(int, (sys.argv[2] if len(sys.argv) > 2 else "08:00").split(":")); g = (t0 + 10800) // 86400 * 86400 - 10800; BIT = g + hh * 3600 + mm * 60; BIT += 86400 * (BIT < t0 + 300); BIT = float(os.environ.get("BITTS", BIT)); BIT = min(BIT, t0 + float(os.environ.get("SURE", 1e9)))
     X = T.yukle(); AD, Y, VO = T.sonuclar(X); N = X["N"]; es = np.arange(N) < int(N * ESKI); y3 = Y[:, :3].argmax(1); i = np.arange(N); SY = [s for s in X["site"] if s != "Volkano" and (~np.isnan(X["O"][s][0][:, 0])).sum() >= 300]
     if os.environ.get("HILE"):                                                        # sınama: Sbobet açılışta 1'i piyasadan çok görünce ev sahibi daha çok kazansın
         o = X["O"]["Sbobet"][0]; p = (1 / o) / (1 / o).sum(1, keepdims=True); P_ = T.ortak(X)[0]; k = (p[:, 0] - P_[:, 0] > .02) & (np.random.default_rng(1).random(N) < .5); X["ms"][k] = [2, 0]; AD, Y, VO = T.sonuclar(X); y3 = Y[:, :3].argmax(1)
@@ -125,14 +126,20 @@ def calis():
         a, b = (SY.index(s) for s in IKI); sg = lambda v: np.where(v <= -.03, 0, np.where(v >= .03, 2, 1))
         for z in range(3): v = ~np.isnan(hr[:, a, z]) & ~np.isnan(hr[:, b, z]); ek4("İKİSİ BİRLİKTE", "ikisinin yönü", np.where(v, sg(hr[:, a, z]) * 3 + sg(hr[:, b, z]), -1), lambda k, z=z: f"{'1X2'[z]}: Sbobet {('düşürdü', 'sabit', 'çıkardı')[k // 3]}, Bet-at-home {('düşürdü', 'sabit', 'çıkardı')[k % 3]}", 30); v = ~np.isnan(A[:, a, z]) & ~np.isnan(A[:, b, z]); fk = dil(A[:, a, z] - A[:, b, z], SP); ek4("İKİSİ BİRLİKTE", "açılış farkı", np.where(v, fk, -1), lambda k, z=z: f"açılışta {'1X2'[z]}: Sbobet, Bet-at-home'dan {SPa[k]} görmüş")
     var = ~np.isnan(Y); Yn, En = np.where(var, Y, 0), np.where(var, E, 0); K = Y.shape[1]; AB = T.topla(GR, np.c_[var, Yn, En, En * (1 - En)], es, 0); n4, y4, e4, v4 = (AB[:, :, a * K:(a + 1) * K] for a in range(4)); gr4 = [(s, al, ad) for s, al, k, L, _ in GR.K for ad in L]; g4s = np.array([g_[0] for g_ in gr4]); ys = lambda yy: ((yy - e4) / np.sqrt(np.maximum(v4, .4)), (yy - e4).sum(1) / np.sqrt(np.maximum(v4.sum(1), .4))); Q, QT = ys(y4); y4y = e4.sum(1) >= 4; g4 = lambda Q_: y4y & (Q_[:, 0] >= 1.5) & (Q_[:, 1] >= 1.5); yaz(f"Sbobet/Bet-at-home kalıbı {len(gr4)} × {K} sonuç · iki dönemde de tutan {int(g4(Q).sum())}")
-    R = dict(locals()); SAN = dict(s2=[], s3=[], a2=[], au=[], lz=[], m4=[], c4=[]); R["SAN"] = SAN; R["gercek"] = dict(s2=olc(Z1, T1, 2), s3=olc(Z1, T1, 3), a2=(olc(Z0, T0, 2)), c4=[int(g4(Q)[g4s == s].sum()) for s in (*IKI, "İKİSİ BİRLİKTE")]); rapor(R, False); yaz(f"ilk rapor hazır ({time.time() - t0:.0f} sn), şimdi şans ölçümü: benzer maçların sonuçları karıştırılıyor"); rng = np.random.default_rng(1); gol = E[:, AD.index("Üst 2.5")]; oi = np.nonzero(ok)[0]; it = 0
+    R = dict(locals()); SAN = dict(s2=[], s3=[], a2=[], au=[], lz=[], m4=[], c4=[]); R["SAN"] = SAN; R["gercek"] = dict(s2=olc(Z1, T1, 2), s3=olc(Z1, T1, 3), a2=(olc(Z0, T0, 2)), c4=[int(g4(Q)[g4s == s].sum()) for s in (*IKI, "İKİSİ BİRLİKTE")]); rapor(R, False); yaz(f"ilk rapor hazır ({time.time() - t0:.0f} sn), şimdi şans ölçümü: benzer maçların sonuçları karıştırılıyor"); rng = np.random.default_rng(1); gol = E[:, AD.index("Üst 2.5")]; it = 0; HS = f"{N}-{len(SY)}-{M}-{len(gr4)}-{int(ok.sum())}"
+    if os.path.exists(C + "/kayit.pkl"):                                               # yarıda kesildiyse yapılan karıştırmalar kaybolmaz
+        try:
+            kz = pickle.load(open(C + "/kayit.pkl", "rb"))
+            if kz["hs"] == HS: it = kz["it"]; [SAN[a].extend(b) for a, b in kz["san"].items()]; S1["boot"].extend(kz["boot"]); rng = np.random.default_rng(1000 + it); yaz(f"yarıda kesilmişti, {it}. karıştırmadan devam ediyor")
+            else: yaz("yeni biten maçlar eklenmiş, karıştırma sayımı sıfırdan başladı")
+        except Exception as ex: yaz("ara kayıt okunamadı: " + repr(ex)[:80])
     while True:
         t1 = time.time(); s = T.karistir(rng, P[1], hv, gol); W_ = np.eye(3)[y3[s]].ravel(); Z_, T_ = zz(topla(W_), x1, v1); SAN["s2"].append(olc(Z_, T_, 2)); SAN["s3"].append(olc(Z_, T_, 3)); SAN["au"].append(auc(W_)[:, 0]); SAN["lz"].append(float(lz(W_).max()))
         Q_, QT_ = ys(T.topla(GR, Yn[s], es, 0)); SAN["m4"].append([float(np.where(y4y & (g4s == z)[:, None], QT_, -9).max()) if (g4s == z).any() else 0 for z in (*IKI, "İKİSİ BİRLİKTE")]); SAN["c4"].append([int(g4(Q_)[g4s == z].sum()) for z in (*IKI, "İKİSİ BİRLİKTE")])
         s0 = T.karistir(rng, np.nan_to_num(P0, nan=1 / 3), hv, gol); Z_, T_ = zz(topla(np.eye(3)[y3[s0]].ravel()), x0, v0); SAN["a2"].append(olc(Z_, T_, 2)); S1["boot"].append(etki(LL, one * rng.poisson(1, N), 6)); it += 1; sure = time.time() - t1
-        if it == 5 or it % 25 == 0: rapor(R, False); yaz(f"karıştırma {it} (tanesi {sure:.0f} sn)")
+        if it % 25 == 0 or it == 5: pickle.dump(dict(hs=HS, it=it, san=SAN, boot=S1["boot"]), open(C + "/kayit.tmp", "wb")); os.replace(C + "/kayit.tmp", C + "/kayit.pkl"); rapor(R, False); yaz(f"karıştırma {it} (tanesi {sure:.0f} sn)")
         if time.time() + sure > BIT or it >= 4000: break
-    rapor(R, True); yaz(f"BİTTİ · {it} karıştırma · {(time.time() - t0) / 60:.0f} dk · oku: cat /root/acilis_tarama/OZET.txt")
+    rapor(R, True); yaz(f"BİTTİ · {it} karıştırma · {(time.time() - t0) / 60:.0f} dk · dosya: python3 /root/acilis_tarama.py dosya")
 
 
 def rapor(R, son):
@@ -183,6 +190,21 @@ def rapor(R, son):
     j = int(np.argmin(np.where(uy, S1["hep"], 9))); g = max([g for g, a in enumerate(AdG) if a[2] == "en düşük Kelly"], key=lambda g: T0[g]); I = [i_ for i_, a in enumerate(AU) if a[0] == AU[0][0] and not np.isnan(AG[i_, 1])] if AU else []; k = max(I, key=lambda i_: AG[i_, 0] - AG[i_, 1]) if I else None
     L[3:3] = ["", "KISA CEVAP", f"  1. Açılışta en isabetli: {SY[j]}" + (f" (birinci olma ihtimali %{100 * bir[j]:.0f})" if bir is not None else ""), f"  2. En düşük Kelly'si en çok kazanan: {AdG[g][1]} ({100 * (w[g] - x0[g]).sum() / n[g].sum():+.1f} puan{', ★' if ea and T0[g] >= ea else ', şans sınırını geçmedi' if ea else ''})"] + ([f"  3. Sürprizi piyasadan en belirgin gösteren: {AU[k][1]} (ayırma {100 * AG[k, 0]:.1f}, aynı maçlarda piyasa {100 * AG[k, 1]:.1f})"] if k is not None else []) + [f"  4. Yıldızlı kalıp sayısı: " + ", ".join(f"{s_} {int((kal & (g4s == s_)[:, None] & (QT >= (q95([a[ki] for a in SAN['m4']]) or 99))).sum())}" for ki, s_ in enumerate((*IKI, 'İKİSİ BİRLİKTE')))]
     open(C + "/OZET.txt", "w", encoding="utf-8").write("\n".join(L) + "\n")
+    if son or it == 0:
+        with open(C + "/GRUPLAR.csv", "w", encoding="utf-8") as f:
+            f.write("bolum;site;aile;grup;mac_eski;mac_yeni;kazandi_eski;kazandi_yeni;acilis_bekl_eski;acilis_bekl_yeni;son_bekl_eski;son_bekl_yeni;guc_acilis;guc_son\n")
+            for g, a in enumerate(AdG):
+                if n[g].sum() >= 40: f.write(";".join([str(a[0]), a[1], a[2], a[3], *(f"{z:.0f}" for z in (*n[g], *w[g])), *(f"{z:.1f}" for z in (*x0[g], *x1[g])), f"{T0[g]:.2f}", f"{T1[g]:.2f}"]) + "\n")
+
+
+def dosya():
+    """bütün sonuçları tek dosyada birleştirir, telefondan indirilecek adresi yazar"""
+    K = os.environ.get("K", "/root/Volkano-Sinyal"); a = subprocess.run(["systemctl", "is-active", "acilis-tarama"], capture_output=True, text=True).stdout.strip(); oku = lambda f: open(f"{C}/{f}", encoding="utf-8").read() if os.path.exists(f"{C}/{f}") else "(yok)\n"
+    if a in ("active", "activating"): print("DİKKAT: tarama daha BİTMEDİ, bu ara sonuç.")
+    import zipfile
+    os.makedirs(K + "/static", exist_ok=True); y = K + "/static/acilis_sonuc.zip"
+    with zipfile.ZipFile(y, "w", zipfile.ZIP_DEFLATED) as z: [z.write(f"{C}/{f}", f) for f in ("OZET.txt", "SBOBET.txt", "BETATHOME.txt", "GRUPLAR.csv", "ilerleme.txt") if os.path.exists(f"{C}/{f}")]
+    print(f"dosya hazır ({os.path.getsize(y) / 1e6:.1f} MB). Telefonda şu adrese gir, iner:\nhttp://178.104.193.71:8080/static/acilis_sonuc.zip")
 
 
 if __name__ == "__main__":
@@ -191,4 +213,4 @@ if __name__ == "__main__":
         try: calis()
         except Exception as ex: yaz("HATA: " + repr(ex)[:300] + " | " + traceback.format_exc()[-700:].replace("\n", " / ")); raise
     elif k == "dur": subprocess.run(["systemctl", "stop", "acilis-tarama"]); print("durduruldu")
-    else: {"baslat": baslat, "durum": durum}[k]()
+    else: {"baslat": baslat, "durum": durum, "dosya": dosya}[k]()
