@@ -1,11 +1,12 @@
 """KOMBİ BOT (01.01 kullanıcı): Açılış Oranları ANA kuponlarından Volkano'da GERÇEK PARAYLA kombine.
 Kurallar: başlama saatine göre sırala, aynı maçtan tek seçim (geçmişte en çok tutan), TAM 4 MAÇ (01.01 kullanıcı) ve toplam en az 2.00 olunca gönder (4'ün toplamı 2.00'nin altındaysa düşük oranlı maç bekler, sıradaki denenir). Her maç bir kez.
+ZAMAN (01.01 kullanıcı): kupon, içindeki İLK maçın başlamasına 30 dk kala oynanır; diğer 3 maç ondan sonra başlayan en yakın maçlardır.
 24 saat içinde başlayacak, başlamasına en az 5 dk olan maçlar · kupon 0.50 € · oran göndermeden hemen önce yeniden okunur, değişirse kabul YOK · 5 dk'da bir bakar
 Günlük en çok kupon sayısını başlatırken kullanıcı verir (gün = Türkiye günü) · üst üste 3 ret gelirse kendini durdurur · cevabı belirsiz kalan kupon tekrar gönderilmez
   python3 kombi_bot.py dene (GÖNDERMEZ) · basla 5 (GERÇEK PARA, günde en çok 5) · dur · rapor"""
 import itertools, json, math, os, sqlite3, subprocess, sys, time, traceback
 KOK = os.environ.get("K", "/root/Volkano-Sinyal"); KL = os.environ.get("KL", "/root/volkano-bot"); sys.path.insert(0, KOK)
-AYAR, KAYIT = KL + "/KOMBI_CANLI", KL + "/kombi_oynanan.jsonl"; MAC, HEDEF, TUTAR, SAAT, VERGI, ARA, RET = 4, 2.0, .50, 24, .12, 300, 3
+AYAR, KAYIT = KL + "/KOMBI_CANLI", KL + "/kombi_oynanan.jsonl"; MAC, HEDEF, TUTAR, SAAT, VERGI, ARA, RET, KALA = 4, 2.0, .50, 24, .12, 300, 3, 1800
 AD = {"U1.5": "Üst 1.5", "U2.5": "Üst 2.5", "A2.5": "Alt 2.5", "A3.5": "Alt 3.5"}; sa = lambda t, f="%d.%m %H:%M": time.strftime(f, time.gmtime(t + 10800))
 def log(*a): print(sa(time.time(), "%d.%m %H:%M:%S"), *a, flush=True)
 def kayitlar():
@@ -51,17 +52,18 @@ def oku(r):
 
 def kupon_bul(kullanilan, yok=None):
     """-> [(seçim, oran, satır)], toplam · tam 4 maç ve en az 2.00; başlama saati en erken olan dörtlü. Yoksa None"""
-    G = []
-    for r in adaylar(kullanilan):
+    G, L, yakin = [], adaylar(kullanilan), time.time() + KALA
+    if not L or L[0]["ko"] > yakin: return None, f"sıradaki maç {sa(L[0]['ko'])}, {KALA // 60} dk kala bakılacak" if L else "24 saat içinde uygun maç yok"
+    for r in L:
         od, b = oku(r)
         if not od:
             if yok is not None: yok.append((r, b))
             continue
         for u in itertools.combinations(G, MAC - 1):
             o = od * math.prod(x[1] for x in u)
-            if o >= HEDEF: return [*u, (r, od, b)], o
+            if o >= HEDEF and u[0][0]["ko"] <= yakin: return [*u, (r, od, b)], o
         G.append((r, od, b))
-    return None, len(G)
+    return None, f"4 maçla 2.00 çıkmıyor (oranı okunan {len(G)} maç var)"
 
 
 def metin(G): return " + ".join(f"{r['mac'].replace('|', ' - ')} {AD.get(r['sec'], r['sec'])} @{od:.2f}" for r, od, _ in G)
@@ -95,7 +97,7 @@ def calis():
                     if str(n).startswith("belirsiz"): log("cevap belirsiz, bu maçlar tekrar oynanmaz")
                     if ret >= RET: os.remove(AYAR); log(f"üst üste {RET} ret geldi, KENDİNİ DURDURDU"); return
                     if n == "oynandi": time.sleep(20); continue
-                elif once != str(o): once = str(o); log(f"4 maçla 2.00 çıkmıyor (uygun {o} maç var), yeni maç bekliyor")
+                elif once != o: once = o; log(o)
             elif once != gun: once = gun; log(f"bugünkü {lim} kupon doldu, yarını bekliyor")
         except Exception: traceback.print_exc()
         time.sleep(ARA)
@@ -105,7 +107,7 @@ def dene():
     K, yok = {a["iid"] for x in son_hal().values() if x["durum"] != "ret" for a in x["ayak"]}, []
     print("DENEME, hiçbir şey gönderilmiyor. Oranlar okunuyor..."); G, o = kupon_bul(K, yok)
     if G: print(f"\nİLK GİDECEK KUPON · {len(G)} maç · toplam {o:.2f} · {TUTAR:.2f} €"); [print(f"  {sa(r['ko'])}  {r['mac'].replace('|', ' - ')}  {AD.get(r['sec'], r['sec'])}  {od:.2f}") for r, od, _ in G]
-    else: print(f"4 maçla 2.00 çıkmıyor (uygun {o} maç var)")
+    else: print(o)
     for r, n in yok: print(f"  atlanan: {r['mac'].replace('|', ' - ')} {AD.get(r['sec'], r['sec'])} · {n}")
 
 
