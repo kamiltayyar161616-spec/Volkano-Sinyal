@@ -19,15 +19,17 @@
   .il{ height:8px; border-radius:4px; background:#0f1e40; overflow:hidden; margin-top:13px; } .il i{ display:block; height:100%; background:#35c9f5; } .ac{ font-size:12.5px; color:var(--chalk-dim); line-height:1.6; margin-top:7px; } .ac b{ color:#fff; font-weight:600; }
   .iyi{ color:var(--iyi) !important; } .kotu{ color:var(--kotu) !important; }
   .kp{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:12px 14px; margin-bottom:9px; } .kp-u{ display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--chalk-faint); } .kp-m{ font-size:15px; font-weight:600; line-height:1.35; margin:4px 0; color:var(--chalk); overflow-wrap:anywhere; }
-  .kp-b{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:14.5px; color:#fff; font-weight:600; } .kp-b span:last-child{ white-space:nowrap; } .kp-b em{ font-style:normal; color:#6fdcff; } .kp-a{ font-size:12.5px; color:var(--chalk-faint); line-height:1.55; margin-top:5px; }
+  .kp-b{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:14.5px; color:#fff; font-weight:600; } .kp-b span:last-child{ white-space:nowrap; } .kp-b em{ font-style:normal; color:#6fdcff; } .kp-a b{ color:var(--chalk); font-weight:600; } .kp-a{ font-size:12.5px; color:var(--chalk-faint); line-height:1.55; margin-top:5px; }
   .bn{ text-align:center; color:var(--chalk-dim); font-size:14px; line-height:1.65; padding:26px 18px; background:#14254a; border-radius:12px; }
   .sk{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:12px; background:#0f1e40; border-radius:10px; padding:4px; } .sk a{ text-align:center; padding:10px 4px; border-radius:7px; font-size:14px; font-weight:600; color:var(--chalk-dim); text-decoration:none; } .sk a.s{ background:#27406f; color:#fff; }
   .kt{ width:100%; table-layout:fixed; border-collapse:collapse; background:#14254a; border:1px solid #22396a; border-radius:12px; overflow:hidden; font-size:13.5px; } .kt th{ font-size:12px; font-weight:500; color:var(--chalk-faint); text-align:right; padding:9px 9px 5px; } .kt th:first-child, .kt td:first-child{ text-align:left; } .kt td{ text-align:right; padding:8px 9px; border-top:1px solid #1d3261; color:#fff; white-space:nowrap; } .kt td:first-child{ color:var(--chalk-dim); } .kt th:first-child{ width:29%; } .kt small{ display:block; font-size:11px; color:var(--chalk-faint); margin-top:1px; }
+  .pr{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:9px; } .pr div{ background:#0f1e40; border-radius:8px; padding:7px 9px; font-size:11.5px; color:var(--chalk-faint); white-space:nowrap; } .pr b{ display:block; font-size:15.5px; font-weight:600; color:#fff; margin-top:1px; }
 </style>
 {% endblock %}
 {% block content %}
 {% macro o(v) %}{{ '%.2f'|format(v) if v else '-' }}{% endmacro %}
 {% macro au(r) %}{% if r.au %}<br>Volkano 1.5 Alt/Üst {{ o(r.au['A1.5']) }} / {{ o(r.au['U1.5']) }} · 2.5 {{ o(r.au['A2.5']) }} / {{ o(r.au['U2.5']) }}{% endif %}{% endmacro %}
+{% macro para(o, durum) %}{% set net = 2 * (o - 1) * 0.88 %}<div class="pr"><div>Yatırılan<b>2.00 €</b></div>{% if durum == 'acik' %}<div>Tutarsa döner<b>{{ '%.2f'|format(2 + net) }} €</b></div><div>Net kazanç<b class="iyi">+{{ '%.2f'|format(net) }} €</b></div>{% elif durum == 'tuttu' %}<div>Döndü<b>{{ '%.2f'|format(2 + net) }} €</b></div><div>Net kazanç<b class="iyi">+{{ '%.2f'|format(net) }} €</b></div>{% elif durum == 'yatti' %}<div>Döndü<b>0.00 €</b></div><div>Net kayıp<b class="kotu">-2.00 €</b></div>{% else %}<div>İade<b>2.00 €</b></div><div>Net<b>0.00 €</b></div>{% endif %}</div>{% endmacro %}
 {% set sk = request.args.get("sekme", "acik") %}
 <div class="ba"><h1>Smarkets</h1>
 {% if d.hata %}<div class="bn">Sayfa açılamadı: {{ d.hata }}</div>{% else %}
@@ -42,8 +44,9 @@
   {% if sk == 'biten' %}
   <div style="height:12px"></div>
   {% for r in d.B %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig or '' }}</span></div><div class="kp-m">{{ r.ev }} - {{ r.dep }}{% if r.h is not none %} {{ r.h }}-{{ r.a }}{% endif %}</div>
-    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }} · {{ o(r.oran) }}</span><span class="{{ 'iyi' if r.durum == 'kazandı' else 'kotu' if r.durum == 'kaybetti' }}">{{ {'kazandı':'Tuttu','kaybetti':'Yattı'}.get(r.durum, 'İade') }} {{ '%+.2f'|format(r.kar) }} €</span></div>
-    <div class="kp-a">Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü. Kasa {{ '%.2f'|format(r.kasa) }} €{{ au(r) }}</div></article>{% else %}<div class="bn">Henüz biten kupon yok.</div>{% endfor %}
+    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }} · {{ o(r.oran) }}</span><span class="{{ 'iyi' if r.durum == 'kazandı' else 'kotu' if r.durum == 'kaybetti' }}">{{ {'kazandı':'Tuttu','kaybetti':'Yattı'}.get(r.durum, 'İade') }}</span></div>
+    {{ para(r.oran, {'kazandı':'tuttu','kaybetti':'yatti'}.get(r.durum, 'iade')) }}
+    <div class="kp-a">Oynama saati <b>{{ r.osaat }}</b>.{% if r.durum == 'kazandı' %} %12 vergi {{ '%.2f'|format(2 * (r.oran - 1) * 0.12) }} € düşülmüştür.{% endif %} Sonraki kasa {{ '%.2f'|format(r.kasa) }} €<br>Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{{ au(r) }}</div></article>{% else %}<div class="bn">Henüz biten kupon yok.</div>{% endfor %}
   {% elif sk == 'karne' %}
   {% macro hc(k) %}{% if k and k.n %}<b class="{{ 'iyi' if k.roi > 0 else 'kotu' if k.roi < 0 }}">{{ '%+.0f'|format(k.roi) }}%</b><small>{{ k.n }} kupon, %{{ k.pct if k.pct is not none else '-' }} tuttu</small>{% else %}<small>-</small>{% endif %}{% endmacro %}
   {% for b, L in d.tablo %}<h2>{{ b }}</h2><table class="kt"><tr><th></th><th>Yeni kuponlar</th></tr>{% for ad, y, g in L %}<tr><td>{{ ad }}</td><td>{{ hc(y) }}</td></tr>{% endfor %}</table>
@@ -56,8 +59,9 @@
   {% for r in d.bekle %}<article class="kp"><div class="kp-u"><span>{{ r.saat }} · {{ r.dk }} dk kaldı</span><span>{{ r.lig or '' }}</span></div><div class="kp-m">{{ r.ev }} - {{ r.dep }}</div>
     <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span></div><div class="kp-a">Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü. Volkano oranı maça 5 dk kala alınacak.</div></article>{% endfor %}
   <h2>Açık kuponlar ({{ d.A|length }})</h2>
+  {% if d.A %}{% set t = namespace(v=0) %}{% for r in d.A %}{% set t.v = t.v + 2 * (r.oran - 1) * 0.88 %}{% endfor %}<div class="bo ac" style="margin:12px 0">Açık kuponlara yatırılan <b>{{ '%.2f'|format(2 * d.A|length) }} €</b>. Hepsi tutarsa net kazanç <b class="iyi">+{{ '%.2f'|format(t.v) }} €</b>, hepsi yatarsa <b class="kotu">-{{ '%.2f'|format(2 * d.A|length) }} €</b>.</div>{% endif %}
   {% for r in d.A %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig or '' }}</span></div><div class="kp-m">{{ r.ev }} - {{ r.dep }}</div>
-    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span><span>{{ o(r.oran) }}</span></div><div class="kp-a">Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{{ au(r) }}</div></article>
+    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span><span>Oran {{ o(r.oran) }}</span></div>{{ para(r.oran, 'acik') }}<div class="kp-a">Maç {{ r.saat[-5:] }}, oynama saati <b>{{ r.osaat }}</b>. %12 vergi {{ '%.2f'|format(2 * (r.oran - 1) * 0.12) }} € düşülmüştür. Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{{ au(r) }}</div></article>
   {% else %}<div class="bn">Şu an açık kupon yok. Son 24 saatte Smarkets oranı olan {{ d.bakildi }} maça bakıldı.</div>{% endfor %}
   {% endif %}
 {% endif %}</div>

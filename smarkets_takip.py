@@ -81,7 +81,7 @@ def sayfa():
     if not os.path.exists(DB): return d
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20); c.row_factory = sqlite3.Row; now = time.time(); kasa, kar, S = KASA, 0.0, []
     for r in c.execute("SELECT * FROM s ORDER BY ko, mid"):
-        x = dict(r, saat=saat(r["ko"]), yuz=round(-100 * r["dus"], 1), ad={"1": r["ev"], "2": r["dep"], "X": "Beraberlik"}[r["sec"]], au=json.loads(r["au"]) if r["au"] else {})
+        x = dict(r, saat=saat(r["ko"]), osaat=saat(r["ot"], "%H:%M") if r["ot"] else "", yuz=round(-100 * r["dus"], 1), ad={"1": r["ev"], "2": r["dep"], "X": "Beraberlik"}[r["sec"]], au=json.loads(r["au"]) if r["au"] else {})
         if r["durum"] == "bekliyor": x["dk"] = max(0, int((r["ko"] - now) / 60)); d["bekle"].append(x)
         elif r["durum"] == "açık": d["A"].append(x)
         elif r["durum"] == "oran yok": d["yok"] += 1

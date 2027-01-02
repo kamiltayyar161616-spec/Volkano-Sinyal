@@ -19,14 +19,16 @@
   .il{ height:8px; border-radius:4px; background:#0f1e40; overflow:hidden; margin-top:13px; } .il i{ display:block; height:100%; background:#35c9f5; } .ac{ font-size:12.5px; color:var(--chalk-dim); line-height:1.6; margin-top:7px; } .ac b{ color:#fff; font-weight:600; }
   .iyi{ color:var(--iyi) !important; } .kotu{ color:var(--kotu) !important; }
   .kp{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:12px 14px; margin-bottom:9px; } .kp-u{ display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--chalk-faint); } .kp-m{ font-size:15px; font-weight:600; line-height:1.35; margin:4px 0; color:var(--chalk); overflow-wrap:anywhere; }
-  .kp-b{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:14.5px; color:#fff; font-weight:600; } .kp-b span:last-child{ white-space:nowrap; } .kp-b em{ font-style:normal; color:#6fdcff; } .kp-a{ font-size:12.5px; color:var(--chalk-faint); line-height:1.55; margin-top:5px; }
+  .kp-b{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:14.5px; color:#fff; font-weight:600; } .kp-b span:last-child{ white-space:nowrap; } .kp-b em{ font-style:normal; color:#6fdcff; } .kp-a b{ color:var(--chalk); font-weight:600; } .kp-a{ font-size:12.5px; color:var(--chalk-faint); line-height:1.55; margin-top:5px; }
   .bn{ text-align:center; color:var(--chalk-dim); font-size:14px; line-height:1.65; padding:26px 18px; background:#14254a; border-radius:12px; }
   .sk{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:12px; background:#0f1e40; border-radius:10px; padding:4px; } .sk a{ text-align:center; padding:10px 4px; border-radius:7px; font-size:14px; font-weight:600; color:var(--chalk-dim); text-decoration:none; } .sk a.s{ background:#27406f; color:#fff; }
   .kt{ width:100%; table-layout:fixed; border-collapse:collapse; background:#14254a; border:1px solid #22396a; border-radius:12px; overflow:hidden; font-size:13.5px; } .kt th{ font-size:12px; font-weight:500; color:var(--chalk-faint); text-align:right; padding:9px 9px 5px; } .kt th:first-child, .kt td:first-child{ text-align:left; } .kt td{ text-align:right; padding:8px 9px; border-top:1px solid #1d3261; color:#fff; white-space:nowrap; } .kt td:first-child{ color:var(--chalk-dim); } .kt th:first-child{ width:29%; } .kt small{ display:block; font-size:11px; color:var(--chalk-faint); margin-top:1px; }
+  .pr{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:9px; } .pr div{ background:#0f1e40; border-radius:8px; padding:7px 9px; font-size:11.5px; color:var(--chalk-faint); white-space:nowrap; } .pr b{ display:block; font-size:15.5px; font-weight:600; color:#fff; margin-top:1px; }
 </style>
 {% endblock %}
 {% block content %}
 {% macro z(v) %}{{ '%g'|format(v) }}{% endmacro %}
+{% macro para(o, durum) %}{% set net = 2 * (o - 1) * 0.88 %}<div class="pr"><div>Yatırılan<b>2.00 €</b></div>{% if durum == 'acik' %}<div>Tutarsa döner<b>{{ '%.2f'|format(2 + net) }} €</b></div><div>Net kazanç<b class="iyi">+{{ '%.2f'|format(net) }} €</b></div>{% elif durum == 'tuttu' %}<div>Döndü<b>{{ '%.2f'|format(2 + net) }} €</b></div><div>Net kazanç<b class="iyi">+{{ '%.2f'|format(net) }} €</b></div>{% elif durum == 'yatti' %}<div>Döndü<b>0.00 €</b></div><div>Net kayıp<b class="kotu">-2.00 €</b></div>{% else %}<div>İade<b>2.00 €</b></div><div>Net<b>0.00 €</b></div>{% endif %}</div>{% endmacro %}
 {% set sk = request.args.get("sekme", "acik") %}
 <div class="ba"><h1>Basket Alt</h1>
 {% if d.hata %}<div class="bn">Sayfa açılamadı: {{ d.hata }}</div>{% else %}
@@ -42,8 +44,9 @@
   {% if sk == 'biten' %}
   <div style="height:12px"></div>
   {% for r in d.B %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig }}</span></div><div class="kp-m">{{ r.mac }} {{ r.son }}</div>
-    <div class="kp-b"><span>{{ r.ne }} <em>{{ z(r.cizgi) }} Alt</em> · {{ '%.2f'|format(r.o) }}</span><span class="{{ 'iyi' if r.kaz else 'kotu' if r.kaz is not none }}">{{ 'İade' if r.kaz is none else 'Tuttu' if r.kaz else 'Yattı' }} {{ '%+.2f'|format(r.kar) }} €</span></div>
-    <div class="kp-a">{{ r.dk }}, skor {{ r.skor }} iken. Toplam {{ r.top }} oldu. Kasa {{ '%.2f'|format(r.kasa) }} €</div></article>{% else %}<div class="bn">Henüz biten kupon yok.</div>{% endfor %}
+    <div class="kp-b"><span>{{ r.ne }} <em>{{ z(r.cizgi) }} Alt</em> · {{ '%.2f'|format(r.o) }}</span><span class="{{ 'iyi' if r.kaz else 'kotu' if r.kaz is not none }}">{{ 'İade' if r.kaz is none else 'Tuttu' if r.kaz else 'Yattı' }}</span></div>
+    {{ para(r.o, 'iade' if r.kaz is none else 'tuttu' if r.kaz else 'yatti') }}
+    <div class="kp-a">Oynama saati <b>{{ r.saat[-5:] }}</b>. {{ r.dk }}, skor {{ r.skor }}. Toplam {{ r.top }} oldu.{% if r.kaz %} %12 vergi {{ '%.2f'|format(2 * (r.o - 1) * 0.12) }} € düşülmüştür.{% endif %} Sonraki kasa {{ '%.2f'|format(r.kasa) }} €</div></article>{% else %}<div class="bn">Henüz biten kupon yok.</div>{% endfor %}
   {% elif sk == 'karne' %}
   {% macro hc(k) %}{% if k and k.n %}<b class="{{ 'iyi' if k.roi > 0 else 'kotu' if k.roi < 0 }}">{{ '%+.0f'|format(k.roi) }}%</b><small>{{ k.n }} kupon, %{{ k.pct if k.pct is not none else '-' }} tuttu</small>{% else %}<small>-</small>{% endif %}{% endmacro %}
   {% for b, L in d.tablo %}<h2>{{ b }}</h2><table class="kt"><tr><th></th><th>Yeni kuponlar</th><th>Geçmiş (22.12-02.01)</th></tr>{% for ad, y, g in L %}<tr><td>{{ ad }}</td><td>{{ hc(y) }}</td><td>{{ hc(g) }}</td></tr>{% endfor %}</table>
@@ -51,10 +54,11 @@
   {% if d.tablo %}<div class="ac" style="margin-top:12px">Yüzdeler yatırılan paraya göre kazançtır, vergi düşülmüştür. Az kuponlu satırlar yanıltır, 30 kuponun altındakilere bakıp karar verme.</div>{% endif %}
   {% if d.g.n %}<h2>Kuraldan önceki kayıtlar</h2><div class="bo ac" style="margin:0">{{ d.gbas }} ile {{ d.basla }} arası aynı kuralla oynansaydı: <b>{{ d.g.n }}</b> kupon, <b>%{{ d.g.pct }}</b> tuttu, yatırılana göre <b>{{ '%+.1f'|format(d.g.roi) }}%</b>. Kural bu kayıtlara bakılarak seçildiği için kasaya katılmaz, asıl sınav yukarıdaki yeni kuponlar.</div>{% endif %}
   {% else %}
-  <div style="height:12px"></div>
+  {% if d.A %}{% set t = namespace(v=0) %}{% for r in d.A %}{% set t.v = t.v + 2 * (r.o - 1) * 0.88 %}{% endfor %}<div class="bo ac" style="margin:12px 0">Açık kuponlara yatırılan <b>{{ '%.2f'|format(2 * d.A|length) }} €</b>. Hepsi tutarsa net kazanç <b class="iyi">+{{ '%.2f'|format(t.v) }} €</b>, hepsi yatarsa <b class="kotu">-{{ '%.2f'|format(2 * d.A|length) }} €</b>.</div>{% endif %}
   {% for r in d.A %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig }}</span></div><div class="kp-m">{{ r.mac }}</div>
-    <div class="kp-b"><span>{{ r.ne }} <em>{{ z(r.cizgi) }} Alt</em></span><span>{{ '%.2f'|format(r.o) }}</span></div>
-    <div class="kp-a">{{ r.dk }}, skor {{ r.skor }} iken. Sinyal çizgisi {{ z(r.sinyal) }}, {{ r.k }} sayı üstü alındı.{% if r.simdi %} Son görülen skor {{ r.simdi }} (toplam {{ r.top }}).{% endif %}</div></article>
+    <div class="kp-b"><span>{{ r.ne }} <em>{{ z(r.cizgi) }} Alt</em></span><span>Oran {{ '%.2f'|format(r.o) }}</span></div>
+    {{ para(r.o, 'acik') }}
+    <div class="kp-a">Oynama saati <b>{{ r.saat[-5:] }}</b>. {{ r.dk }}, skor {{ r.skor }}. Sinyal çizgisi {{ z(r.sinyal) }}, {{ r.k }} sayı üstü alındı.{% if r.simdi %} Son görülen skor {{ r.simdi }}, toplam {{ r.top }}.{% endif %} %12 vergi {{ '%.2f'|format(2 * (r.o - 1) * 0.12) }} € düşülmüştür.</div></article>
   {% else %}<div class="bn">Şu an açık kupon yok. Canlı maçta uygun sinyal gelince burada çıkar.</div>{% endfor %}
   {% endif %}
 {% endif %}</div>
