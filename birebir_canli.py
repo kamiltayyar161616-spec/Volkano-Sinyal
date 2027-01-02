@@ -78,8 +78,39 @@ def tur(c):
         c.commit()
 
 
+def karne():
+    """Karne: [(başlık, açıklama, [(ad, {n, pct, bek, roi, no})])] — sanal kuponlar (birebir_takip) ve sayfadaki "en çok gelen" sonucun tutması. Kazanç 1 birim, Volkano oranı, %12 vergi düşülmüş"""
+    def oz(L):                                                                 # L: (tuttu mu, beklenen ihtimal ya da None, oran ya da None)
+        n = len(L); b = [x[1] for x in L if x[1] is not None]; v = [x for x in L if x[2]]
+        return dict(n=n, w=sum(x[0] for x in L), pct=round(100 * sum(x[0] for x in L) / n) if n else None, bek=round(100 * sum(b) / len(b)) if b else None, no=len(v), roi=round(100 * sum((x[2] - 1) * .88 if x[0] else -1 for x in v) / len(v)) if v else None)
+    T = []; ek = lambda b, a, S: T.append((b, a, [(ad, oz(L)) for ad, L in S if L])) if any(L for _, L in S) else None
+    BO = (("1.50 altı", 0, 1.5), ("1.50 - 1.79", 1.5, 1.8), ("1.80 - 2.19", 1.8, 2.2), ("2.20 ve üstü", 2.2, 999)); BN = (("10-19 maç", 10, 20), ("20-49 maç", 20, 50), ("50 ve üstü", 50, 10 ** 9)); acik = 0
+    try:
+        k = sqlite3.connect(f"file:{os.path.join(D, 'birebir_takip.db')}?mode=ro", uri=True, timeout=10); k.row_factory = sqlite3.Row
+        acik = k.execute("SELECT COUNT(*) FROM kupon WHERE durum='acik'").fetchone()[0]
+        Q = [dict(r, w=r["durum"] == "kazandi") for r in k.execute("SELECT k.grup, k.tip, k.oran, k.durum, m.ilk, m.son, m.n, m.bek FROM kupon k JOIN mac m USING (iid) WHERE k.durum IN ('kazandi','kaybetti')")]; k.close()
+        u = lambda L: [(x["w"], x["bek"] / x["n"] if x["tip"] == "favori" and x["n"] else None, x["oran"]) for x in L]; I = [x for x in Q if x["grup"] == "iyi"]
+        ek("Sanal kuponlar", "Maça 90 dk kala açılır, 1 €. Geçmişi iyi: aynı değişimde favori beklenenden çok kazanmış.", [("Geçmişi iyi, favori", u(I)), ("Geçmişi kötü, favori", u([x for x in Q if x["grup"] == "kotu" and x["tip"] == "favori"])), ("Geçmişi kötü, tersine çifte şans", u([x for x in Q if x["grup"] == "kotu" and x["tip"] == "ters"]))])
+        ek("Geçmişi iyi favoriler: Volkano oranı", "", [(ad, u([x for x in I if lo <= x["oran"] < hi])) for ad, lo, hi in BO])
+        ek("Geçmişi iyi favoriler: iddaa oranı", "", [("Düştü", u([x for x in I if x["son"] < x["ilk"]])), ("Değişmedi", u([x for x in I if x["son"] == x["ilk"]])), ("Çıktı", u([x for x in I if x["son"] > x["ilk"]]))])
+        ek("Geçmişi iyi favoriler: kaç maçlık geçmiş", "", [(ad, u([x for x in I if lo <= x["n"] < hi])) for ad, lo, hi in BN])
+    except sqlite3.Error: pass
+    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10); S = []
+    for i, s, g, v, h, a in c.execute("SELECT ilk, son, g, vk, h, a FROM m WHERE h IS NOT NULL"):
+        i, s, g, v = json.loads(i), json.loads(s), json.loads(g), json.loads(v or "{}")
+        if g["n"] < EN_AZ: continue
+        e = max(range(3), key=lambda k: (g["d"][k], g["b"][k])); S.append(dict(t=(("1X2"[e] == ("1" if h > a else "X" if h == a else "2")), g["b"][e] / g["n"], v.get("1X2"[e])), e=e, p=g["d"][e] / g["n"], f=s[e] / i[e] - 1, y=max(abs(s[k] / i[k] - 1) for k in range(3)) >= YUKSEK - 1e-9, n=g["n"]))
+    c.close(); q = lambda f: [x["t"] for x in S if f(x)]
+    ek("Sayfadaki \"en çok gelen\" sonuç", "Bu sonuca oynansaydı. Oran, maçtan önce görülen son Volkano oranı.", [("Bütün maçlar", q(lambda x: True)), ("Yüksek değişim", q(lambda x: x["y"])), ("Diğerleri", q(lambda x: not x["y"]))])
+    ek("En çok gelen: geçmişte yüzde kaç", "", [(ad, q(lambda x, lo=lo, hi=hi: lo <= x["p"] < hi)) for ad, lo, hi in (("%50 altı", 0, .5), ("%50 - 59", .5, .6), ("%60 - 69", .6, .7), ("%70 ve üstü", .7, 9))])
+    ek("En çok gelen: hangi sonuç", "", [("1", q(lambda x: x["e"] == 0)), ("X", q(lambda x: x["e"] == 1)), ("2", q(lambda x: x["e"] == 2))])
+    ek("En çok gelen: Volkano oranı", "", [(ad, [x["t"] for x in S if x["t"][2] and lo <= x["t"][2] < hi]) for ad, lo, hi in BO])
+    ek("En çok gelen: o sonucun oranı", "", [("%10+ düştü", q(lambda x: x["f"] <= -.10 + 1e-9)), ("%0 - 10 düştü", q(lambda x: -.10 + 1e-9 < x["f"] < 0)), ("Değişmedi", q(lambda x: x["f"] == 0)), ("Çıktı", q(lambda x: x["f"] > 0))])
+    return {"T": T, "acik": acik}
+
+
 def sayfa(sekme=None):
-    now = time.time(); sekme = sekme if sekme in ("yuksek", "tum", "biten") else "yuksek"; c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
+    now = time.time(); sekme = sekme if sekme in ("yuksek", "tum", "biten", "karne") else "yuksek"; c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
     gun = lambda k: time.strftime("%d.%m", time.gmtime(k + 10800))
 
     def satir(r):
@@ -92,7 +123,7 @@ def sayfa(sekme=None):
         return x
     A = [satir(r) for r in c.execute("SELECT * FROM m WHERE ko > ? ORDER BY ko, ev", (now,))]; B = [satir(r) for r in c.execute("SELECT * FROM m WHERE h IS NOT NULL AND ko > ? ORDER BY ko DESC", (now - 172800,))]; Y = sorted((x for x in A if x["buyuk"]), key=lambda x: -abs(x["f"][x["b"]]))
     K = [x for x in B if not x["az"]]; KY = [x for x in K if x["buyuk"]]; o = lambda L: (sum(x["bildi"] for x in L), len(L))
-    return {"sekme": sekme, "L": {"yuksek": Y, "tum": A, "biten": B}[sekme], "ny": len(Y), "nt": len(A), "nb": len(B), "ob": o(K), "oy": o(KY), "yas": int((now - max([os.path.getmtime(p) for p in (DB, DB + "-wal") if os.path.exists(p)])) / 60)}
+    return {"sekme": sekme, "kr": karne() if sekme == "karne" else None, "L": {"yuksek": Y, "tum": A, "biten": B, "karne": []}[sekme], "ny": len(Y), "nt": len(A), "nb": len(B), "ob": o(K), "oy": o(KY), "yas": int((now - max([os.path.getmtime(p) for p in (DB, DB + "-wal") if os.path.exists(p)])) / 60)}
 
 
 def rapor():

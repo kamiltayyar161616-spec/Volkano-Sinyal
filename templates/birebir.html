@@ -24,14 +24,20 @@
   .bn{ color:#0b1733; background:#6fdcff; border-radius:5px; padding:1px 7px; font-size:12px; font-weight:600; white-space:nowrap; }
   .bb-o{ background:#14254a; border:1px solid #22396a; border-radius:12px; padding:11px 14px; margin-bottom:12px; font-size:13.5px; color:var(--chalk-dim); line-height:1.6; } .bb-o b{ color:#fff; }
   .bb-n{ text-align:center; color:var(--chalk-dim); font-size:14px; line-height:1.65; padding:36px 20px; background:#14254a; border-radius:12px; } .bb-d{ color:var(--chalk-faint); font-size:12px; line-height:1.6; margin-top:16px; } a:focus-visible{ outline:2px solid #35c9f5; outline-offset:2px; }
+  .bb h2{ font-size:15px; font-weight:600; margin:20px 0 4px; color:#fff; } .kt-a{ font-size:12.5px; color:var(--chalk-faint); line-height:1.5; margin:0 0 6px; } .kt{ width:100%; table-layout:fixed; border-collapse:collapse; background:#14254a; border:1px solid #22396a; border-radius:12px; overflow:hidden; font-size:13.5px; margin-top:8px; } .kt th{ font-size:12px; font-weight:500; color:var(--chalk-faint); text-align:right; padding:9px 9px 5px; } .kt th:first-child{ width:37%; } .kt th:first-child, .kt td:first-child{ text-align:left; } .kt td{ text-align:right; padding:8px 9px; border-top:1px solid #1d3261; color:#fff; white-space:nowrap; } .kt td:first-child{ color:var(--chalk-dim); white-space:normal; line-height:1.35; } .kt small{ display:block; font-size:11px; color:var(--chalk-faint); margin-top:1px; } .iyi{ color:#58c9a5; } .kotu{ color:#e58a80; }
 </style>
 {% endblock %}
 {% block content %}
 {% macro o(v) %}{{ '%.2f'|format(v) if v else '-' }}{% endmacro %}
 <div class="bb"><h1>Birebir Değişim</h1>
   {% if d.hata %}<div class="bb-n" style="margin-top:18px">Sayfa henüz hazır değil: {{ d.hata }}</div>{% else %}
-  <nav class="bb-t">{% for s, ad, n in (('yuksek','Yüksek değişim',d.ny),('tum','Tüm maçlar',d.nt),('biten','Sonuçlar',d.nb)) %}<a href="?sekme={{ s }}" class="{{ 'on' if d.sekme == s }}">{{ ad }}&nbsp;{{ n }}</a>{% endfor %}</nav>
+  <nav class="bb-t">{% for s, ad, n in (('yuksek','Yüksek',d.ny),('tum','Tümü',d.nt),('biten','Sonuçlar',d.nb),('karne','Karne','')) %}<a href="?sekme={{ s }}" class="{{ 'on' if d.sekme == s }}">{{ ad }}&nbsp;{{ n }}</a>{% endfor %}</nav>
   {% if d.sekme == 'biten' and d.ob[1] %}<div class="bb-o">Son 2 gün, en çok gelen sonuç: <b>{{ d.ob[0] }} / {{ d.ob[1] }}</b> tuttu (%{{ (100*d.ob[0]/d.ob[1])|round|int }}){% if d.oy[1] %}<br>Yüksek değişim olanlarda: <b>{{ d.oy[0] }} / {{ d.oy[1] }}</b>{% endif %}</div>{% endif %}
+  {% if d.sekme == 'karne' %}
+  {% for b, a, L in d.kr['T'] %}<h2>{{ b }}</h2>{% if a %}<p class="kt-a">{{ a }}</p>{% endif %}<table class="kt"><tr><th></th><th>Tuttu</th><th>Beklenen</th><th>Kazanç</th></tr>{% for ad, k in L %}<tr><td>{{ ad }}</td><td><b>%{{ k.pct }}</b><small>{{ k.w }} / {{ k.n }}</small></td><td>{% if k.bek is not none %}%{{ k.bek }}{% else %}-{% endif %}</td><td>{% if k.roi is not none %}<b class="{{ 'iyi' if k.roi > 0 else 'kotu' if k.roi < 0 }}">{{ '%+d'|format(k.roi) }}%</b><small>{{ k.no }} maç</small>{% else %}-{% endif %}</td></tr>{% endfor %}</table>
+  {% else %}<div class="bb-n">Karne için henüz biten maç yok.</div>{% endfor %}
+  <p class="bb-d">{% if d.kr.acik %}Şu an {{ d.kr.acik }} sanal kupon açık. {% endif %}Beklenen, geçmişteki aynı değişimli maçların oranlarının söylediği yüzdedir. Kazanç, yatırılan paraya göredir, %12 vergi düşülmüştür, yalnız Volkano oranı olan maçlar sayılır. 30 maçın altındaki satırlara bakıp karar verme.</p>
+  {% else %}
   {% for r in d.L %}
   <article class="bk">
     <div class="bk-u"><span><b>{{ r.gun }} {{ r.saat }}</b>{% if not r.skor and r.kalan < 180 %} · {{ r.kalan }} dk kaldı{% endif %}</span><span>{% if r.skor %}{% if not r.az %}{{ 'Tuttu' if r.bildi else 'Tutmadı' }}{% endif %}{% elif r.deg %}{{ r.deg }} değişti{% endif %}</span></div>
@@ -46,6 +52,7 @@
   </article>
   {% else %}<div class="bb-n">{{ {'yuksek':'Şu an %10 ve üstü oynamış maç yok.','tum':'Önümüzdeki 24 saatte maç yok.','biten':'Henüz sonuçlanan maç yok.'}[d.sekme] }}</div>{% endfor %}
   <p class="bb-d">Üstteki küçük oran ilk oran, büyük oran şimdiki orandır. Çubuk, aynı değişimi yaşamış maçların 1 / X / 2 dağılımıdır. Sayfa dakikada bir kendini yeniler. Bu sayfa bahis oynamaz.</p>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}
