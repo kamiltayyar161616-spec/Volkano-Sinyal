@@ -2,12 +2,12 @@
 Kurallar: başlama saatine göre sırala, aynı maçtan tek seçim (geçmişte en çok tutan), TAM 5 MAÇ (01.01 kullanıcı; önce 4) ve toplam en az 2.00 olunca gönder (5 maçın toplamı 2.00'nin altındaysa düşük oranlı maç bekler, sıradaki denenir). Her maç bir kez.
 ZAMAN (01.01 kullanıcı): kupon, içindeki İLK maçın başlamasına 30 dk kala oynanır; diğer 4 maç ondan sonra başlayan en yakın maçlardır.
 AYNI GÜN (01.01 kullanıcı): 5 maçın hepsi aynı günün maçı; gün sabah 06:00'dan ertesi 06:00'ya. Gün sonunda 5 maç dolmazsa kalanlar oynanmaz.
-24 saat içinde başlayacak, başlamasına en az 5 dk olan maçlar · kupon 0.50 € · oran göndermeden hemen önce yeniden okunur, değişirse kabul YOK · 5 dk'da bir bakar
-Günlük en çok kupon sayısını başlatırken kullanıcı verir (gün = Türkiye günü) · ret gelirse kupondaki en düşük oranlı maç çıkarılıp 10 sn sonra yeni 5'li denenir, üst üste 6 ret gelirse kendini durdurur (02.01) · cevabı belirsiz kalan kupon tekrar gönderilmez
+24 saat içinde başlayacak, başlamasına en az 5 dk olan maçlar · kupon 0.50 € · oran göndermeden hemen önce yeniden okunur, gönderirken değişirse o anki oran KABUL edilir (02.01 kullanıcı) · 5 dk'da bir bakar
+Günlük en çok kupon sayısını başlatırken kullanıcı verir (gün = Türkiye günü) · üst üste 3 ret gelirse kendini durdurur · cevabı belirsiz kalan kupon tekrar gönderilmez
   python3 kombi_bot.py dene (GÖNDERMEZ) · basla 5 (GERÇEK PARA, günde en çok 5) · dur · rapor"""
 import itertools, json, math, os, sqlite3, subprocess, sys, time, traceback
 KOK = os.environ.get("K", "/root/Volkano-Sinyal"); KL = os.environ.get("KL", "/root/volkano-bot"); sys.path.insert(0, KOK)
-AYAR, KAYIT = KL + "/KOMBI_CANLI", KL + "/kombi_oynanan.jsonl"; MAC, HEDEF, TUTAR, SAAT, VERGI, ARA, RET, KALA = 5, 2.0, .50, 24, .12, 300, 6, 1800
+AYAR, KAYIT = KL + "/KOMBI_CANLI", KL + "/kombi_oynanan.jsonl"; MAC, HEDEF, TUTAR, SAAT, VERGI, ARA, RET, KALA = 5, 2.0, .50, 24, .12, 300, 3, 1800
 AD = {"U1.5": "Üst 1.5", "U2.5": "Üst 2.5", "A2.5": "Alt 2.5", "A3.5": "Alt 3.5"}; sa = lambda t, f="%d.%m %H:%M": time.strftime(f, time.gmtime(t + 10800))
 def log(*a): print(sa(time.time(), "%d.%m %H:%M:%S"), *a, flush=True)
 def kayitlar():
@@ -80,27 +80,25 @@ def gonder(G):
     if o < HEDEF: return None, f"oran {o:.2f}'ye düştü"
     if (V._jwt_bitis(V._tok_oku().get("accessToken")) or 0) - time.time() < 330: time.sleep(20)   # anahtarı canlı botla aynı anda yenilememek için
     no = f"K{time.time_ns() // 1000000}"; kay = {"no": no, "t": int(time.time()), "durum": "gonderiliyor", "tutar": TUTAR, "oran": round(o, 3), "ayak": [{"iid": r["iid"], "mac": r["mac"], "sec": r["sec"], "oran": od, "ko": r["ko"]} for r, od, _ in Y]}; yaz(kay)
-    g = {"ActionCreatedDatetime": None, "ActionId": None, "AcceptPriceChanges": False, "ClientFingerprint": None, "Systems": None, "Amount": TUTAR, "TicketBets": [b for _, _, b in Y], "Currency3LetterId": "EUR", "Context": "Sport", "SplitTicket": False}
+    g = {"ActionCreatedDatetime": None, "ActionId": None, "AcceptPriceChanges": True, "ClientFingerprint": None, "Systems": None, "Amount": TUTAR, "TicketBets": [b for _, _, b in Y], "Currency3LetterId": "EUR", "Context": "Sport", "SplitTicket": False}
     try: ok, s = K._gonder(g)
     except Exception as ex: yaz({"no": no, "durum": "belirsiz", "neden": repr(ex)[:200]}); return no, "belirsiz: " + repr(ex)[:100]
     d = "oynandi" if ok else "belirsiz" if s.get("son_durum") in ("Beklemede", "Bulunamadi") else "ret"; yaz({"no": no, "durum": d, **s}); return no, d if d != "ret" else f"ret ({s.get('son_durum') or s.get('payin_st')}) {str(s.get('payin'))[:250]}"
 
 
 def calis():
-    log(f"KOMBİ BOT başladı · {MAC} maç · ilk maça {KALA // 60} dk kala · aynı günün maçları · günde en çok", open(AYAR).read().strip(), "kupon"); ret = 0; once = ""; cik = set()
+    log(f"KOMBİ BOT başladı · {MAC} maç · ilk maça {KALA // 60} dk kala · aynı günün maçları · günde en çok", open(AYAR).read().strip(), "kupon"); ret = 0; once = ""
     while True:
         try:
             if not os.path.exists(AYAR): log("durduruldu"); return
             lim = int(open(AYAR).read()); S = son_hal(); gun = sa(time.time(), "%Y%m%d"); say = sum(x["durum"] != "ret" and sa(x["t"], "%Y%m%d") == gun for x in S.values())
             if say < lim:
-                G, o = kupon_bul({a["iid"] for x in S.values() if x["durum"] != "ret" for a in x["ayak"]} | cik)
+                G, o = kupon_bul({a["iid"] for x in S.values() if x["durum"] != "ret" for a in x["ayak"]})
                 if G:
                     no, n = gonder(G); log("OYNANDI" if n == "oynandi" else "OLMADI", no or "", f"toplam {o:.2f}", metin(G), "" if n == "oynandi" else "· " + n); ret = 0 if n == "oynandi" else ret + 1 if str(n).startswith("ret") else ret
                     if str(n).startswith("belirsiz"): log("cevap belirsiz, bu maçlar tekrar oynanmaz")
                     if ret >= RET: os.remove(AYAR); log(f"üst üste {RET} ret geldi, KENDİNİ DURDURDU"); return
                     if n == "oynandi": time.sleep(20); continue
-                    if str(n).startswith("ret"):                       # 02.01: aynı 5'liyi tekrar gönderme; en düşük oranlı maçı çıkar, hemen yenisini dene
-                        d = min(G, key=lambda x: x[1]); cik.add(d[0]["iid"]); log("çıkarıldı, yeni 5'li deneniyor:", d[0]["mac"].replace("|", " - "), d[1]); time.sleep(10); continue
                 elif once != o: once = o; log(o)
             elif once != gun: once = gun; log(f"bugünkü {lim} kupon doldu, yarını bekliyor")
         except Exception: traceback.print_exc()
