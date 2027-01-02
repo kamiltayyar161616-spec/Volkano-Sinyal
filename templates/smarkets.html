@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Smarkets{% endblock %}
 {% block page_tag %}SMARKETS{% endblock %}
-{% block subtitle %}Açılışta favori olan tarafın <b>Smarkets</b> oranı, maça en çok 90 dakika kala kaydedilen orana kadar <b>%5 ile %10 arası</b> düşmüşse o favoriye sanal kupon açılır. Oran, maça 5 dakika kala alınan gerçek Volkano oranıdır. Kupon sabit 2 €, başlangıç kasası 100 €, kazançtan %12 vergi düşülür. Gerçek bahis yoktur.{% endblock %}
+{% block subtitle %}Açılışta favori olan tarafın <b>Smarkets</b> oranı, maça en çok 90 dakika kala kaydedilen orana kadar <b>%5 ile %10 arası</b> düşmüşse o favoriye sanal kupon açılır. Kupon, sinyal gelir gelmez o anki gerçek Volkano oranıyla açılır. Kupon sabit 2 €, başlangıç kasası 100 €, kazançtan %12 vergi düşülür. Gerçek bahis yoktur.{% endblock %}
 {% block extra_style %}
 <script>
 (function(){ if (window.__sm) return; window.__sm = 1;
@@ -46,7 +46,7 @@
   {% for r in d.B %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig or '' }}</span></div><div class="kp-m">{{ r.ev }} - {{ r.dep }}{% if r.h is not none %} {{ r.h }}-{{ r.a }}{% endif %}</div>
     <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }} · {{ o(r.oran) }}</span><span class="{{ 'iyi' if r.durum == 'kazandı' else 'kotu' if r.durum == 'kaybetti' }}">{{ {'kazandı':'Tuttu','kaybetti':'Yattı'}.get(r.durum, 'İade') }}</span></div>
     {{ para(r.oran, {'kazandı':'tuttu','kaybetti':'yatti'}.get(r.durum, 'iade')) }}
-    <div class="kp-a">Oynama saati <b>{{ r.osaat }}</b>.{% if r.durum == 'kazandı' %} %12 vergi {{ '%.2f'|format(2 * (r.oran - 1) * 0.12) }} € düşülmüştür.{% endif %} Sonraki kasa {{ '%.2f'|format(r.kasa) }} €<br>Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{{ au(r) }}</div></article>{% else %}<div class="bn">Henüz biten kupon yok.</div>{% endfor %}
+    <div class="kp-a">Oynama saati <b>{{ r.osaat }}</b>.{% if r.durum == 'kazandı' %} %12 vergi {{ '%.2f'|format(2 * (r.oran - 1) * 0.12) }} € düşülmüştür.{% endif %} Sonraki kasa {{ '%.2f'|format(r.kasa) }} €<br>Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{% if r.kapanis %} Volkano kapanışı {{ o(r.kapanis) }}.{% endif %}{{ au(r) }}</div></article>{% else %}<div class="bn">Henüz biten kupon yok.</div>{% endfor %}
   {% elif sk == 'karne' %}
   {% macro hc(k) %}{% if k and k.n %}<b class="{{ 'iyi' if k.roi > 0 else 'kotu' if k.roi < 0 }}">{{ '%+.0f'|format(k.roi) }}%</b><small>{{ k.n }} kupon, %{{ k.pct if k.pct is not none else '-' }} tuttu</small>{% else %}<small>-</small>{% endif %}{% endmacro %}
   {% for b, L in d.tablo %}<h2>{{ b }}</h2><table class="kt"><tr><th></th><th>Yeni kuponlar</th></tr>{% for ad, y, g in L %}<tr><td>{{ ad }}</td><td>{{ hc(y) }}</td></tr>{% endfor %}</table>
@@ -57,11 +57,11 @@
   {% else %}
   {% if d.bekle %}<h2>Sırada ({{ d.bekle|length }})</h2>{% endif %}
   {% for r in d.bekle %}<article class="kp"><div class="kp-u"><span>{{ r.saat }} · {{ r.dk }} dk kaldı</span><span>{{ r.lig or '' }}</span></div><div class="kp-m">{{ r.ev }} - {{ r.dep }}</div>
-    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span></div><div class="kp-a">Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü. Volkano oranı maça 5 dk kala alınacak.</div></article>{% endfor %}
+    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span></div><div class="kp-a">Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü. Volkano oranı bekleniyor, her dakika deneniyor.</div></article>{% endfor %}
   <h2>Açık kuponlar ({{ d.A|length }})</h2>
   {% if d.A %}{% set t = namespace(v=0) %}{% for r in d.A %}{% set t.v = t.v + 2 * (r.oran - 1) * 0.88 %}{% endfor %}<div class="bo ac" style="margin:12px 0">Açık kuponlara yatırılan <b>{{ '%.2f'|format(2 * d.A|length) }} €</b>. Hepsi tutarsa net kazanç <b class="iyi">+{{ '%.2f'|format(t.v) }} €</b>, hepsi yatarsa <b class="kotu">-{{ '%.2f'|format(2 * d.A|length) }} €</b>.</div>{% endif %}
   {% for r in d.A %}<article class="kp"><div class="kp-u"><span>{{ r.saat }}</span><span>{{ r.lig or '' }}</span></div><div class="kp-m">{{ r.ev }} - {{ r.dep }}</div>
-    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span><span>Oran {{ o(r.oran) }}</span></div>{{ para(r.oran, 'acik') }}<div class="kp-a">Maç {{ r.saat[-5:] }}, oynama saati <b>{{ r.osaat }}</b>. %12 vergi {{ '%.2f'|format(2 * (r.oran - 1) * 0.12) }} € düşülmüştür. Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{{ au(r) }}</div></article>
+    <div class="kp-b"><span>MS <em>{{ r.sec }}</em> {{ r.ad }}</span><span>Oran {{ o(r.oran) }}</span></div>{{ para(r.oran, 'acik') }}<div class="kp-a">Maç {{ r.saat[-5:] }}, oynama saati <b>{{ r.osaat }}</b>. %12 vergi {{ '%.2f'|format(2 * (r.oran - 1) * 0.12) }} € düşülmüştür. Smarkets {{ o(r.ilk) }} → {{ o(r.son) }}, %{{ r.yuz }} düştü.{% if r.kapanis %} Volkano kapanışı {{ o(r.kapanis) }}.{% endif %}{{ au(r) }}</div></article>
   {% else %}<div class="bn">Şu an açık kupon yok. Son 24 saatte Smarkets oranı olan {{ d.bakildi }} maça bakıldı.</div>{% endfor %}
   {% endif %}
 {% endif %}</div>
