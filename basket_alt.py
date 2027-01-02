@@ -40,12 +40,25 @@ def karne(L):
     return dict(n=len(B), w=sum(x["kaz"] for x in S), k=len(S), pct=round(100 * sum(x["kaz"] for x in S) / len(S)) if S else None, kar=round(kar, 2), roi=round(100 * kar / (TUTAR * len(B)), 1) if B else None, oran=round(sum(x["o"] for x in B) / len(B), 2) if B else None, mac=len({x["iid"] for x in B}))
 
 
+def tablo(Y, G):
+    """karne: [(başlık, [(ad, yeni, geçmiş)])] — Y yeni, G kuruluştan önceki kuponlar"""
+    ar = lambda f, S: [(ad, (lambda x, lo=lo, hi=hi: f(x) is not None and lo <= f(x) < hi)) for ad, lo, hi in S]
+    B = [("Oran", ar(lambda x: x["o"], [("1.85 - 1.94", 1.85, 1.95), ("1.95 - 2.09", 1.95, 2.10), ("2.10 ve üstü", 2.10, 99)])),
+         ("Sinyal çizgisinin kaç sayı üstü", [(f"+{k} sayı", lambda x, k=k: x["k"] == k) for k in KAY]),
+         ("Barem (maç toplamı)", ar(lambda x: x["cizgi"] if x["ne"] == "Maç toplamı" else None, [("140 altı", 0, 140), ("140 - 159.5", 140, 160), ("160 - 179.5", 160, 180), ("180 - 199.5", 180, 200), ("200 ve üstü", 200, 999)])),
+         ("Çeyrek", [(f"{q}. çeyrek", lambda x, q=q: x["dk"][:2] == f"Ç{q}") for q in (1, 2, 3, 4)]),
+         ("Bahis türü", [("Maç toplamı", lambda x: x["ne"] == "Maç toplamı"), ("Takım toplamı", lambda x: x["ne"] != "Maç toplamı")])]
+    L = [(b, [(ad, karne([x for x in Y if f(x)]), karne([x for x in G if f(x)])) for ad, f in S]) for b, S in B]
+    return [(b, [r for r in S if r[1]["n"] or r[2]["n"]]) for b, S in L if any(r[1]["n"] or r[2]["n"] for r in S)]
+
+
 def sayfa():
     if _on["v"] and time.time() - _on["t"] < 30: return _on["v"]
     T = kuponlar(); b = basla(); Y = [x for x in T if x["t"] >= b]; A = [x for x in Y if not x["son"]]; B = [x for x in Y if x["son"]]; k = karne(Y)
     sm = {c: karne([x for x in Y if x["k"] == c]) for c in KAY}; kasa = KASA; 
     for x in B: kasa += x["kar"]; x["kasa"] = round(kasa, 2)
     d = dict(A=A[::-1], B=B[::-1][:150], k=k, kasa=round(kasa, 2), acik=len(A), acik_t=TUTAR * len(A), hedef=HEDEF, kalan=max(0, HEDEF - k["n"]), cz=[(c, sm[c]) for c in KAY if sm[c]["n"]], g=karne([x for x in T if x["t"] < b]), gbas=saat(T[0]["t"], "%d.%m") if T else "", basla=saat(b) if b < 10 ** 11 else "", tutar=TUTAR)
+    d["tablo"] = tablo(Y, [x for x in T if x["t"] < b])
     try: d["bot"] = int((time.time() - os.path.getmtime(f"{D}/basket_ozet.json")) / 60)
     except OSError: d["bot"] = None
     _on.update(t=time.time(), v=d); return d

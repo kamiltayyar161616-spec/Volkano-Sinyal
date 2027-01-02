@@ -77,7 +77,7 @@ def tur(c, log=print):
 
 
 def sayfa():
-    d = dict(A=[], B=[], bekle=[], kasa=KASA, hedef=HEDEF, kalan=HEDEF, k=dict(n=0, kar=0), yok=0, bakildi=0, yas=None)
+    d = dict(A=[], B=[], bekle=[], kasa=KASA, hedef=HEDEF, kalan=HEDEF, k=dict(n=0, kar=0), tablo=[], yok=0, bakildi=0, yas=None)
     if not os.path.exists(DB): return d
     c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=20); c.row_factory = sqlite3.Row; now = time.time(); kasa, kar, S = KASA, 0.0, []
     for r in c.execute("SELECT * FROM s ORDER BY ko, mid"):
@@ -86,6 +86,10 @@ def sayfa():
         elif r["durum"] == "açık": d["A"].append(x)
         elif r["durum"] == "oran yok": d["yok"] += 1
         else: x["kar"] = TUTAR * (r["oran"] - 1) * (1 - VERGI) if r["durum"] == "kazandı" else -TUTAR if r["durum"] == "kaybetti" else 0.0; kasa += x["kar"]; kar += x["kar"]; x["kasa"] = round(kasa, 2); d["B"].append(x); S.append(x) if r["durum"] != "iade" else None
+    def kr(L): m = len(L); w = sum(x["durum"] == "kazandı" for x in L); q = sum(x["kar"] for x in L); return dict(n=m, pct=round(100 * w / m) if m else None, kar=round(q, 2), roi=round(100 * q / (TUTAR * m), 1) if m else None)
+    ar = lambda f, A: [(ad, kr([x for x in S if lo <= f(x) < hi])) for ad, lo, hi in A]
+    TB = [("Volkano oranı", ar(lambda x: x["oran"], [("1.50 altı", 0, 1.5), ("1.50 - 1.69", 1.5, 1.7), ("1.70 - 1.99", 1.7, 2), ("2.00 ve üstü", 2, 999)])), ("Smarkets ne kadar düştü", ar(lambda x: -100 * x["dus"], [("%5 - 6", 0, 6), ("%6 - 7", 6, 7), ("%7 - 8", 7, 8), ("%8 - 10", 8, 99)])), ("Favori", [("Ev sahibi", kr([x for x in S if x["sec"] == "1"])), ("Deplasman", kr([x for x in S if x["sec"] == "2"]))])]
+    d["tablo"] = [(b, [(a, k, None) for a, k in L if k["n"]]) for b, L in TB if any(k["n"] for _, k in L)]
     n = len(S); d.update(kasa=round(kasa, 2), kalan=max(0, HEDEF - n), k=dict(n=n, w=sum(x["durum"] == "kazandı" for x in S), kar=round(kar, 2), pct=round(100 * sum(x["durum"] == "kazandı" for x in S) / n) if n else None, oran=round(sum(x["oran"] for x in S) / n, 2) if n else None, roi=round(100 * kar / (TUTAR * n), 1) if n else None))
     d["bakildi"] = c.execute("SELECT COUNT(*) FROM bak WHERE sm=1 AND ko > ?", (now - 86400,)).fetchone()[0]; d["B"] = d["B"][::-1][:150]; c.close()
     try: d["yas"] = int((now - os.path.getmtime(D + "/smarkets_nabiz")) / 60)
